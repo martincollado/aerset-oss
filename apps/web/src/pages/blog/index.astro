@@ -1,0 +1,116 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import BlogMagazine, { hrefDeArchivo } from '@/components/sections/blog/magazine';
+import Marketing from '@/layouts/Marketing.astro';
+import { marketingGraph } from '@/lib/page-graph';
+import { getArchivo } from '@/lib/sanity';
+
+/**
+ * The blog, front page and paginated archive.
+ *
+ * The page is a shell: the whole layout lives in the `magazine` block of the
+ * Meridian template, copied as is. All that happens here is bringing the
+ * articles from Sanity ON THE SERVER and giving them ready to the island, so the
+ * HTML comes out with the headlines inside — it matters, because Google indexes
+ * this route and a listing that appears on hydration does not count the same.
+ *
+ * ## Page and category go in the address, not in the client
+ *
+ * `?pagina=2` and `?categoria=normativa`, not a `/blog/pagina/2` route: this
+ * folder already has `[slug].astro`, so any new segment under `/blog/` competes
+ * with an article's slug, and an article named «pagina» would stop opening. The
+ * query string is the place where a parameter cannot clash with the name of a
+ * piece of content.
+ *
+ * Every address returns ONE answer and none of them lies:
+ *
+ * - `?pagina=1`, `?pagina=0`, `?pagina=abc` → 301 to the canonical. They are
+ *   the same front page written four ways, and four addresses with the same
+ *   content is what a search engine counts as a duplicate.
+ * - A page that does not exist → a real 404, as the article page does.
+ *   Returning the front page, or an empty archive with the shell on, is how
+ *   invented «páginas» end up indexed.
+ * - A category with no articles → 404 as well. The index only shows the ones
+ *   that have any, so an empty category is a hand-written address.
+ *
+ * `client:load` and not `client:visible`: the entrance animation and the stack
+ * of portraits are on the first screen.
+ */
+const url = Astro.url;
+const category = url.searchParams.get('categoria')?.trim() || null;
+const rawPage = url.searchParams.get('pagina');
+const pedida = Number(rawPage);
+
+// Anything that is not an integer greater than one is the front page renamed.
+//
+// MIND the `astro check` warning: it says `hrefDeArchivo` is imported and not
+// used. It is used right here, but what is read inside an early `return` of the
+// frontmatter does not count as use for it — that is its warning, not a dead
+// import. Removing it leaves the page not compiling.
+if (rawPage !== null && (!Number.isInteger(pedida) || pedida <= 1)) {
+  return Astro.redirect(hrefDeArchivo(1, category), 301);
+}
+
+const page = rawPage === null ? 1 : pedida;
+const archivo = await getArchivo({ pagina: page, categoria: category });
+
+// An EMPTY archive is not a 404: it is the blog the day before the first
+// article, and the layout already has a front page for it. What IS a 404 is
+// asking for a page or a category that do not exist.
+//
+// And a 404 is only answered if the CMS answered: with Sanity down everything
+// arrives empty, and there a 404 would say «esta dirección no existe» of one
+// that does, so an outage would stay written in a search engine's index. With
+// no answer it degrades to the empty front page, which is what this site did.
+if (archivo.disponible && (page > archivo.paginas || (category && archivo.total === 0))) {
+  return new Response('No encontrado', { status: 404 });
+}
+
+const categoryName = archivo.categorias.find((c) => c.slug === category)?.title;
+// With «· Aerset» at the end, like every other public page: it was the only
+// one whose tab read just «Blog», which away from the site says nothing of whose.
+const title = [
+  'Blog',
+  categoryName,
+  page > 1 ? `página ${page} de ${archivo.paginas}` : null,
+  'Aerset',
+]
+  .filter(Boolean)
+  .join(' · ');
+/**
+ * The two shared nodes plus the trail (wave 83). Deliberately NOT a `Blog` node
+ * with every post inlined: the posts have their own pages and each one publishes
+ * its own `BlogPosting`, so listing them here would be the same document described
+ * twice with two `@id`s — and this route also serves `?pagina=2` and
+ * `?categoria=`, which are slices of the same set rather than documents of their
+ * own. What a crawler needs to DISCOVER the posts is `/sitemap-blog.xml`, which it
+ * now has.
+ */
+const nodes = marketingGraph({
+  origin: Astro.url.origin,
+  locale: 'es',
+  url: `${Astro.url.origin}/blog`,
+  trail: [
+    { name: 'Aerset', url: `${Astro.url.origin}/` },
+    { name: 'Blog', url: `${Astro.url.origin}/blog` },
+  ],
+});
+---
+
+<Marketing
+  title={title}
+  description="Normativa, técnica y oficio del vuelo con dron. Lo que aprendemos operando."
+  jsonLd={nodes}
+>
+  <BlogMagazine
+    entries={archivo.entries}
+    pagina={archivo.pagina}
+    paginas={archivo.paginas}
+    total={archivo.total}
+    totalArchivo={archivo.totalArchivo}
+    firmas={archivo.firmas}
+    categorias={archivo.categorias}
+    categoria={archivo.categoria}
+    client:load
+  />
+</Marketing>

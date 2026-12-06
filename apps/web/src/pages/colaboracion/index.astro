@@ -1,0 +1,156 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Base from '@/layouts/Base.astro';
+import { api } from '@/lib/api';
+import { PLATFORM_URL } from '@/lib/config';
+// The brand's inbox, from the constant and not written by hand. Here it IS the
+// channel: a partner has no studio, so `/studio/soporte` —which is where the
+// rest of the product sends people— does not exist for them (the middleware
+// takes them out of the studio; see the header below).
+import { CONTACT_EMAIL } from '@/lib/constants';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * What a partner sees: their link, how many people they brought and what is owed.
+ *
+ * ## A separate UI and not a section of the studio
+ *
+ * A drone academy has no projects, no shoots and no permits. Putting it inside
+ * `/studio` would show it a whole empty product, which looks broken, and force
+ * it to learn a navigation that is of no use to it. The middleware sends it
+ * here and takes it out of the studio; see `session.kind`.
+ *
+ * ## No `Studio.astro`
+ *
+ * That layout brings the product navigation —Producción, Operación,
+ * Cumplimiento— and none of that exists here. It is composed over `Base` with
+ * just enough, which also makes clear at a glance that this is another thing.
+ */
+const session = Astro.locals.session;
+// The partner's own language, from the ACCOUNT like every screen behind the
+// session (`/colaboracion` sits in the private area and has no English address).
+const locale = session.locale;
+const copy = copyFor(locale, 'partnerArea');
+const acuerdos = await api.get<
+  Array<{
+    name: string;
+    direction: string;
+    code: string;
+    rate: number;
+    status: string;
+    surfaces: string[];
+    attributed: number;
+    pending_cents: number;
+    settled_cents: number;
+  }>
+>('/v1/partners/me', session.token);
+
+// Spanish keeps the comma and the euro sign after the figure; English puts the
+// sign first and a point. Whole cents, never a float: `toFixed` on the division.
+const eur = (c: number) =>
+  locale === 'es' ? `${(c / 100).toFixed(2).replace('.', ',')} €` : `€${(c / 100).toFixed(2)}`;
+const pct = (rate: number) =>
+  locale === 'es' ? `${Math.round(rate * 100)} %` : `${Math.round(rate * 100)}%`;
+const stateOf = (status: string) => (copy.state as Record<string, string>)[status] ?? status;
+const surfaceOf = (key: string) => (copy.surfaces as Record<string, string>)[key] ?? key;
+const name = acuerdos[0]?.name ?? copy.fallbackName;
+---
+
+<Base title={`${name} · ${copy.titleSuffix}`} lang={locale}>
+  <main class="mx-auto w-full max-w-[900px] px-6 py-16">
+    <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+      {copy.kicker}
+    </p>
+    <h1 class="mt-4 font-display text-3xl tracking-tight md:text-4xl">{name}</h1>
+
+    {
+      acuerdos.length === 0 ? (
+        <p class="mt-8 rounded-lg border border-border bg-card p-6 text-base text-muted-foreground">
+          {/* «Escríbenos» without saying where is an instruction with no way
+              out, and this is the only screen somebody whose agreement is not
+              active yet sees — that is, exactly whoever has something to ask. */}
+          {copy.noAgreementBefore}{' '}
+          <a href={`mailto:${CONTACT_EMAIL}`} class="text-foreground underline underline-offset-4">
+            {CONTACT_EMAIL}
+          </a>{' '}
+          {copy.noAgreementAfter}
+        </p>
+      ) : (
+        acuerdos.map((a) => (
+          <section class="mt-10">
+            <div class="rounded-lg border border-border bg-card p-6">
+              <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                {a.direction === 'outbound' ? copy.outbound : copy.inbound} · {pct(a.rate)}
+              </p>
+
+              {/* The whole link, ready to copy. Asking somebody to compose a
+                  URL by pasting their code is how broken links that attribute
+                  nothing get handed around. */}
+              <p class="mt-4 text-sm text-muted-foreground">{copy.yourLink}</p>
+              <p class="mt-1 break-all rounded-md border border-border bg-background p-3 font-mono text-sm">
+                {PLATFORM_URL}/?ref={a.code}
+              </p>
+              <p class="mt-2 text-sm text-muted-foreground">
+                {copy.attribution}
+                {a.status !== 'active' && (
+                  <span class="text-destructive">
+                    {' '}
+                    {copy.inactiveBefore}{stateOf(a.status)}{copy.inactiveAfter}
+                  </span>
+                )}
+              </p>
+
+              <div class="mt-6 grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3">
+                <div class="bg-card p-5">
+                  <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                    {copy.joined}
+                  </p>
+                  <p class="mt-2 font-display text-3xl tracking-tight">{a.attributed}</p>
+                </div>
+                <div class="bg-card p-5">
+                  <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                    {a.direction === 'outbound' ? copy.pendingCollect : copy.pendingPay}
+                  </p>
+                  <p class="mt-2 font-display text-3xl tracking-tight">{eur(a.pending_cents)}</p>
+                </div>
+                <div class="bg-card p-5">
+                  <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                    {copy.settled}
+                  </p>
+                  <p class="mt-2 font-display text-3xl tracking-tight">{eur(a.settled_cents)}</p>
+                </div>
+              </div>
+
+              {a.surfaces.length > 0 && (
+                <p class="mt-4 text-sm text-muted-foreground">
+                  {copy.offerMayAppear} {a.surfaces.map(surfaceOf).join(' · ')}.
+                </p>
+              )}
+
+              {/* It says when it is paid, not just how much. The question that
+                  arrives by mail if it is not written is always «¿y esto cuándo me
+                  llega?». */}
+              <p class="mt-6 border-t border-border pt-4 text-sm text-muted-foreground">
+                {copy.whenPaid}
+              </p>
+            </div>
+          </section>
+        ))
+      )
+    }
+
+    {/* Signing out is a POST to `/salir`, the same door the studio uses. This
+        used to be `<a href="/api/auth/sign-out">`, i.e. a GET against a route
+        that does not exist —measured in the oleada 66 review: **404**— so the
+        only way out of this page was closing the tab. And it could not be an
+        anchor even if the address were right: `salir.ts` says in its own header
+        that a link scanner follows a GET on its own, so the mailbox of whoever
+        opens a link to this page would sign them out. */}
+    <div class="mt-10 flex flex-wrap items-baseline gap-2 text-sm text-muted-foreground">
+      <span>{copy.sessionOf} {session.email} ·</span>
+      <form method="POST" action="/salir">
+        <button type="submit" class="cursor-pointer underline underline-offset-4">{copy.signOut}</button>
+      </form>
+    </div>
+  </main>
+</Base>

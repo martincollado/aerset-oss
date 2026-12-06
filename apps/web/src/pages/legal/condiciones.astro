@@ -1,0 +1,128 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import NotaBorrador from '@/components/legal/NotaBorrador.astro';
+import Marketing from '@/layouts/Marketing.astro';
+import { LEGAL_ACTUALIZADO, TITULAR } from '@/lib/legal';
+
+/**
+ * The terms of service (issue #210). Behind every claim there is a real
+ * mechanism of the product: renewal and cancellation are the Stripe portal,
+ * the caps answer 402 with their counter visible, the founders offer is
+ * counted by Stripe (25 redemptions), and the advice disclaimer is the
+ * frontier the permit engine has carried written since day one.
+ */
+---
+
+<Marketing
+  title="Condiciones · Aerset"
+  description="Las condiciones del servicio Aerset: planes, renovación, prueba, límites y baja."
+>
+  <section class="container pt-32 pb-16 md:pt-40">
+    <p class="text-meta text-muted-foreground">// Legal · 04</p>
+    <h1 class="font-display mt-4 text-5xl leading-[0.95] tracking-tight md:text-7xl">
+      Condiciones
+    </h1>
+    <p class="text-meta text-muted-foreground mt-3">Actualizadas el {LEGAL_ACTUALIZADO}</p>
+    <NotaBorrador />
+
+    <div class="mt-10 max-w-2xl space-y-10">
+      <div>
+        <h2 class="font-display text-xl tracking-tight">El servicio</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          Aerset es una plataforma para planificar rodajes con drones en España: el papeleo
+          regulatorio de cada vuelo, el libro de vuelo y mantenimiento, el portafolio público del
+          estudio y una comunidad de localizaciones. estudio. Lo presta {`${TITULAR.nombre} (${TITULAR.nif})`},
+          y estas condiciones son el contrato entre tu estudio y él. Mientras dure la beta, el
+          alta es por invitación.
+        </p>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Lo que Aerset no es</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          <strong class="text-foreground">Aerset documenta y organiza requisitos regulatorios;
+          no presta asesoramiento jurídico.</strong> Cada regla del catálogo lleva su fuente
+          oficial y su fecha de revisión para que puedas contrastarla, y cuando un plazo no se ha
+          podido verificar, la pantalla lo dice. La decisión de volar, y la responsabilidad ante
+          la autoridad, son siempre del operador. Si el asistente de IA y el motor de requisitos
+          discrepan, manda el motor — y la discrepancia se enseña, no se esconde.
+        </p>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Planes, precios y límites</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          Los planes vigentes y sus precios están siempre en
+          <a href="/precios" class="text-foreground underline underline-offset-4">/precios</a>,
+          que lee directamente del sistema de cobro — esa página es la lista de precios, no una
+          copia. Cada plan lleva sus límites (miembros, proyectos, consultas de IA…) y todos
+          tienen contador visible en los ajustes: cuando un límite se alcanza, la acción se
+          rechaza explicándolo, nunca se cobra de más en silencio. Lo que protege la seguridad de
+          un vuelo — el veredicto normativo, el libro de vuelo, la meteorología para decidir —
+          no se recorta en ningún plan.
+        </p>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Pago, renovación y cancelación</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          El cobro lo procesa Stripe; tu tarjeta nunca pasa por nuestros servidores. Las
+          suscripciones se renuevan automáticamente por el periodo contratado (mensual o anual)
+          hasta que las canceles, y cancelar es un clic en «Gestionar suscripción» dentro de tus
+          ajustes: el plan sigue activo hasta el final del periodo ya pagado y no se renueva más.
+          Si hay periodo de prueba, antes de que termine te avisamos con el importe real que se
+          te va a cobrar — el de tu suscripción, con tus descuentos, no una tarifa de catálogo.
+          Bajar de plan no expulsa a nadie de tu equipo: pierdes la capacidad de añadir, no lo
+          que ya tienes.
+        </p>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">La oferta de fundadores</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          Los 25 primeros estudios que contraten un plan de pago con el código
+          <strong class="text-foreground">FUNDADORES25</strong> mantienen un 50% de descuento
+          mientras la suscripción siga viva. Las plazas las cuenta el sistema de cobro y la
+          oferta termina al agotarse o al retirarse de /precios; una suscripción cancelada
+          consume su plaza.
+        </p>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Tu contenido</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          Lo que subes es tuyo. Nos das la licencia justa para operar el servicio: almacenar tus
+          documentos, mostrar tu portafolio en tu dirección pública, y publicar dentro de la
+          comunidad lo que decidas publicar en ella. Te pedimos lo obvio: subir solo lo que
+          tengas derecho a subir, y usar el servicio sin romperlo ni usarlo contra la ley. Un uso
+          abusivo (automatización masiva, suplantación, contenido ilícito) puede suspender la
+          cuenta, avisando salvo que el abuso exija cortar primero.
+        </p>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Baja y borrado</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          Puedes borrar tu cuenta desde los ajustes en cualquier momento. El borrado es duro y te
+          enseña antes qué se lleva: tus organizaciones en solitario, sus documentos y sus
+          suscripciones (que se cancelan primero, para que no quede ningún cobro sin cuenta
+          detrás). Lo que el servicio conserva y por cuánto tiempo está en la
+          <a href="/legal/privacidad" class="text-foreground underline underline-offset-4"
+            >política de privacidad</a
+          >.
+        </p>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Disponibilidad y cambios</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          Operamos el servicio con seriedad y sin prometer un porcentaje que no podríamos firmar
+          en beta. Estas condiciones pueden cambiar; si el cambio te afecta de verdad (precio,
+          límites de tu plan, derechos sobre tu contenido) te lo contaremos antes de que entre en
+          vigor, con tiempo para decidir. La fecha de arriba dice siempre qué versión estás
+          leyendo. Ley española; para consumidores, los tribunales que marque su normativa.
+        </p>
+      </div>
+    </div>
+  </section>
+</Marketing>

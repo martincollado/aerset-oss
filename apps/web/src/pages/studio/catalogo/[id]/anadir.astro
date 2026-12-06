@@ -1,0 +1,301 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatDecimals } from '@numbers';
+import Breadcrumb from '@/components/Breadcrumb.astro';
+import Kicker from '@/components/Kicker.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import { api, type Equipment, type EquipmentModel } from '@/lib/api';
+import { isAircraft, suggestComponents } from '@/lib/catalogue';
+import { errorMessage, optionsIn, optStr, str } from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * «Añadir a mi equipo» from a catalogue row (issue #276).
+ *
+ * ## The catalogue is the template; the person types only what is theirs
+ *
+ * The weight, the class marking and the operating limits come from the row and
+ * are sent with its `catalog_model_id`, exactly as the equipment form's catalogue
+ * picker sends them. The API then decides `specs_source` — it is DERIVED there and
+ * never accepted from a body (#78) — and it stays `CATALOG` only while those
+ * numbers are still the catalogue's AND the owner confirmed the physical class
+ * label (#232). So this page asks that one question and nothing else about specs.
+ * A unit that differs is corrected afterwards in Equipment, where the form says
+ * what that costs.
+ *
+ * ## An unconfirmed label is stored as «unmarked», never as the model's class
+ *
+ * Same rule as the equipment form: the catalogue describes a model's current
+ * production, not this airframe. Left unticked, an aircraft with a real class goes
+ * in as `LEGACY` — the safe side, since the engine only relaxes on a marking it
+ * can believe.
+ *
+ * ## Components hang off an aircraft
+ *
+ * `parent_id` is one level only and the API says so. A non-aircraft row offers
+ * the studio's aircraft as its parent, preselected when the page is reached from
+ * the «add what flies with it» step (`?para=<equipment id>`).
+ *
+ * ## PRG, and the done state is a URL
+ *
+ * The POST redirects to `?hecho=<new id>`: a reload does not add a second unit,
+ * and the step that offers the components is an address of its own.
+ */
+const token = Astro.locals.session.token;
+const locale = Astro.locals.session.locale ?? 'es';
+const copy = copyFor(locale, 'studioCatalogue');
+const statuses = optionsIn('equipmentStatuses', locale);
+
+const models = await api
+  .get<EquipmentModel[]>('/v1/equipment-models', token)
+  .catch(() => [] as EquipmentModel[]);
+const model = models.find((m) => m.id === Astro.params.id);
+if (!model) return Astro.redirect('/studio/catalogo');
+const aircraft = isAircraft(model.category);
+
+let error: string | null = null;
+let typed: Record<string, string> = {};
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  typed = Object.fromEntries([...fd.entries()].map(([k, v]) => [k, String(v)]));
+  const labelConfirmed =
+    aircraft && fd.get('class_label_confirmed') === 'on' && Boolean(model.eas_class);
+  // The inventory writes LEGACY where the catalogue writes nothing: the same fact.
+  const marking = aircraft ? (labelConfirmed ? model.eas_class : 'LEGACY') : null;
+  const body = {
+    category: model.category,
+    brand: model.brand,
+    model: model.model,
+    catalog_model_id: model.id,
+    weight_g: model.weight_g,
+    eas_class: marking,
+    class_label_confirmed: labelConfirmed,
+    max_wind_ms: model.max_wind_ms,
+    temp_min_c: model.temp_min_c,
+    temp_max_c: model.temp_max_c,
+    ip_rating: model.ip_rating,
+    autonomy_min: aircraft ? model.flight_time_min : null,
+    serial: optStr(fd, 'serial'),
+    registration: optStr(fd, 'registration'),
+    purchased_on: optStr(fd, 'purchased_on'),
+    status: str(fd, 'status') || 'OPERATIONAL',
+    notes: optStr(fd, 'notes'),
+    parent_id: aircraft ? null : optStr(fd, 'parent_id'),
+  };
+  try {
+    const created = await api.post<Equipment>('/v1/equipment', body, token);
+    return Astro.redirect(`/studio/catalogo/${model.id}/anadir?hecho=${created.id}`);
+  } catch (e) {
+    error = errorMessage(e, locale);
+  }
+}
+
+const equipment = await api.get<Equipment[]>('/v1/equipment', token).catch(() => [] as Equipment[]);
+const done = equipment.find((e) => e.id === Astro.url.searchParams.get('hecho')) ?? null;
+// One level only: a component hangs off an aircraft that does not itself hang off
+// anything — the same filter the equipment form applies.
+const parents = equipment.filter((e) => isAircraft(e.category) && !e.parent_id);
+const wanted = typed.parent_id ?? Astro.url.searchParams.get('para') ?? '';
+const preselected = parents.find((p) => p.id === wanted) ?? null;
+const components = done && aircraft ? suggestComponents(model, models) : [];
+const name = `${model.brand} ${model.model}`;
+const unitName = (e: Equipment) => e.registration || [e.brand, e.model].filter(Boolean).join(' ');
+---
+
+<Studio title={`${copy.add.title} · ${name}`} section="catalogo">
+  <Breadcrumb
+    section="catalogo"
+    trail={[{ label: model.model, href: `/studio/catalogo/${model.id}` }, { label: copy.add.title }]}
+  />
+  <Kicker n="01" label={copy.add.kicker} />
+  <h1 class="mt-4 font-display text-[clamp(28px,4vw,44px)] uppercase leading-[0.95] tracking-[-0.02em]">
+    <span class="text-muted-foreground">{model.brand}</span> {model.model}
+  </h1>
+
+  {
+    done ? (
+      <section class="mt-8 rounded-lg border border-foreground/30 bg-card p-6" aria-live="polite">
+        <p class="font-display text-xl uppercase tracking-[0.02em]">{copy.add.doneTitle}</p>
+        <p class="mt-2 text-muted-foreground">{copy.add.doneBody}</p>
+        <div class="mt-5 flex flex-wrap gap-3">
+          <a href="/studio/equipo" class={studioButtonVariants({ variant: 'default' })}>{copy.viewInKit}</a>
+          <a href={`/studio/catalogo/${model.id}/anadir`} class={studioButtonVariants({ variant: 'outline' })}>
+            <span aria-hidden="true">+</span>
+            {copy.add.addSameAgain}
+          </a>
+          <a href="/studio/catalogo" class={studioButtonVariants({ variant: 'outline' })}>{copy.title}</a>
+        </div>
+
+        {components.length > 0 && (
+          <div class="mt-8 border-t border-border pt-6">
+            <p class="font-display text-lg uppercase tracking-[0.02em]">{copy.add.addComponents}</p>
+            <p class="mt-2 max-w-[70ch] text-sm text-muted-foreground">{copy.add.addComponentsHint}</p>
+            <ul class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {components.map((c) => (
+                <li>
+                  <a
+                    href={`/studio/catalogo/${c.id}/anadir?para=${done.id}`}
+                    class="flex h-full items-center gap-3 rounded-lg border border-control-border bg-control p-3 transition-colors hover:border-foreground/60"
+                  >
+                    <span class="flex h-12 w-14 shrink-0 items-center justify-center">
+                      {c.has_image ? (
+                        <img src={`/api/catalogo/${c.id}/imagen`} alt="" loading="lazy" class="max-h-full max-w-full object-contain" />
+                      ) : (
+                        <span class="font-mono text-xs text-muted-foreground">—</span>
+                      )}
+                    </span>
+                    <span class="min-w-0 flex-1">
+                      <span class="block font-mono text-[11px] uppercase tracking-[0.1em] text-muted-foreground">
+                        {copy.shelves[c.category]}
+                      </span>
+                      <span class="block text-sm leading-snug">{c.model}</span>
+                    </span>
+                    <span aria-hidden="true" class="font-mono text-lg">+</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+            <a href="/studio/catalogo?tipo=baterias" class={`mt-4 ${studioButtonVariants({ variant: 'outline' })}`}>
+              {copy.allComponents}
+            </a>
+          </div>
+        )}
+      </section>
+    ) : (
+      <div class="mt-8 grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+        {/* What the catalogue decides. Read-only on purpose: the place to
+            correct it is Equipment, which says what correcting costs. */}
+        <section class="rounded-lg border border-border bg-card p-5">
+          <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">{copy.add.fromSheet}</p>
+          <div class="mt-4 flex h-32 items-center justify-center">
+            {model.has_image ? (
+              <img src={`/api/catalogo/${model.id}/imagen`} alt={name} class="max-h-full max-w-full object-contain" />
+            ) : (
+              <span class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">{copy.noPhoto}</span>
+            )}
+          </div>
+          <dl class="mt-5 space-y-2 text-sm">
+            <div class="flex justify-between gap-4">
+              <dt class="text-muted-foreground">{copy.fields.weight}</dt>
+              <dd class="tabular-nums">{model.weight_g} g</dd>
+            </div>
+            {aircraft && (
+              <div class="flex justify-between gap-4">
+                <dt class="text-muted-foreground">{copy.fields.classMarking}</dt>
+                <dd>{model.eas_class ?? copy.fields.unmarked}</dd>
+              </div>
+            )}
+            {model.flight_time_min && aircraft && (
+              <div class="flex justify-between gap-4">
+                <dt class="text-muted-foreground">{copy.fields.endurance}</dt>
+                <dd class="tabular-nums">{model.flight_time_min} min</dd>
+              </div>
+            )}
+            {model.max_wind_ms && (
+              <div class="flex justify-between gap-4">
+                <dt class="text-muted-foreground">{copy.fields.windLimit}</dt>
+                <dd class="tabular-nums">{formatDecimals(model.max_wind_ms, 1, '—', locale)} m/s</dd>
+              </div>
+            )}
+            {(model.temp_min_c != null || model.temp_max_c != null) && (
+              <div class="flex justify-between gap-4">
+                <dt class="text-muted-foreground">{copy.fields.temperature}</dt>
+                <dd class="tabular-nums">
+                  {model.temp_min_c ?? '?'} {copy.fields.temperatureJoin} {model.temp_max_c ?? '?'} °C
+                </dd>
+              </div>
+            )}
+          </dl>
+          <p class="mt-5 text-xs leading-relaxed text-muted-foreground">{copy.add.fromSheetHint}</p>
+        </section>
+
+        <form method="POST" class="rounded-lg border border-border p-5">
+          <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">{copy.add.yours}</p>
+
+          {error && (
+            <p role="alert" class="mt-4 rounded-md border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+              {error}
+            </p>
+          )}
+
+          <div class="mt-4 grid gap-4 sm:grid-cols-2">
+            <div>
+              <label for="serial">{copy.add.serial}</label>
+              <input id="serial" name="serial" value={typed.serial ?? ''} autocomplete="off" spellcheck="false" />
+              <p class="mt-1 text-xs text-muted-foreground">{copy.add.serialHint}</p>
+            </div>
+            <div>
+              <label for="registration">{copy.add.registration}</label>
+              <input id="registration" name="registration" value={typed.registration ?? ''} autocomplete="off" />
+              <p class="mt-1 text-xs text-muted-foreground">{copy.add.registrationHint}</p>
+            </div>
+            <div>
+              <label for="purchased_on">{copy.add.purchasedOn}</label>
+              <input id="purchased_on" name="purchased_on" type="date" value={typed.purchased_on ?? ''} />
+            </div>
+            <div>
+              <label for="status">{copy.add.status}</label>
+              <select id="status" name="status">
+                {statuses.map(([value, label]) => (
+                  <option value={value} selected={(typed.status ?? 'OPERATIONAL') === value}>{label}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {aircraft && model.eas_class && (
+            <div class="mt-5 rounded-md border border-border p-4">
+              <label class="flex items-start gap-3 font-sans text-sm tracking-normal normal-case text-foreground">
+                <input
+                  type="checkbox"
+                  name="class_label_confirmed"
+                  class="mt-0.5"
+                  checked={typed.class_label_confirmed === 'on'}
+                />
+                <span>
+                  {copy.add.labelCheckBefore}
+                  <strong class="font-medium">{model.eas_class}</strong>
+                </span>
+              </label>
+              <p class="mt-2 text-xs leading-relaxed text-muted-foreground">{copy.add.labelCheckHint}</p>
+            </div>
+          )}
+
+          {!aircraft && parents.length > 0 && (
+            <div class="mt-5">
+              <label for="parent_id">{copy.add.parent}</label>
+              <select id="parent_id" name="parent_id">
+                <option value="">{copy.add.parentNone}</option>
+                {parents.map((p) => (
+                  <option value={p.id} selected={preselected?.id === p.id}>{unitName(p)}</option>
+                ))}
+              </select>
+              <p class="mt-1 text-xs text-muted-foreground">
+                {preselected ? `${copy.add.forAircraftBefore}${unitName(preselected)}.` : copy.add.parentHint}
+              </p>
+            </div>
+          )}
+
+          <div class="mt-5">
+            <label for="notes">{copy.add.notes}</label>
+            <textarea id="notes" name="notes" rows="2">{typed.notes ?? ''}</textarea>
+          </div>
+
+          {aircraft && <p class="mt-4 text-xs text-muted-foreground">{copy.add.laterHint}</p>}
+
+          <div class="mt-6 flex flex-wrap items-center gap-3">
+            <button type="submit" class={studioButtonVariants({ variant: 'default' })}>
+              <span aria-hidden="true">+</span>
+              {copy.add.submit}
+            </button>
+            <a href={`/studio/catalogo/${model.id}`} class={studioButtonVariants({ variant: 'quiet' })}>
+              {copy.add.cancel}
+            </a>
+          </div>
+        </form>
+      </div>
+    )
+  }
+</Studio>

@@ -1,0 +1,891 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<!--Edificios de la D.G. del Catastro.-->
+<gml:FeatureCollection gml:id="ES.SDGC.BU"  xmlns:ad="urn:x-inspire:specification:gmlas:Addresses:3.0" xmlns:base="urn:x-inspire:specification:gmlas:BaseTypes:3.2" xmlns:bu-base="http://inspire.jrc.ec.europa.eu/schemas/bu-base/3.0" xmlns:bu-core2d="http://inspire.jrc.ec.europa.eu/schemas/bu-core2d/2.0" xmlns:bu-ext2d="http://inspire.jrc.ec.europa.eu/schemas/bu-ext2d/2.0" xmlns:cp="urn:x-inspire:specification:gmlas:CadastralParcels:3.0" xmlns:el-bas="http://inspire.jrc.ec.europa.eu/schemas/el-bas/2.0" xmlns:el-cov="http://inspire.jrc.ec.europa.eu/schemas/el-cov/2.0" xmlns:el-tin="http://inspire.jrc.ec.europa.eu/schemas/el-tin/2.0" xmlns:el-vec="http://inspire.jrc.ec.europa.eu/schemas/el-vec/2.0" xmlns:gco="http://www.isotc211.org/2005/gco" xmlns:gmd="http://www.isotc211.org/2005/gmd" xmlns:gml="http://www.opengis.net/gml/3.2" xmlns:gmlcov="http://www.opengis.net/gmlcov/1.0" xmlns:gn="urn:x-inspire:specification:gmlas:GeographicalNames:3.0" xmlns:gsr="http://www.isotc211.org/2005/gsr" xmlns:gss="http://www.isotc211.org/2005/gss" xmlns:gts="http://www.isotc211.org/2005/gts" xmlns:swe="http://www.opengis.net/swe/2.0" xmlns:xlink="http://www.w3.org/1999/xlink"  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://inspire.jrc.ec.europa.eu/schemas/bu-ext2d/2.0 http://inspire.ec.europa.eu/draft-schemas/bu-ext2d/2.0/BuildingExtended2D.xsd">
+  <gml:featureMember>
+    <bu-ext2d:Building gml:id="ES.SDGC.BU.05062A00400170">
+    <gml:boundedBy>
+      <gml:Envelope srsName="urn:ogc:def:crs:EPSG::4326">
+         <gml:lowerCorner>40.888327 -4.923426</gml:lowerCorner>
+         <gml:upperCorner>40.888658 -4.923272</gml:upperCorner>
+      </gml:Envelope>
+    </gml:boundedBy>
+      <bu-core2d:beginLifespanVersion>2021-03-11T00:00:00</bu-core2d:beginLifespanVersion>
+      <bu-core2d:conditionOfConstruction>functional</bu-core2d:conditionOfConstruction>
+      <bu-core2d:dateOfConstruction>
+        <bu-core2d:DateOfEvent>
+          <bu-core2d:beginning>2000-01-01T00:00:00</bu-core2d:beginning>
+          <bu-core2d:end>2000-01-01T00:00:00</bu-core2d:end>
+        </bu-core2d:DateOfEvent>
+      </bu-core2d:dateOfConstruction>
+      <bu-core2d:endLifespanVersion xsi:nil="true" nilReason="other:unpopulated"></bu-core2d:endLifespanVersion>
+      <bu-core2d:externalReference>
+        <bu-core2d:ExternalReference>
+          <bu-core2d:informationSystem><![CDATA[https://www1.sedecatastro.gob.es/CYCBienInmueble/OVCListaBienes.aspx?rc1=05062A0&rc2=0400170]]></bu-core2d:informationSystem>
+          <bu-core2d:informationSystemName></bu-core2d:informationSystemName>
+          <bu-core2d:reference>05062A00400170</bu-core2d:reference>
+        </bu-core2d:ExternalReference>
+      </bu-core2d:externalReference>
+      <bu-core2d:inspireId>
+        <base:Identifier>
+          <base:localId>05062A00400170</base:localId>
+          <base:namespace>ES.SDGC.BU</base:namespace>
+        </base:Identifier>
+      </bu-core2d:inspireId>
+      <bu-core2d:addresses xlink:href="http://ovc.catastro.meh.es/INSPIRE/wfsAD.aspx?service=wfs&amp;version=2&amp;request=GetFeature&amp;STOREDQUERIE_ID=GetadByRefcat&amp;refcat=05062A00400170&amp;srsname=EPSG::4326"></bu-core2d:addresses>
+      <bu-core2d:cadastralParcels xlink:href="http://ovc.catastro.meh.es/INSPIRE/wfsCP.aspx?service=wfs&amp;version=2&amp;request=GetFeature&amp;STOREDQUERIE_ID=GetParcel&amp;refcat=05062A00400170&amp;srsname=EPSG::4326"></bu-core2d:cadastralParcels>
+      <bu-ext2d:geometry>
+       <bu-core2d:BuildingGeometry>
+        <bu-core2d:geometry>
+         <gml:Surface gml:id="Surface_ES.SDGC.BU.05062A00400170" srsName="urn:ogc:def:crs:EPSG::4326">
+           <gml:patches>
+                <gml:PolygonPatch>
+                <gml:exterior>
+                    <gml:LinearRing>
+                      <gml:posList srsDimension="2" count="5">40.888327 -4.923313 40.888333 -4.923426 40.888658 -4.923378 40.888638 -4.923272 40.888327 -4.923313</gml:posList>
+                    </gml:LinearRing>
+                </gml:exterior>
+                </gml:PolygonPatch>
+              </gml:patches>
+            </gml:Surface>
+        </bu-core2d:geometry>
+ 	      <bu-core2d:horizontalGeometryEstimatedAccuracy uom="m">0.1</bu-core2d:horizontalGeometryEstimatedAccuracy>
+ 	      <bu-core2d:horizontalGeometryReference>footPrint</bu-core2d:horizontalGeometryReference>
+ 	      <bu-core2d:referenceGeometry>true</bu-core2d:referenceGeometry>
+       </bu-core2d:BuildingGeometry>
+      </bu-ext2d:geometry>
+        <bu-ext2d:currentUse>2_agriculture</bu-ext2d:currentUse>
+      <bu-ext2d:numberOfBuildingUnits>1</bu-ext2d:numberOfBuildingUnits>
+      <bu-ext2d:numberOfDwellings>0</bu-ext2d:numberOfDwellings>
+      <bu-ext2d:numberOfFloorsAboveGround xsi:nil="true" nilReason="other:unpopulated"></bu-ext2d:numberOfFloorsAboveGround>
+      <bu-ext2d:document>
+         <bu-ext2d:Document>
+          <bu-ext2d:documentLink>http://ovc.catastro.meh.es/OVCServWeb/OVCWcfLibres/OVCFotoFachada.svc/RecuperarFotoFachadaGet?ReferenciaCatastral=05062A00400170</bu-ext2d:documentLink>
+          <bu-ext2d:format>jpeg</bu-ext2d:format>
+          <bu-ext2d:sourceStatus>NotOfficial</bu-ext2d:sourceStatus>
+         </bu-ext2d:Document>
+      </bu-ext2d:document>
+      <bu-ext2d:officialArea>
+         <bu-ext2d:OfficialArea>
+          <bu-ext2d:officialAreaReference>grossFloorArea</bu-ext2d:officialAreaReference>
+          <bu-ext2d:value uom="m2">332</bu-ext2d:value>
+         </bu-ext2d:OfficialArea>
+      </bu-ext2d:officialArea>
+    </bu-ext2d:Building>
+  </gml:featureMember>
+  <gml:featureMember>
+    <bu-ext2d:Building gml:id="ES.SDGC.BU.05062A00405003">
+    <gml:boundedBy>
+      <gml:Envelope srsName="urn:ogc:def:crs:EPSG::4326">
+         <gml:lowerCorner>40.887746 -4.925892</gml:lowerCorner>
+         <gml:upperCorner>40.887867 -4.925763</gml:upperCorner>
+      </gml:Envelope>
+    </gml:boundedBy>
+      <bu-core2d:beginLifespanVersion>2018-03-06T00:00:00</bu-core2d:beginLifespanVersion>
+      <bu-core2d:conditionOfConstruction>functional</bu-core2d:conditionOfConstruction>
+      <bu-core2d:dateOfConstruction>
+        <bu-core2d:DateOfEvent>
+          <bu-core2d:beginning>2000-01-01T00:00:00</bu-core2d:beginning>
+          <bu-core2d:end>2000-01-01T00:00:00</bu-core2d:end>
+        </bu-core2d:DateOfEvent>
+      </bu-core2d:dateOfConstruction>
+      <bu-core2d:endLifespanVersion xsi:nil="true" nilReason="other:unpopulated"></bu-core2d:endLifespanVersion>
+      <bu-core2d:externalReference>
+        <bu-core2d:ExternalReference>
+          <bu-core2d:informationSystem><![CDATA[https://www1.sedecatastro.gob.es/CYCBienInmueble/OVCListaBienes.aspx?rc1=05062A0&rc2=0405003]]></bu-core2d:informationSystem>
+          <bu-core2d:informationSystemName></bu-core2d:informationSystemName>
+          <bu-core2d:reference>05062A00405003</bu-core2d:reference>
+        </bu-core2d:ExternalReference>
+      </bu-core2d:externalReference>
+      <bu-core2d:inspireId>
+        <base:Identifier>
+          <base:localId>05062A00405003</base:localId>
+          <base:namespace>ES.SDGC.BU</base:namespace>
+        </base:Identifier>
+      </bu-core2d:inspireId>
+      <bu-core2d:addresses xlink:href="http://ovc.catastro.meh.es/INSPIRE/wfsAD.aspx?service=wfs&amp;version=2&amp;request=GetFeature&amp;STOREDQUERIE_ID=GetadByRefcat&amp;refcat=05062A00405003&amp;srsname=EPSG::4326"></bu-core2d:addresses>
+      <bu-core2d:cadastralParcels xlink:href="http://ovc.catastro.meh.es/INSPIRE/wfsCP.aspx?service=wfs&amp;version=2&amp;request=GetFeature&amp;STOREDQUERIE_ID=GetParcel&amp;refcat=05062A00405003&amp;srsname=EPSG::4326"></bu-core2d:cadastralParcels>
+      <bu-ext2d:geometry>
+       <bu-core2d:BuildingGeometry>
+        <bu-core2d:geometry>
+         <gml:Surface gml:id="Surface_ES.SDGC.BU.05062A00405003" srsName="urn:ogc:def:crs:EPSG::4326">
+           <gml:patches>
+                <gml:PolygonPatch>
+                <gml:exterior>
+                    <gml:LinearRing>
+                      <gml:posList srsDimension="2" count="5">40.887771 -4.925763 40.887746 -4.925835 40.887842 -4.925892 40.887867 -4.92582 40.887771 -4.925763</gml:posList>
+                    </gml:LinearRing>
+                </gml:exterior>
+                </gml:PolygonPatch>
+              </gml:patches>
+            </gml:Surface>
+        </bu-core2d:geometry>
+ 	      <bu-core2d:horizontalGeometryEstimatedAccuracy uom="m">0.1</bu-core2d:horizontalGeometryEstimatedAccuracy>
+ 	      <bu-core2d:horizontalGeometryReference>footPrint</bu-core2d:horizontalGeometryReference>
+ 	      <bu-core2d:referenceGeometry>true</bu-core2d:referenceGeometry>
+       </bu-core2d:BuildingGeometry>
+      </bu-ext2d:geometry>
+        <bu-ext2d:currentUse>3_industrial</bu-ext2d:currentUse>
+      <bu-ext2d:numberOfBuildingUnits>2</bu-ext2d:numberOfBuildingUnits>
+      <bu-ext2d:numberOfDwellings>0</bu-ext2d:numberOfDwellings>
+      <bu-ext2d:numberOfFloorsAboveGround xsi:nil="true" nilReason="other:unpopulated"></bu-ext2d:numberOfFloorsAboveGround>
+      <bu-ext2d:document>
+         <bu-ext2d:Document>
+          <bu-ext2d:documentLink>http://ovc.catastro.meh.es/OVCServWeb/OVCWcfLibres/OVCFotoFachada.svc/RecuperarFotoFachadaGet?ReferenciaCatastral=05062A00405003</bu-ext2d:documentLink>
+          <bu-ext2d:format>jpeg</bu-ext2d:format>
+          <bu-ext2d:sourceStatus>NotOfficial</bu-ext2d:sourceStatus>
+         </bu-ext2d:Document>
+      </bu-ext2d:document>
+      <bu-ext2d:officialArea>
+         <bu-ext2d:OfficialArea>
+          <bu-ext2d:officialAreaReference>grossFloorArea</bu-ext2d:officialAreaReference>
+          <bu-ext2d:value uom="m2">156</bu-ext2d:value>
+         </bu-ext2d:OfficialArea>
+      </bu-ext2d:officialArea>
+    </bu-ext2d:Building>
+  </gml:featureMember>
+  <gml:featureMember>
+    <bu-ext2d:Building gml:id="ES.SDGC.BU.7782601UL3278S">
+    <gml:boundedBy>
+      <gml:Envelope srsName="urn:ogc:def:crs:EPSG::4326">
+         <gml:lowerCorner>40.887741 -4.926589</gml:lowerCorner>
+         <gml:upperCorner>40.88788 -4.926272</gml:upperCorner>
+      </gml:Envelope>
+    </gml:boundedBy>
+      <bu-core2d:beginLifespanVersion>2003-11-10T00:00:00</bu-core2d:beginLifespanVersion>
+      <bu-core2d:conditionOfConstruction>functional</bu-core2d:conditionOfConstruction>
+      <bu-core2d:dateOfConstruction>
+        <bu-core2d:DateOfEvent>
+          <bu-core2d:beginning>1900-01-01T00:00:00</bu-core2d:beginning>
+          <bu-core2d:end>1900-01-01T00:00:00</bu-core2d:end>
+        </bu-core2d:DateOfEvent>
+      </bu-core2d:dateOfConstruction>
+      <bu-core2d:endLifespanVersion xsi:nil="true" nilReason="other:unpopulated"></bu-core2d:endLifespanVersion>
+      <bu-core2d:externalReference>
+        <bu-core2d:ExternalReference>
+          <bu-core2d:informationSystem><![CDATA[https://www1.sedecatastro.gob.es/CYCBienInmueble/OVCListaBienes.aspx?rc1=7782601&rc2=UL3278S]]></bu-core2d:informationSystem>
+          <bu-core2d:informationSystemName></bu-core2d:informationSystemName>
+          <bu-core2d:reference>7782601UL3278S</bu-core2d:reference>
+        </bu-core2d:ExternalReference>
+      </bu-core2d:externalReference>
+      <bu-core2d:inspireId>
+        <base:Identifier>
+          <base:localId>7782601UL3278S</base:localId>
+          <base:namespace>ES.SDGC.BU</base:namespace>
+        </base:Identifier>
+      </bu-core2d:inspireId>
+      <bu-core2d:addresses xlink:href="http://ovc.catastro.meh.es/INSPIRE/wfsAD.aspx?service=wfs&amp;version=2&amp;request=GetFeature&amp;STOREDQUERIE_ID=GetadByRefcat&amp;refcat=7782601UL3278S&amp;srsname=EPSG::4326"></bu-core2d:addresses>
+      <bu-core2d:cadastralParcels xlink:href="http://ovc.catastro.meh.es/INSPIRE/wfsCP.aspx?service=wfs&amp;version=2&amp;request=GetFeature&amp;STOREDQUERIE_ID=GetParcel&amp;refcat=7782601UL3278S&amp;srsname=EPSG::4326"></bu-core2d:cadastralParcels>
+      <bu-ext2d:geometry>
+       <bu-core2d:BuildingGeometry>
+        <bu-core2d:geometry>
+         <gml:Surface gml:id="Surface_ES.SDGC.BU.7782601UL3278S" srsName="urn:ogc:def:crs:EPSG::4326">
+           <gml:patches>
+                <gml:PolygonPatch>
+                <gml:exterior>
+                    <gml:LinearRing>
+                      <gml:posList srsDimension="2" count="9">40.887812 -4.926272 40.887772 -4.926387 40.887741 -4.926579 40.887741 -4.926579 40.887819 -4.926589 40.887846 -4.926432 40.887865 -4.926431 40.88788 -4.926296 40.887812 -4.926272</gml:posList>
+                    </gml:LinearRing>
+                </gml:exterior>
+                </gml:PolygonPatch>
+              </gml:patches>
+            </gml:Surface>
+        </bu-core2d:geometry>
+ 	      <bu-core2d:horizontalGeometryEstimatedAccuracy uom="m">0.1</bu-core2d:horizontalGeometryEstimatedAccuracy>
+ 	      <bu-core2d:horizontalGeometryReference>footPrint</bu-core2d:horizontalGeometryReference>
+ 	      <bu-core2d:referenceGeometry>true</bu-core2d:referenceGeometry>
+       </bu-core2d:BuildingGeometry>
+      </bu-ext2d:geometry>
+        <bu-ext2d:currentUse>3_industrial</bu-ext2d:currentUse>
+      <bu-ext2d:numberOfBuildingUnits>1</bu-ext2d:numberOfBuildingUnits>
+      <bu-ext2d:numberOfDwellings>0</bu-ext2d:numberOfDwellings>
+      <bu-ext2d:numberOfFloorsAboveGround xsi:nil="true" nilReason="other:unpopulated"></bu-ext2d:numberOfFloorsAboveGround>
+      <bu-ext2d:document>
+         <bu-ext2d:Document>
+          <bu-ext2d:documentLink>http://ovc.catastro.meh.es/OVCServWeb/OVCWcfLibres/OVCFotoFachada.svc/RecuperarFotoFachadaGet?ReferenciaCatastral=7782601UL3278S</bu-ext2d:documentLink>
+          <bu-ext2d:format>jpeg</bu-ext2d:format>
+          <bu-ext2d:sourceStatus>NotOfficial</bu-ext2d:sourceStatus>
+         </bu-ext2d:Document>
+      </bu-ext2d:document>
+      <bu-ext2d:officialArea>
+         <bu-ext2d:OfficialArea>
+          <bu-ext2d:officialAreaReference>grossFloorArea</bu-ext2d:officialAreaReference>
+          <bu-ext2d:value uom="m2">236</bu-ext2d:value>
+         </bu-ext2d:OfficialArea>
+      </bu-ext2d:officialArea>
+    </bu-ext2d:Building>
+  </gml:featureMember>
+  <gml:featureMember>
+    <bu-ext2d:Building gml:id="ES.SDGC.BU.7782602UL3278S">
+    <gml:boundedBy>
+      <gml:Envelope srsName="urn:ogc:def:crs:EPSG::4326">
+         <gml:lowerCorner>40.887727 -4.926854</gml:lowerCorner>
+         <gml:upperCorner>40.88783 -4.926579</gml:upperCorner>
+      </gml:Envelope>
+    </gml:boundedBy>
+      <bu-core2d:beginLifespanVersion>2014-03-05T00:00:00</bu-core2d:beginLifespanVersion>
+      <bu-core2d:conditionOfConstruction>functional</bu-core2d:conditionOfConstruction>
+      <bu-core2d:dateOfConstruction>
+        <bu-core2d:DateOfEvent>
+          <bu-core2d:beginning>1900-01-01T00:00:00</bu-core2d:beginning>
+          <bu-core2d:end>1900-01-01T00:00:00</bu-core2d:end>
+        </bu-core2d:DateOfEvent>
+      </bu-core2d:dateOfConstruction>
+      <bu-core2d:endLifespanVersion xsi:nil="true" nilReason="other:unpopulated"></bu-core2d:endLifespanVersion>
+      <bu-core2d:externalReference>
+        <bu-core2d:ExternalReference>
+          <bu-core2d:informationSystem><![CDATA[https://www1.sedecatastro.gob.es/CYCBienInmueble/OVCListaBienes.aspx?rc1=7782602&rc2=UL3278S]]></bu-core2d:informationSystem>
+          <bu-core2d:informationSystemName></bu-core2d:informationSystemName>
+          <bu-core2d:reference>7782602UL3278S</bu-core2d:reference>
+        </bu-core2d:ExternalReference>
+      </bu-core2d:externalReference>
+      <bu-core2d:inspireId>
+        <base:Identifier>
+          <base:localId>7782602UL3278S</base:localId>
+          <base:namespace>ES.SDGC.BU</base:namespace>
+        </base:Identifier>
+      </bu-core2d:inspireId>
+      <bu-core2d:addresses xlink:href="http://ovc.catastro.meh.es/INSPIRE/wfsAD.aspx?service=wfs&amp;version=2&amp;request=GetFeature&amp;STOREDQUERIE_ID=GetadByRefcat&amp;refcat=7782602UL3278S&amp;srsname=EPSG::4326"></bu-core2d:addresses>
+      <bu-core2d:cadastralParcels xlink:href="http://ovc.catastro.meh.es/INSPIRE/wfsCP.aspx?service=wfs&amp;version=2&amp;request=GetFeature&amp;STOREDQUERIE_ID=GetParcel&amp;refcat=7782602UL3278S&amp;srsname=EPSG::4326"></bu-core2d:cadastralParcels>
+      <bu-ext2d:geometry>
+       <bu-core2d:BuildingGeometry>
+        <bu-core2d:geometry>
+         <gml:Surface gml:id="Surface_ES.SDGC.BU.7782602UL3278S" srsName="urn:ogc:def:crs:EPSG::4326">
+           <gml:patches>
+                <gml:PolygonPatch>
+                <gml:exterior>
+                    <gml:LinearRing>
+                      <gml:posList srsDimension="2" count="5">40.887798 -4.926854 40.887799 -4.926779 40.887727 -4.926774 40.887727 -4.926845 40.887798 -4.926854</gml:posList>
+                    </gml:LinearRing>
+                </gml:exterior>
+                </gml:PolygonPatch>
+                <gml:PolygonPatch>
+                <gml:exterior>
+                    <gml:LinearRing>
+                      <gml:posList srsDimension="2" count="10">40.887811 -4.926727 40.887811 -4.926718 40.887811 -4.926715 40.88783 -4.926592 40.887819 -4.926589 40.887741 -4.926579 40.887727 -4.926706 40.887727 -4.926709 40.887727 -4.926721 40.887811 -4.926727</gml:posList>
+                    </gml:LinearRing>
+                </gml:exterior>
+                </gml:PolygonPatch>
+              </gml:patches>
+            </gml:Surface>
+        </bu-core2d:geometry>
+ 	      <bu-core2d:horizontalGeometryEstimatedAccuracy uom="m">0.1</bu-core2d:horizontalGeometryEstimatedAccuracy>
+ 	      <bu-core2d:horizontalGeometryReference>footPrint</bu-core2d:horizontalGeometryReference>
+ 	      <bu-core2d:referenceGeometry>true</bu-core2d:referenceGeometry>
+       </bu-core2d:BuildingGeometry>
+      </bu-ext2d:geometry>
+        <bu-ext2d:currentUse>1_residential</bu-ext2d:currentUse>
+      <bu-ext2d:numberOfBuildingUnits>1</bu-ext2d:numberOfBuildingUnits>
+      <bu-ext2d:numberOfDwellings>1</bu-ext2d:numberOfDwellings>
+      <bu-ext2d:numberOfFloorsAboveGround xsi:nil="true" nilReason="other:unpopulated"></bu-ext2d:numberOfFloorsAboveGround>
+      <bu-ext2d:document>
+         <bu-ext2d:Document>
+          <bu-ext2d:documentLink>http://ovc.catastro.meh.es/OVCServWeb/OVCWcfLibres/OVCFotoFachada.svc/RecuperarFotoFachadaGet?ReferenciaCatastral=7782602UL3278S</bu-ext2d:documentLink>
+          <bu-ext2d:format>jpeg</bu-ext2d:format>
+          <bu-ext2d:sourceStatus>NotOfficial</bu-ext2d:sourceStatus>
+         </bu-ext2d:Document>
+      </bu-ext2d:document>
+      <bu-ext2d:officialArea>
+         <bu-ext2d:OfficialArea>
+          <bu-ext2d:officialAreaReference>grossFloorArea</bu-ext2d:officialAreaReference>
+          <bu-ext2d:value uom="m2">162</bu-ext2d:value>
+         </bu-ext2d:OfficialArea>
+      </bu-ext2d:officialArea>
+    </bu-ext2d:Building>
+  </gml:featureMember>
+  <gml:featureMember>
+    <bu-ext2d:Building gml:id="ES.SDGC.BU.7782603UL3278S">
+    <gml:boundedBy>
+      <gml:Envelope srsName="urn:ogc:def:crs:EPSG::4326">
+         <gml:lowerCorner>40.887726 -4.926921</gml:lowerCorner>
+         <gml:upperCorner>40.887812 -4.926845</gml:upperCorner>
+      </gml:Envelope>
+    </gml:boundedBy>
+      <bu-core2d:beginLifespanVersion>2003-11-10T00:00:00</bu-core2d:beginLifespanVersion>
+      <bu-core2d:conditionOfConstruction>functional</bu-core2d:conditionOfConstruction>
+      <bu-core2d:dateOfConstruction>
+        <bu-core2d:DateOfEvent>
+          <bu-core2d:beginning>1900-01-01T00:00:00</bu-core2d:beginning>
+          <bu-core2d:end>1900-01-01T00:00:00</bu-core2d:end>
+        </bu-core2d:DateOfEvent>
+      </bu-core2d:dateOfConstruction>
+      <bu-core2d:endLifespanVersion xsi:nil="true" nilReason="other:unpopulated"></bu-core2d:endLifespanVersion>
+      <bu-core2d:externalReference>
+        <bu-core2d:ExternalReference>
+          <bu-core2d:informationSystem><![CDATA[https://www1.sedecatastro.gob.es/CYCBienInmueble/OVCListaBienes.aspx?rc1=7782603&rc2=UL3278S]]></bu-core2d:informationSystem>
+          <bu-core2d:informationSystemName></bu-core2d:informationSystemName>
+          <bu-core2d:reference>7782603UL3278S</bu-core2d:reference>
+        </bu-core2d:ExternalReference>
+      </bu-core2d:externalReference>
+      <bu-core2d:inspireId>
+        <base:Identifier>
+          <base:localId>7782603UL3278S</base:localId>
+          <base:namespace>ES.SDGC.BU</base:namespace>
+        </base:Identifier>
+      </bu-core2d:inspireId>
+      <bu-core2d:addresses xlink:href="http://ovc.catastro.meh.es/INSPIRE/wfsAD.aspx?service=wfs&amp;version=2&amp;request=GetFeature&amp;STOREDQUERIE_ID=GetadByRefcat&amp;refcat=7782603UL3278S&amp;srsname=EPSG::4326"></bu-core2d:addresses>
+      <bu-core2d:cadastralParcels xlink:href="http://ovc.catastro.meh.es/INSPIRE/wfsCP.aspx?service=wfs&amp;version=2&amp;request=GetFeature&amp;STOREDQUERIE_ID=GetParcel&amp;refcat=7782603UL3278S&amp;srsname=EPSG::4326"></bu-core2d:cadastralParcels>
+      <bu-ext2d:geometry>
+       <bu-core2d:BuildingGeometry>
+        <bu-core2d:geometry>
+         <gml:Surface gml:id="Surface_ES.SDGC.BU.7782603UL3278S" srsName="urn:ogc:def:crs:EPSG::4326">
+           <gml:patches>
+                <gml:PolygonPatch>
+                <gml:exterior>
+                    <gml:LinearRing>
+                      <gml:posList srsDimension="2" count="8">40.887726 -4.926908 40.887762 -4.926921 40.887805 -4.926921 40.887812 -4.926855 40.887798 -4.926854 40.887727 -4.926845 40.887727 -4.926845 40.887726 -4.926908</gml:posList>
+                    </gml:LinearRing>
+                </gml:exterior>
+                </gml:PolygonPatch>
+              </gml:patches>
+            </gml:Surface>
+        </bu-core2d:geometry>
+ 	      <bu-core2d:horizontalGeometryEstimatedAccuracy uom="m">0.1</bu-core2d:horizontalGeometryEstimatedAccuracy>
+ 	      <bu-core2d:horizontalGeometryReference>footPrint</bu-core2d:horizontalGeometryReference>
+ 	      <bu-core2d:referenceGeometry>true</bu-core2d:referenceGeometry>
+       </bu-core2d:BuildingGeometry>
+      </bu-ext2d:geometry>
+        <bu-ext2d:currentUse>3_industrial</bu-ext2d:currentUse>
+      <bu-ext2d:numberOfBuildingUnits>1</bu-ext2d:numberOfBuildingUnits>
+      <bu-ext2d:numberOfDwellings>0</bu-ext2d:numberOfDwellings>
+      <bu-ext2d:numberOfFloorsAboveGround xsi:nil="true" nilReason="other:unpopulated"></bu-ext2d:numberOfFloorsAboveGround>
+      <bu-ext2d:document>
+         <bu-ext2d:Document>
+          <bu-ext2d:documentLink>http://ovc.catastro.meh.es/OVCServWeb/OVCWcfLibres/OVCFotoFachada.svc/RecuperarFotoFachadaGet?ReferenciaCatastral=7782603UL3278S</bu-ext2d:documentLink>
+          <bu-ext2d:format>jpeg</bu-ext2d:format>
+          <bu-ext2d:sourceStatus>NotOfficial</bu-ext2d:sourceStatus>
+         </bu-ext2d:Document>
+      </bu-ext2d:document>
+      <bu-ext2d:officialArea>
+         <bu-ext2d:OfficialArea>
+          <bu-ext2d:officialAreaReference>grossFloorArea</bu-ext2d:officialAreaReference>
+          <bu-ext2d:value uom="m2">50</bu-ext2d:value>
+         </bu-ext2d:OfficialArea>
+      </bu-ext2d:officialArea>
+    </bu-ext2d:Building>
+  </gml:featureMember>
+  <gml:featureMember>
+    <bu-ext2d:Building gml:id="ES.SDGC.BU.7782604UL3278S">
+    <gml:boundedBy>
+      <gml:Envelope srsName="urn:ogc:def:crs:EPSG::4326">
+         <gml:lowerCorner>40.887726 -4.927123</gml:lowerCorner>
+         <gml:upperCorner>40.887949 -4.926855</gml:upperCorner>
+      </gml:Envelope>
+    </gml:boundedBy>
+      <bu-core2d:beginLifespanVersion>2014-03-07T00:00:00</bu-core2d:beginLifespanVersion>
+      <bu-core2d:conditionOfConstruction>functional</bu-core2d:conditionOfConstruction>
+      <bu-core2d:dateOfConstruction>
+        <bu-core2d:DateOfEvent>
+          <bu-core2d:beginning>1900-01-01T00:00:00</bu-core2d:beginning>
+          <bu-core2d:end>1970-01-01T00:00:00</bu-core2d:end>
+        </bu-core2d:DateOfEvent>
+      </bu-core2d:dateOfConstruction>
+      <bu-core2d:endLifespanVersion xsi:nil="true" nilReason="other:unpopulated"></bu-core2d:endLifespanVersion>
+      <bu-core2d:externalReference>
+        <bu-core2d:ExternalReference>
+          <bu-core2d:informationSystem><![CDATA[https://www1.sedecatastro.gob.es/CYCBienInmueble/OVCListaBienes.aspx?rc1=7782604&rc2=UL3278S]]></bu-core2d:informationSystem>
+          <bu-core2d:informationSystemName></bu-core2d:informationSystemName>
+          <bu-core2d:reference>7782604UL3278S</bu-core2d:reference>
+        </bu-core2d:ExternalReference>
+      </bu-core2d:externalReference>
+      <bu-core2d:inspireId>
+        <base:Identifier>
+          <base:localId>7782604UL3278S</base:localId>
+          <base:namespace>ES.SDGC.BU</base:namespace>
+        </base:Identifier>
+      </bu-core2d:inspireId>
+      <bu-core2d:addresses xlink:href="http://ovc.catastro.meh.es/INSPIRE/wfsAD.aspx?service=wfs&amp;version=2&amp;request=GetFeature&amp;STOREDQUERIE_ID=GetadByRefcat&amp;refcat=7782604UL3278S&amp;srsname=EPSG::4326"></bu-core2d:addresses>
+      <bu-core2d:cadastralParcels xlink:href="http://ovc.catastro.meh.es/INSPIRE/wfsCP.aspx?service=wfs&amp;version=2&amp;request=GetFeature&amp;STOREDQUERIE_ID=GetParcel&amp;refcat=7782604UL3278S&amp;srsname=EPSG::4326"></bu-core2d:cadastralParcels>
+      <bu-ext2d:geometry>
+       <bu-core2d:BuildingGeometry>
+        <bu-core2d:geometry>
+         <gml:Surface gml:id="Surface_ES.SDGC.BU.7782604UL3278S" srsName="urn:ogc:def:crs:EPSG::4326">
+           <gml:patches>
+                <gml:PolygonPatch>
+                <gml:exterior>
+                    <gml:LinearRing>
+                      <gml:posList srsDimension="2" count="15">40.887861 -4.927017 40.887875 -4.926916 40.887878 -4.926915 40.887883 -4.926879 40.887812 -4.926855 40.887805 -4.926921 40.887762 -4.926921 40.887726 -4.926908 40.887726 -4.926965 40.887744 -4.926975 40.887733 -4.927047 40.887763 -4.927054 40.887762 -4.927111 40.887846 -4.927123 40.887861 -4.927017</gml:posList>
+                    </gml:LinearRing>
+                </gml:exterior>
+                </gml:PolygonPatch>
+                <gml:PolygonPatch>
+                <gml:exterior>
+                    <gml:LinearRing>
+                      <gml:posList srsDimension="2" count="5">40.887916 -4.926974 40.88791 -4.927014 40.887941 -4.927025 40.887949 -4.926985 40.887916 -4.926974</gml:posList>
+                    </gml:LinearRing>
+                </gml:exterior>
+                </gml:PolygonPatch>
+              </gml:patches>
+            </gml:Surface>
+        </bu-core2d:geometry>
+ 	      <bu-core2d:horizontalGeometryEstimatedAccuracy uom="m">0.1</bu-core2d:horizontalGeometryEstimatedAccuracy>
+ 	      <bu-core2d:horizontalGeometryReference>footPrint</bu-core2d:horizontalGeometryReference>
+ 	      <bu-core2d:referenceGeometry>true</bu-core2d:referenceGeometry>
+       </bu-core2d:BuildingGeometry>
+      </bu-ext2d:geometry>
+        <bu-ext2d:currentUse>1_residential</bu-ext2d:currentUse>
+      <bu-ext2d:numberOfBuildingUnits>1</bu-ext2d:numberOfBuildingUnits>
+      <bu-ext2d:numberOfDwellings>1</bu-ext2d:numberOfDwellings>
+      <bu-ext2d:numberOfFloorsAboveGround xsi:nil="true" nilReason="other:unpopulated"></bu-ext2d:numberOfFloorsAboveGround>
+      <bu-ext2d:document>
+         <bu-ext2d:Document>
+          <bu-ext2d:documentLink>http://ovc.catastro.meh.es/OVCServWeb/OVCWcfLibres/OVCFotoFachada.svc/RecuperarFotoFachadaGet?ReferenciaCatastral=7782604UL3278S</bu-ext2d:documentLink>
+          <bu-ext2d:format>jpeg</bu-ext2d:format>
+          <bu-ext2d:sourceStatus>NotOfficial</bu-ext2d:sourceStatus>
+         </bu-ext2d:Document>
+      </bu-ext2d:document>
+      <bu-ext2d:officialArea>
+         <bu-ext2d:OfficialArea>
+          <bu-ext2d:officialAreaReference>grossFloorArea</bu-ext2d:officialAreaReference>
+          <bu-ext2d:value uom="m2">350</bu-ext2d:value>
+         </bu-ext2d:OfficialArea>
+      </bu-ext2d:officialArea>
+    </bu-ext2d:Building>
+  </gml:featureMember>
+  <gml:featureMember>
+    <bu-ext2d:Building gml:id="ES.SDGC.BU.7881302UL3278S">
+    <gml:boundedBy>
+      <gml:Envelope srsName="urn:ogc:def:crs:EPSG::4326">
+         <gml:lowerCorner>40.887433 -4.927068</gml:lowerCorner>
+         <gml:upperCorner>40.887682 -4.926759</gml:upperCorner>
+      </gml:Envelope>
+    </gml:boundedBy>
+      <bu-core2d:beginLifespanVersion>2014-04-30T00:00:00</bu-core2d:beginLifespanVersion>
+      <bu-core2d:conditionOfConstruction>functional</bu-core2d:conditionOfConstruction>
+      <bu-core2d:dateOfConstruction>
+        <bu-core2d:DateOfEvent>
+          <bu-core2d:beginning>1980-01-01T00:00:00</bu-core2d:beginning>
+          <bu-core2d:end>1980-01-01T00:00:00</bu-core2d:end>
+        </bu-core2d:DateOfEvent>
+      </bu-core2d:dateOfConstruction>
+      <bu-core2d:endLifespanVersion xsi:nil="true" nilReason="other:unpopulated"></bu-core2d:endLifespanVersion>
+      <bu-core2d:externalReference>
+        <bu-core2d:ExternalReference>
+          <bu-core2d:informationSystem><![CDATA[https://www1.sedecatastro.gob.es/CYCBienInmueble/OVCListaBienes.aspx?rc1=7881302&rc2=UL3278S]]></bu-core2d:informationSystem>
+          <bu-core2d:informationSystemName></bu-core2d:informationSystemName>
+          <bu-core2d:reference>7881302UL3278S</bu-core2d:reference>
+        </bu-core2d:ExternalReference>
+      </bu-core2d:externalReference>
+      <bu-core2d:inspireId>
+        <base:Identifier>
+          <base:localId>7881302UL3278S</base:localId>
+          <base:namespace>ES.SDGC.BU</base:namespace>
+        </base:Identifier>
+      </bu-core2d:inspireId>
+      <bu-core2d:addresses xlink:href="http://ovc.catastro.meh.es/INSPIRE/wfsAD.aspx?service=wfs&amp;version=2&amp;request=GetFeature&amp;STOREDQUERIE_ID=GetadByRefcat&amp;refcat=7881302UL3278S&amp;srsname=EPSG::4326"></bu-core2d:addresses>
+      <bu-core2d:cadastralParcels xlink:href="http://ovc.catastro.meh.es/INSPIRE/wfsCP.aspx?service=wfs&amp;version=2&amp;request=GetFeature&amp;STOREDQUERIE_ID=GetParcel&amp;refcat=7881302UL3278S&amp;srsname=EPSG::4326"></bu-core2d:cadastralParcels>
+      <bu-ext2d:geometry>
+       <bu-core2d:BuildingGeometry>
+        <bu-core2d:geometry>
+         <gml:Surface gml:id="Surface_ES.SDGC.BU.7881302UL3278S" srsName="urn:ogc:def:crs:EPSG::4326">
+           <gml:patches>
+                <gml:PolygonPatch>
+                <gml:exterior>
+                    <gml:LinearRing>
+                      <gml:posList srsDimension="2" count="5">40.887568 -4.927055 40.887674 -4.927068 40.887682 -4.926959 40.887576 -4.926946 40.887568 -4.927055</gml:posList>
+                    </gml:LinearRing>
+                </gml:exterior>
+                </gml:PolygonPatch>
+                <gml:PolygonPatch>
+                <gml:exterior>
+                    <gml:LinearRing>
+                      <gml:posList srsDimension="2" count="7">40.887437 -4.926838 40.887436 -4.926848 40.887433 -4.926879 40.88748 -4.926915 40.887489 -4.926877 40.887492 -4.926864 40.887437 -4.926838</gml:posList>
+                    </gml:LinearRing>
+                </gml:exterior>
+                </gml:PolygonPatch>
+                <gml:PolygonPatch>
+                <gml:exterior>
+                    <gml:LinearRing>
+                      <gml:posList srsDimension="2" count="8">40.887439 -4.926826 40.887493 -4.926834 40.8875 -4.926835 40.887507 -4.926771 40.8875 -4.92677 40.887447 -4.92676 40.887445 -4.926759 40.887439 -4.926826</gml:posList>
+                    </gml:LinearRing>
+                </gml:exterior>
+                </gml:PolygonPatch>
+              </gml:patches>
+            </gml:Surface>
+        </bu-core2d:geometry>
+ 	      <bu-core2d:horizontalGeometryEstimatedAccuracy uom="m">0.1</bu-core2d:horizontalGeometryEstimatedAccuracy>
+ 	      <bu-core2d:horizontalGeometryReference>footPrint</bu-core2d:horizontalGeometryReference>
+ 	      <bu-core2d:referenceGeometry>true</bu-core2d:referenceGeometry>
+       </bu-core2d:BuildingGeometry>
+      </bu-ext2d:geometry>
+        <bu-ext2d:currentUse>1_residential</bu-ext2d:currentUse>
+      <bu-ext2d:numberOfBuildingUnits>1</bu-ext2d:numberOfBuildingUnits>
+      <bu-ext2d:numberOfDwellings>1</bu-ext2d:numberOfDwellings>
+      <bu-ext2d:numberOfFloorsAboveGround xsi:nil="true" nilReason="other:unpopulated"></bu-ext2d:numberOfFloorsAboveGround>
+      <bu-ext2d:document>
+         <bu-ext2d:Document>
+          <bu-ext2d:documentLink>http://ovc.catastro.meh.es/OVCServWeb/OVCWcfLibres/OVCFotoFachada.svc/RecuperarFotoFachadaGet?ReferenciaCatastral=7881302UL3278S</bu-ext2d:documentLink>
+          <bu-ext2d:format>jpeg</bu-ext2d:format>
+          <bu-ext2d:sourceStatus>NotOfficial</bu-ext2d:sourceStatus>
+         </bu-ext2d:Document>
+      </bu-ext2d:document>
+      <bu-ext2d:officialArea>
+         <bu-ext2d:OfficialArea>
+          <bu-ext2d:officialAreaReference>grossFloorArea</bu-ext2d:officialAreaReference>
+          <bu-ext2d:value uom="m2">171</bu-ext2d:value>
+         </bu-ext2d:OfficialArea>
+      </bu-ext2d:officialArea>
+    </bu-ext2d:Building>
+  </gml:featureMember>
+  <gml:featureMember>
+    <bu-ext2d:Building gml:id="ES.SDGC.BU.7881303UL3278S">
+    <gml:boundedBy>
+      <gml:Envelope srsName="urn:ogc:def:crs:EPSG::4326">
+         <gml:lowerCorner>40.887612 -4.926908</gml:lowerCorner>
+         <gml:upperCorner>40.887685 -4.926768</gml:upperCorner>
+      </gml:Envelope>
+    </gml:boundedBy>
+      <bu-core2d:beginLifespanVersion>2014-04-30T00:00:00</bu-core2d:beginLifespanVersion>
+      <bu-core2d:conditionOfConstruction>functional</bu-core2d:conditionOfConstruction>
+      <bu-core2d:dateOfConstruction>
+        <bu-core2d:DateOfEvent>
+          <bu-core2d:beginning>1991-01-01T00:00:00</bu-core2d:beginning>
+          <bu-core2d:end>1991-01-01T00:00:00</bu-core2d:end>
+        </bu-core2d:DateOfEvent>
+      </bu-core2d:dateOfConstruction>
+      <bu-core2d:endLifespanVersion xsi:nil="true" nilReason="other:unpopulated"></bu-core2d:endLifespanVersion>
+      <bu-core2d:externalReference>
+        <bu-core2d:ExternalReference>
+          <bu-core2d:informationSystem><![CDATA[https://www1.sedecatastro.gob.es/CYCBienInmueble/OVCListaBienes.aspx?rc1=7881303&rc2=UL3278S]]></bu-core2d:informationSystem>
+          <bu-core2d:informationSystemName></bu-core2d:informationSystemName>
+          <bu-core2d:reference>7881303UL3278S</bu-core2d:reference>
+        </bu-core2d:ExternalReference>
+      </bu-core2d:externalReference>
+      <bu-core2d:inspireId>
+        <base:Identifier>
+          <base:localId>7881303UL3278S</base:localId>
+          <base:namespace>ES.SDGC.BU</base:namespace>
+        </base:Identifier>
+      </bu-core2d:inspireId>
+      <bu-core2d:addresses xlink:href="http://ovc.catastro.meh.es/INSPIRE/wfsAD.aspx?service=wfs&amp;version=2&amp;request=GetFeature&amp;STOREDQUERIE_ID=GetadByRefcat&amp;refcat=7881303UL3278S&amp;srsname=EPSG::4326"></bu-core2d:addresses>
+      <bu-core2d:cadastralParcels xlink:href="http://ovc.catastro.meh.es/INSPIRE/wfsCP.aspx?service=wfs&amp;version=2&amp;request=GetFeature&amp;STOREDQUERIE_ID=GetParcel&amp;refcat=7881303UL3278S&amp;srsname=EPSG::4326"></bu-core2d:cadastralParcels>
+      <bu-ext2d:geometry>
+       <bu-core2d:BuildingGeometry>
+        <bu-core2d:geometry>
+         <gml:Surface gml:id="Surface_ES.SDGC.BU.7881303UL3278S" srsName="urn:ogc:def:crs:EPSG::4326">
+           <gml:patches>
+                <gml:PolygonPatch>
+                <gml:exterior>
+                    <gml:LinearRing>
+                      <gml:posList srsDimension="2" count="8">40.887618 -4.926889 40.887685 -4.926908 40.887677 -4.926774 40.887677 -4.926768 40.88764 -4.926772 40.887626 -4.926774 40.887612 -4.926774 40.887618 -4.926889</gml:posList>
+                    </gml:LinearRing>
+                </gml:exterior>
+                </gml:PolygonPatch>
+              </gml:patches>
+            </gml:Surface>
+        </bu-core2d:geometry>
+ 	      <bu-core2d:horizontalGeometryEstimatedAccuracy uom="m">0.1</bu-core2d:horizontalGeometryEstimatedAccuracy>
+ 	      <bu-core2d:horizontalGeometryReference>footPrint</bu-core2d:horizontalGeometryReference>
+ 	      <bu-core2d:referenceGeometry>true</bu-core2d:referenceGeometry>
+       </bu-core2d:BuildingGeometry>
+      </bu-ext2d:geometry>
+        <bu-ext2d:currentUse>1_residential</bu-ext2d:currentUse>
+      <bu-ext2d:numberOfBuildingUnits>4</bu-ext2d:numberOfBuildingUnits>
+      <bu-ext2d:numberOfDwellings>2</bu-ext2d:numberOfDwellings>
+      <bu-ext2d:numberOfFloorsAboveGround xsi:nil="true" nilReason="other:unpopulated"></bu-ext2d:numberOfFloorsAboveGround>
+      <bu-ext2d:document>
+         <bu-ext2d:Document>
+          <bu-ext2d:documentLink>http://ovc.catastro.meh.es/OVCServWeb/OVCWcfLibres/OVCFotoFachada.svc/RecuperarFotoFachadaGet?ReferenciaCatastral=7881303UL3278S</bu-ext2d:documentLink>
+          <bu-ext2d:format>jpeg</bu-ext2d:format>
+          <bu-ext2d:sourceStatus>NotOfficial</bu-ext2d:sourceStatus>
+         </bu-ext2d:Document>
+      </bu-ext2d:document>
+      <bu-ext2d:officialArea>
+         <bu-ext2d:OfficialArea>
+          <bu-ext2d:officialAreaReference>grossFloorArea</bu-ext2d:officialAreaReference>
+          <bu-ext2d:value uom="m2">234</bu-ext2d:value>
+         </bu-ext2d:OfficialArea>
+      </bu-ext2d:officialArea>
+    </bu-ext2d:Building>
+  </gml:featureMember>
+  <gml:featureMember>
+    <bu-ext2d:Building gml:id="ES.SDGC.BU.7881304UL3278S">
+    <gml:boundedBy>
+      <gml:Envelope srsName="urn:ogc:def:crs:EPSG::4326">
+         <gml:lowerCorner>40.88761 -4.926774</gml:lowerCorner>
+         <gml:upperCorner>40.88768 -4.926675</gml:upperCorner>
+      </gml:Envelope>
+    </gml:boundedBy>
+      <bu-core2d:beginLifespanVersion>2014-04-30T00:00:00</bu-core2d:beginLifespanVersion>
+      <bu-core2d:conditionOfConstruction>functional</bu-core2d:conditionOfConstruction>
+      <bu-core2d:dateOfConstruction>
+        <bu-core2d:DateOfEvent>
+          <bu-core2d:beginning>1982-01-01T00:00:00</bu-core2d:beginning>
+          <bu-core2d:end>1982-01-01T00:00:00</bu-core2d:end>
+        </bu-core2d:DateOfEvent>
+      </bu-core2d:dateOfConstruction>
+      <bu-core2d:endLifespanVersion xsi:nil="true" nilReason="other:unpopulated"></bu-core2d:endLifespanVersion>
+      <bu-core2d:externalReference>
+        <bu-core2d:ExternalReference>
+          <bu-core2d:informationSystem><![CDATA[https://www1.sedecatastro.gob.es/CYCBienInmueble/OVCListaBienes.aspx?rc1=7881304&rc2=UL3278S]]></bu-core2d:informationSystem>
+          <bu-core2d:informationSystemName></bu-core2d:informationSystemName>
+          <bu-core2d:reference>7881304UL3278S</bu-core2d:reference>
+        </bu-core2d:ExternalReference>
+      </bu-core2d:externalReference>
+      <bu-core2d:inspireId>
+        <base:Identifier>
+          <base:localId>7881304UL3278S</base:localId>
+          <base:namespace>ES.SDGC.BU</base:namespace>
+        </base:Identifier>
+      </bu-core2d:inspireId>
+      <bu-core2d:addresses xlink:href="http://ovc.catastro.meh.es/INSPIRE/wfsAD.aspx?service=wfs&amp;version=2&amp;request=GetFeature&amp;STOREDQUERIE_ID=GetadByRefcat&amp;refcat=7881304UL3278S&amp;srsname=EPSG::4326"></bu-core2d:addresses>
+      <bu-core2d:cadastralParcels xlink:href="http://ovc.catastro.meh.es/INSPIRE/wfsCP.aspx?service=wfs&amp;version=2&amp;request=GetFeature&amp;STOREDQUERIE_ID=GetParcel&amp;refcat=7881304UL3278S&amp;srsname=EPSG::4326"></bu-core2d:cadastralParcels>
+      <bu-ext2d:geometry>
+       <bu-core2d:BuildingGeometry>
+        <bu-core2d:geometry>
+         <gml:Surface gml:id="Surface_ES.SDGC.BU.7881304UL3278S" srsName="urn:ogc:def:crs:EPSG::4326">
+           <gml:patches>
+                <gml:PolygonPatch>
+                <gml:exterior>
+                    <gml:LinearRing>
+                      <gml:posList srsDimension="2" count="10">40.887612 -4.926774 40.887626 -4.926774 40.88764 -4.926772 40.887677 -4.926768 40.887679 -4.926683 40.88768 -4.926682 40.887616 -4.926675 40.887615 -4.926675 40.88761 -4.926774 40.887612 -4.926774</gml:posList>
+                    </gml:LinearRing>
+                </gml:exterior>
+                </gml:PolygonPatch>
+              </gml:patches>
+            </gml:Surface>
+        </bu-core2d:geometry>
+ 	      <bu-core2d:horizontalGeometryEstimatedAccuracy uom="m">0.1</bu-core2d:horizontalGeometryEstimatedAccuracy>
+ 	      <bu-core2d:horizontalGeometryReference>footPrint</bu-core2d:horizontalGeometryReference>
+ 	      <bu-core2d:referenceGeometry>true</bu-core2d:referenceGeometry>
+       </bu-core2d:BuildingGeometry>
+      </bu-ext2d:geometry>
+        <bu-ext2d:currentUse>1_residential</bu-ext2d:currentUse>
+      <bu-ext2d:numberOfBuildingUnits>1</bu-ext2d:numberOfBuildingUnits>
+      <bu-ext2d:numberOfDwellings>0</bu-ext2d:numberOfDwellings>
+      <bu-ext2d:numberOfFloorsAboveGround xsi:nil="true" nilReason="other:unpopulated"></bu-ext2d:numberOfFloorsAboveGround>
+      <bu-ext2d:document>
+         <bu-ext2d:Document>
+          <bu-ext2d:documentLink>http://ovc.catastro.meh.es/OVCServWeb/OVCWcfLibres/OVCFotoFachada.svc/RecuperarFotoFachadaGet?ReferenciaCatastral=7881304UL3278S</bu-ext2d:documentLink>
+          <bu-ext2d:format>jpeg</bu-ext2d:format>
+          <bu-ext2d:sourceStatus>NotOfficial</bu-ext2d:sourceStatus>
+         </bu-ext2d:Document>
+      </bu-ext2d:document>
+      <bu-ext2d:officialArea>
+         <bu-ext2d:OfficialArea>
+          <bu-ext2d:officialAreaReference>grossFloorArea</bu-ext2d:officialAreaReference>
+          <bu-ext2d:value uom="m2">39</bu-ext2d:value>
+         </bu-ext2d:OfficialArea>
+      </bu-ext2d:officialArea>
+    </bu-ext2d:Building>
+  </gml:featureMember>
+  <gml:featureMember>
+    <bu-ext2d:Building gml:id="ES.SDGC.BU.7881305UL3278S">
+    <gml:boundedBy>
+      <gml:Envelope srsName="urn:ogc:def:crs:EPSG::4326">
+         <gml:lowerCorner>40.887617 -4.926682</gml:lowerCorner>
+         <gml:upperCorner>40.887698 -4.92651</gml:upperCorner>
+      </gml:Envelope>
+    </gml:boundedBy>
+      <bu-core2d:beginLifespanVersion>2019-06-21T00:00:00</bu-core2d:beginLifespanVersion>
+      <bu-core2d:conditionOfConstruction>functional</bu-core2d:conditionOfConstruction>
+      <bu-core2d:dateOfConstruction>
+        <bu-core2d:DateOfEvent>
+          <bu-core2d:beginning>1990-01-01T00:00:00</bu-core2d:beginning>
+          <bu-core2d:end>1990-01-01T00:00:00</bu-core2d:end>
+        </bu-core2d:DateOfEvent>
+      </bu-core2d:dateOfConstruction>
+      <bu-core2d:endLifespanVersion xsi:nil="true" nilReason="other:unpopulated"></bu-core2d:endLifespanVersion>
+      <bu-core2d:externalReference>
+        <bu-core2d:ExternalReference>
+          <bu-core2d:informationSystem><![CDATA[https://www1.sedecatastro.gob.es/CYCBienInmueble/OVCListaBienes.aspx?rc1=7881305&rc2=UL3278S]]></bu-core2d:informationSystem>
+          <bu-core2d:informationSystemName></bu-core2d:informationSystemName>
+          <bu-core2d:reference>7881305UL3278S</bu-core2d:reference>
+        </bu-core2d:ExternalReference>
+      </bu-core2d:externalReference>
+      <bu-core2d:inspireId>
+        <base:Identifier>
+          <base:localId>7881305UL3278S</base:localId>
+          <base:namespace>ES.SDGC.BU</base:namespace>
+        </base:Identifier>
+      </bu-core2d:inspireId>
+      <bu-core2d:addresses xlink:href="http://ovc.catastro.meh.es/INSPIRE/wfsAD.aspx?service=wfs&amp;version=2&amp;request=GetFeature&amp;STOREDQUERIE_ID=GetadByRefcat&amp;refcat=7881305UL3278S&amp;srsname=EPSG::4326"></bu-core2d:addresses>
+      <bu-core2d:cadastralParcels xlink:href="http://ovc.catastro.meh.es/INSPIRE/wfsCP.aspx?service=wfs&amp;version=2&amp;request=GetFeature&amp;STOREDQUERIE_ID=GetParcel&amp;refcat=7881305UL3278S&amp;srsname=EPSG::4326"></bu-core2d:cadastralParcels>
+      <bu-ext2d:geometry>
+       <bu-core2d:BuildingGeometry>
+        <bu-core2d:geometry>
+         <gml:Surface gml:id="Surface_ES.SDGC.BU.7881305UL3278S" srsName="urn:ogc:def:crs:EPSG::4326">
+           <gml:patches>
+                <gml:PolygonPatch>
+                <gml:exterior>
+                    <gml:LinearRing>
+                      <gml:posList srsDimension="2" count="9">40.887692 -4.926577 40.887698 -4.926522 40.88769 -4.926521 40.887672 -4.926517 40.887641 -4.92651 40.887633 -4.926568 40.887617 -4.926675 40.88768 -4.926682 40.887692 -4.926577</gml:posList>
+                    </gml:LinearRing>
+                </gml:exterior>
+                </gml:PolygonPatch>
+              </gml:patches>
+            </gml:Surface>
+        </bu-core2d:geometry>
+ 	      <bu-core2d:horizontalGeometryEstimatedAccuracy uom="m">0.1</bu-core2d:horizontalGeometryEstimatedAccuracy>
+ 	      <bu-core2d:horizontalGeometryReference>footPrint</bu-core2d:horizontalGeometryReference>
+ 	      <bu-core2d:referenceGeometry>true</bu-core2d:referenceGeometry>
+       </bu-core2d:BuildingGeometry>
+      </bu-ext2d:geometry>
+        <bu-ext2d:currentUse>1_residential</bu-ext2d:currentUse>
+      <bu-ext2d:numberOfBuildingUnits>1</bu-ext2d:numberOfBuildingUnits>
+      <bu-ext2d:numberOfDwellings>1</bu-ext2d:numberOfDwellings>
+      <bu-ext2d:numberOfFloorsAboveGround xsi:nil="true" nilReason="other:unpopulated"></bu-ext2d:numberOfFloorsAboveGround>
+      <bu-ext2d:document>
+         <bu-ext2d:Document>
+          <bu-ext2d:documentLink>http://ovc.catastro.meh.es/OVCServWeb/OVCWcfLibres/OVCFotoFachada.svc/RecuperarFotoFachadaGet?ReferenciaCatastral=7881305UL3278S</bu-ext2d:documentLink>
+          <bu-ext2d:format>jpeg</bu-ext2d:format>
+          <bu-ext2d:sourceStatus>NotOfficial</bu-ext2d:sourceStatus>
+         </bu-ext2d:Document>
+      </bu-ext2d:document>
+      <bu-ext2d:officialArea>
+         <bu-ext2d:OfficialArea>
+          <bu-ext2d:officialAreaReference>grossFloorArea</bu-ext2d:officialAreaReference>
+          <bu-ext2d:value uom="m2">91</bu-ext2d:value>
+         </bu-ext2d:OfficialArea>
+      </bu-ext2d:officialArea>
+    </bu-ext2d:Building>
+  </gml:featureMember>
+  <gml:featureMember>
+    <bu-ext2d:Building gml:id="ES.SDGC.BU.7881306UL3278S">
+    <gml:boundedBy>
+      <gml:Envelope srsName="urn:ogc:def:crs:EPSG::4326">
+         <gml:lowerCorner>40.887435 -4.92652</gml:lowerCorner>
+         <gml:upperCorner>40.887709 -4.92626</gml:upperCorner>
+      </gml:Envelope>
+    </gml:boundedBy>
+      <bu-core2d:beginLifespanVersion>2019-06-21T00:00:00</bu-core2d:beginLifespanVersion>
+      <bu-core2d:conditionOfConstruction>functional</bu-core2d:conditionOfConstruction>
+      <bu-core2d:dateOfConstruction>
+        <bu-core2d:DateOfEvent>
+          <bu-core2d:beginning>2005-01-01T00:00:00</bu-core2d:beginning>
+          <bu-core2d:end>2008-01-01T00:00:00</bu-core2d:end>
+        </bu-core2d:DateOfEvent>
+      </bu-core2d:dateOfConstruction>
+      <bu-core2d:endLifespanVersion xsi:nil="true" nilReason="other:unpopulated"></bu-core2d:endLifespanVersion>
+      <bu-core2d:externalReference>
+        <bu-core2d:ExternalReference>
+          <bu-core2d:informationSystem><![CDATA[https://www1.sedecatastro.gob.es/CYCBienInmueble/OVCListaBienes.aspx?rc1=7881306&rc2=UL3278S]]></bu-core2d:informationSystem>
+          <bu-core2d:informationSystemName></bu-core2d:informationSystemName>
+          <bu-core2d:reference>7881306UL3278S</bu-core2d:reference>
+        </bu-core2d:ExternalReference>
+      </bu-core2d:externalReference>
+      <bu-core2d:inspireId>
+        <base:Identifier>
+          <base:localId>7881306UL3278S</base:localId>
+          <base:namespace>ES.SDGC.BU</base:namespace>
+        </base:Identifier>
+      </bu-core2d:inspireId>
+      <bu-core2d:addresses xlink:href="http://ovc.catastro.meh.es/INSPIRE/wfsAD.aspx?service=wfs&amp;version=2&amp;request=GetFeature&amp;STOREDQUERIE_ID=GetadByRefcat&amp;refcat=7881306UL3278S&amp;srsname=EPSG::4326"></bu-core2d:addresses>
+      <bu-core2d:cadastralParcels xlink:href="http://ovc.catastro.meh.es/INSPIRE/wfsCP.aspx?service=wfs&amp;version=2&amp;request=GetFeature&amp;STOREDQUERIE_ID=GetParcel&amp;refcat=7881306UL3278S&amp;srsname=EPSG::4326"></bu-core2d:cadastralParcels>
+      <bu-ext2d:geometry>
+       <bu-core2d:BuildingGeometry>
+        <bu-core2d:geometry>
+         <gml:Surface gml:id="Surface_ES.SDGC.BU.7881306UL3278S" srsName="urn:ogc:def:crs:EPSG::4326">
+           <gml:patches>
+                <gml:PolygonPatch>
+                <gml:exterior>
+                    <gml:LinearRing>
+                      <gml:posList srsDimension="2" count="8">40.887641 -4.92651 40.887672 -4.926517 40.887687 -4.92652 40.887709 -4.926349 40.88763 -4.926331 40.887618 -4.926424 40.887608 -4.926502 40.887641 -4.92651</gml:posList>
+                    </gml:LinearRing>
+                </gml:exterior>
+                </gml:PolygonPatch>
+                <gml:PolygonPatch>
+                <gml:exterior>
+                    <gml:LinearRing>
+                      <gml:posList srsDimension="2" count="6">40.887436 -4.926382 40.887435 -4.926399 40.887491 -4.926407 40.887499 -4.92626 40.887443 -4.926267 40.887436 -4.926382</gml:posList>
+                    </gml:LinearRing>
+                </gml:exterior>
+                </gml:PolygonPatch>
+              </gml:patches>
+            </gml:Surface>
+        </bu-core2d:geometry>
+ 	      <bu-core2d:horizontalGeometryEstimatedAccuracy uom="m">0.1</bu-core2d:horizontalGeometryEstimatedAccuracy>
+ 	      <bu-core2d:horizontalGeometryReference>footPrint</bu-core2d:horizontalGeometryReference>
+ 	      <bu-core2d:referenceGeometry>true</bu-core2d:referenceGeometry>
+       </bu-core2d:BuildingGeometry>
+      </bu-ext2d:geometry>
+        <bu-ext2d:currentUse>1_residential</bu-ext2d:currentUse>
+      <bu-ext2d:numberOfBuildingUnits>2</bu-ext2d:numberOfBuildingUnits>
+      <bu-ext2d:numberOfDwellings>1</bu-ext2d:numberOfDwellings>
+      <bu-ext2d:numberOfFloorsAboveGround xsi:nil="true" nilReason="other:unpopulated"></bu-ext2d:numberOfFloorsAboveGround>
+      <bu-ext2d:document>
+         <bu-ext2d:Document>
+          <bu-ext2d:documentLink>http://ovc.catastro.meh.es/OVCServWeb/OVCWcfLibres/OVCFotoFachada.svc/RecuperarFotoFachadaGet?ReferenciaCatastral=7881306UL3278S</bu-ext2d:documentLink>
+          <bu-ext2d:format>jpeg</bu-ext2d:format>
+          <bu-ext2d:sourceStatus>NotOfficial</bu-ext2d:sourceStatus>
+         </bu-ext2d:Document>
+      </bu-ext2d:document>
+      <bu-ext2d:officialArea>
+         <bu-ext2d:OfficialArea>
+          <bu-ext2d:officialAreaReference>grossFloorArea</bu-ext2d:officialAreaReference>
+          <bu-ext2d:value uom="m2">202</bu-ext2d:value>
+         </bu-ext2d:OfficialArea>
+      </bu-ext2d:officialArea>
+    </bu-ext2d:Building>
+  </gml:featureMember>
+  <gml:featureMember>
+    <bu-ext2d:Building gml:id="ES.SDGC.BU.7881316UL3278S">
+    <gml:boundedBy>
+      <gml:Envelope srsName="urn:ogc:def:crs:EPSG::4326">
+         <gml:lowerCorner>40.887161 -4.926668</gml:lowerCorner>
+         <gml:upperCorner>40.887266 -4.926582</gml:upperCorner>
+      </gml:Envelope>
+    </gml:boundedBy>
+      <bu-core2d:beginLifespanVersion>2018-03-06T00:00:00</bu-core2d:beginLifespanVersion>
+      <bu-core2d:conditionOfConstruction>functional</bu-core2d:conditionOfConstruction>
+      <bu-core2d:dateOfConstruction>
+        <bu-core2d:DateOfEvent>
+          <bu-core2d:beginning>2014-01-01T00:00:00</bu-core2d:beginning>
+          <bu-core2d:end>2014-01-01T00:00:00</bu-core2d:end>
+        </bu-core2d:DateOfEvent>
+      </bu-core2d:dateOfConstruction>
+      <bu-core2d:endLifespanVersion xsi:nil="true" nilReason="other:unpopulated"></bu-core2d:endLifespanVersion>
+      <bu-core2d:externalReference>
+        <bu-core2d:ExternalReference>
+          <bu-core2d:informationSystem><![CDATA[https://www1.sedecatastro.gob.es/CYCBienInmueble/OVCListaBienes.aspx?rc1=7881316&rc2=UL3278S]]></bu-core2d:informationSystem>
+          <bu-core2d:informationSystemName></bu-core2d:informationSystemName>
+          <bu-core2d:reference>7881316UL3278S</bu-core2d:reference>
+        </bu-core2d:ExternalReference>
+      </bu-core2d:externalReference>
+      <bu-core2d:inspireId>
+        <base:Identifier>
+          <base:localId>7881316UL3278S</base:localId>
+          <base:namespace>ES.SDGC.BU</base:namespace>
+        </base:Identifier>
+      </bu-core2d:inspireId>
+      <bu-core2d:addresses xlink:href="http://ovc.catastro.meh.es/INSPIRE/wfsAD.aspx?service=wfs&amp;version=2&amp;request=GetFeature&amp;STOREDQUERIE_ID=GetadByRefcat&amp;refcat=7881316UL3278S&amp;srsname=EPSG::4326"></bu-core2d:addresses>
+      <bu-core2d:cadastralParcels xlink:href="http://ovc.catastro.meh.es/INSPIRE/wfsCP.aspx?service=wfs&amp;version=2&amp;request=GetFeature&amp;STOREDQUERIE_ID=GetParcel&amp;refcat=7881316UL3278S&amp;srsname=EPSG::4326"></bu-core2d:cadastralParcels>
+      <bu-ext2d:geometry>
+       <bu-core2d:BuildingGeometry>
+        <bu-core2d:geometry>
+         <gml:Surface gml:id="Surface_ES.SDGC.BU.7881316UL3278S" srsName="urn:ogc:def:crs:EPSG::4326">
+           <gml:patches>
+                <gml:PolygonPatch>
+                <gml:exterior>
+                    <gml:LinearRing>
+                      <gml:posList srsDimension="2" count="6">40.887266 -4.926603 40.887169 -4.926582 40.887161 -4.92662 40.887214 -4.926646 40.887254 -4.926668 40.887266 -4.926603</gml:posList>
+                    </gml:LinearRing>
+                </gml:exterior>
+                </gml:PolygonPatch>
+              </gml:patches>
+            </gml:Surface>
+        </bu-core2d:geometry>
+ 	      <bu-core2d:horizontalGeometryEstimatedAccuracy uom="m">0.1</bu-core2d:horizontalGeometryEstimatedAccuracy>
+ 	      <bu-core2d:horizontalGeometryReference>footPrint</bu-core2d:horizontalGeometryReference>
+ 	      <bu-core2d:referenceGeometry>true</bu-core2d:referenceGeometry>
+       </bu-core2d:BuildingGeometry>
+      </bu-ext2d:geometry>
+        <bu-ext2d:currentUse>3_industrial</bu-ext2d:currentUse>
+      <bu-ext2d:numberOfBuildingUnits>1</bu-ext2d:numberOfBuildingUnits>
+      <bu-ext2d:numberOfDwellings>0</bu-ext2d:numberOfDwellings>
+      <bu-ext2d:numberOfFloorsAboveGround xsi:nil="true" nilReason="other:unpopulated"></bu-ext2d:numberOfFloorsAboveGround>
+      <bu-ext2d:document>
+         <bu-ext2d:Document>
+          <bu-ext2d:documentLink>http://ovc.catastro.meh.es/OVCServWeb/OVCWcfLibres/OVCFotoFachada.svc/RecuperarFotoFachadaGet?ReferenciaCatastral=7881316UL3278S</bu-ext2d:documentLink>
+          <bu-ext2d:format>jpeg</bu-ext2d:format>
+          <bu-ext2d:sourceStatus>NotOfficial</bu-ext2d:sourceStatus>
+         </bu-ext2d:Document>
+      </bu-ext2d:document>
+      <bu-ext2d:officialArea>
+         <bu-ext2d:OfficialArea>
+          <bu-ext2d:officialAreaReference>grossFloorArea</bu-ext2d:officialAreaReference>
+          <bu-ext2d:value uom="m2">25</bu-ext2d:value>
+         </bu-ext2d:OfficialArea>
+      </bu-ext2d:officialArea>
+    </bu-ext2d:Building>
+  </gml:featureMember>
+</gml:FeatureCollection>

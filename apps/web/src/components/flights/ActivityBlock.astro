@@ -1,0 +1,143 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import type { NumberLocale } from '@numbers';
+import Kicker from '@/components/Kicker.astro';
+import ActivityMap from '@/components/panel/ActivityMap.astro';
+import type { BarChartSpec } from '@/components/panel/FleetCharts';
+import FleetCharts from '@/components/panel/FleetCharts';
+import { asHours, type FlightStats } from '@/components/panel/flight-stats';
+import type { StudioPanelFleetMessages } from '@/lib/i18n/messages';
+
+/**
+ * «ACTIVIDAD» ON THE LOGBOOK SCREEN: the year, and the three splits (issue #245).
+ *
+ * The last bullet of #245's checklist, and it is deliberately a SUBSET of
+ * `components/panel/FlightsSection.astro` rather than a second copy of it. The two
+ * screens ask different questions:
+ *
+ * - `/studio` asks «how is the fleet», so it gets the totals, the maxima, the
+ *   averages, the duration bands, the locations map, the two top threes and the
+ *   pilots' hours as well.
+ * - `/studio/vuelos` is the LOGBOOK — a table of rows somebody is reading one by
+ *   one — and the question it raises is «what have I been flying, with what, and
+ *   when». So this block is the year plus flights per aircraft, per battery and per
+ *   hour of the day, and nothing else. Repeating the maxima under a table that
+ *   already shows every flight's height would be the same figure twice on one page.
+ *
+ * ## It reuses the two components and the ONE reader, and that is the whole design
+ *
+ * `ActivityMap` (a CSS grid of 53×7 on the server, no charting library and not a
+ * byte of new dependency) and `FleetCharts` (uPlot, already in this project for the
+ * replay's ten panels) are the panel's, imported and not reimplemented. A second
+ * activity grid would be a second set of quantiles and the same year would read
+ * differently on two screens of one product.
+ *
+ * The copy is `StudioPanelFleetMessages` — the panel's block — for the reason this
+ * page already writes down about `flightImport` and `flightTags`: «una frase
+ * escrita dos veces es una frase que se corrige una vez». Fifteen duplicated keys
+ * would be fifteen chances for the two screens to say different words about the
+ * same bar.
+ *
+ * ## Nothing is computed here that the API has not already aggregated
+ *
+ * Every figure comes from `GET /v1/flights/stats`, which is one pass of SQL per
+ * question under the studio's own RLS — **no blob is decoded anywhere**, the rule
+ * `routes/battery_health.py` measured: `decode_replay` is 23 ms a flight, so
+ * deriving any of this at read time would be 0,8 s of CPU for a studio of thirty
+ * flights, for numbers that do not change after an import.
+ *
+ * And the numbers travel as DATA and not only as ink: every cell of the year and
+ * every bar carries its figure in an attribute, which is what lets colour never be
+ * the only channel (`ActivityMap`'s own `title` per square) and what a reader with
+ * a screen reader gets instead of a canvas.
+ */
+
+interface Props {
+  stats: FlightStats;
+  /** In what convention every figure here is written (issue #178, migration 0096). */
+  locale: NumberLocale;
+  copy: StudioPanelFleetMessages;
+  /** The window the API was asked about, so the year's grid covers it whole even
+   *  for a studio that flew twice in March. */
+  from: string;
+  to: string;
+}
+
+const { stats, locale, copy, from, to } = Astro.props;
+
+const dash = copy.unknownValue;
+/** Minutes → `X h YY min`, the one shape flight time is printed in anywhere in
+ *  this product. The unit is minutes on the way in because that is what the whole
+ *  product stores flight time in. */
+const hours = (minutes: number | null) => asHours(minutes, copy.hourUnit, copy.minuteUnit) ?? dash;
+
+/**
+ * The three charts, built HERE so the island never sees a wire name.
+ *
+ * Same property `FlightsSection` states for its four: `components/panel/flight-stats.ts`
+ * is the only file in this repository that says `'minutes'` out loud, and a rename
+ * on the API's side therefore costs one file instead of every component that draws
+ * a bar.
+ */
+const charts: BarChartSpec[] = [
+  {
+    title: copy.chartAircraft,
+    labels: stats.byAircraft.map((row) => row.name),
+    values: stats.byAircraft.map((row) => row.flights),
+    notes: stats.byAircraft.map((row) =>
+      row.equipmentId === null ? copy.unpaired : hours(row.durationMin),
+    ),
+    emptyLabel: copy.chartEmpty,
+  },
+  {
+    title: copy.chartBattery,
+    labels: stats.byBattery.map((row) => row.name),
+    values: stats.byBattery.map((row) => row.flights),
+    // The serial is the join the RECORD makes, so it is what the readout adds. A
+    // pack the inventory does not hold says «sin emparejar» instead of vanishing —
+    // and it is the common case, measured over the owner's 35 real records: the
+    // packs they name are in the inventory zero times until somebody types them in.
+    notes: stats.byBattery.map((row) =>
+      row.equipmentId === null ? copy.unpaired : (row.serial ?? hours(row.durationMin)),
+    ),
+    emptyLabel: copy.chartEmpty,
+  },
+  {
+    title: copy.chartHour,
+    labels: stats.byHour.map((slot) => `${slot.hour}${copy.hourSuffix}`),
+    values: stats.byHour.map((slot) => slot.flights),
+    notes: stats.byHour.map(() => null),
+    emptyLabel: copy.chartEmpty,
+    // Twenty-four labels at 10 px collide; every third is the most that fits and
+    // still reads as a clock.
+    labelEvery: 3,
+  },
+];
+---
+
+<div class="mt-10">
+  <Kicker label={copy.activityLabel} />
+  <div class="mt-3 rounded-lg border border-border bg-card p-5">
+    <ActivityMap
+      days={stats.activity.byDay}
+      from={from}
+      to={to}
+      copy={{
+        less: copy.activityLess,
+        more: copy.activityMore,
+        weekdays: copy.weekdays,
+        months: copy.months,
+        flightOne: copy.flightOne,
+        flightMany: copy.flightMany,
+        noFlights: copy.noFlightsThatDay,
+      }}
+    />
+  </div>
+  <p class="mt-3 max-w-[68ch] text-sm text-muted-foreground">{copy.activityNote}</p>
+  {/* // `client:visible` and not `client:load`: the block sits under a table that
+      can be hundreds of rows long, so on most visits it is never scrolled to — and
+      the canvases cost nothing until it is. */}
+  <div class="mt-6">
+    <FleetCharts client:visible charts={charts} locale={locale} unit={copy.chartUnit} />
+  </div>
+</div>

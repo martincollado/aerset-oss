@@ -1,0 +1,818 @@
+{
+ "BASIC": {
+  "above": "PRO",
+  "job_posting_sentence": {
+   "en": "Posting to the job board comes with the Estudio and Productora plans. Applying to any posting is free on all four plans, Gratis included.",
+   "es": "Publicar en la bolsa entra en los planes Estudio y Productora. Postularte a cualquier anuncio es gratis en los cuatro planes, incluido Gratis."
+  },
+  "limits": {
+   "advanced_weather": true,
+   "agent": true,
+   "agent_queries_per_month": 50,
+   "cadastre_heights": true,
+   "clients": 50,
+   "custom_permit_rules": false,
+   "document_ocr": true,
+   "document_ocr_per_month": 20,
+   "drone_briefings_per_month": 500,
+   "equipment": null,
+   "equipment_labels": false,
+   "extended_forecast": true,
+   "flight_3d": true,
+   "gnss_terrain": true,
+   "job_postings": false,
+   "locations": null,
+   "media_download_bytes_per_month": 10000000000,
+   "media_storage_bytes": 25000000000,
+   "members": 1,
+   "portfolio_pieces": 15,
+   "premium_voice_minutes_per_month": 15,
+   "projects": 15,
+   "shoots_per_month": null,
+   "storyboard_generations_per_month": 5,
+   "storyboards": true,
+   "unbranded_storyboards": false
+  },
+  "places_sessions": 150,
+  "refusals": {
+   "advanced_weather/en": null,
+   "advanced_weather/es": null,
+   "agent/en": null,
+   "agent/es": null,
+   "agent_queries_per_month/en": {
+    "message": "The Piloto plan allows 50 assistant queries a month. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "agent_queries_per_month/es": {
+    "message": "El plan Piloto permite 50 consultas al asistente al mes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "cadastre_heights/en": null,
+   "cadastre_heights/es": null,
+   "clients/en": {
+    "message": "The Piloto plan allows 50 clients. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "clients/es": {
+    "message": "El plan Piloto permite 50 clientes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "custom_permit_rules/en": {
+    "message": "The Piloto plan does not include custom permit rules.",
+    "status": 402,
+    "upgradable": true
+   },
+   "custom_permit_rules/es": {
+    "message": "El plan Piloto no incluye las reglas de permiso propias.",
+    "status": 402,
+    "upgradable": true
+   },
+   "document_ocr/en": null,
+   "document_ocr/es": null,
+   "document_ocr_per_month/en": {
+    "message": "The Piloto plan allows 20 documents read a month. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "document_ocr_per_month/es": {
+    "message": "El plan Piloto permite 20 documentos leídos al mes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "drone_briefings_per_month/en": {
+    "message": "The Piloto plan allows 500 briefings by API key a month. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "drone_briefings_per_month/es": {
+    "message": "El plan Piloto permite 500 briefings por clave de API al mes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "equipment/en": null,
+   "equipment/es": null,
+   "equipment_labels/en": {
+    "message": "The Piloto plan does not include the fleet QR labels.",
+    "status": 402,
+    "upgradable": true
+   },
+   "equipment_labels/es": {
+    "message": "El plan Piloto no incluye las etiquetas QR de la flota.",
+    "status": 402,
+    "upgradable": true
+   },
+   "extended_forecast/en": null,
+   "extended_forecast/es": null,
+   "flight_3d/en": null,
+   "flight_3d/es": null,
+   "gnss_terrain/en": null,
+   "gnss_terrain/es": null,
+   "job_postings/en": {
+    "message": "The Piloto plan does not include job posting.",
+    "status": 402,
+    "upgradable": true
+   },
+   "job_postings/es": {
+    "message": "El plan Piloto no incluye anuncio en la bolsa.",
+    "status": 402,
+    "upgradable": true
+   },
+   "locations/en": null,
+   "locations/es": null,
+   "media_download_bytes_per_month/en": {
+    "message": "The Piloto plan allows 10000000000 bytes downloaded this month. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "media_download_bytes_per_month/es": {
+    "message": "El plan Piloto permite 10000000000 bytes descargados este mes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "media_storage_bytes/en": {
+    "message": "The Piloto plan allows 25000000000 bytes of media storage. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "media_storage_bytes/es": {
+    "message": "El plan Piloto permite 25000000000 bytes de almacenamiento de media. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "members/en": {
+    "message": "The Piloto plan allows 1 person in the studio. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "members/es": {
+    "message": "El plan Piloto permite 1 persona en el estudio. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "portfolio_pieces/en": {
+    "message": "The Piloto plan allows 15 portfolio pieces. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "portfolio_pieces/es": {
+    "message": "El plan Piloto permite 15 piezas en el portfolio. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "premium_voice_minutes_per_month/en": {
+    "message": "The Piloto plan allows 15 minutes of premium voice a month. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "premium_voice_minutes_per_month/es": {
+    "message": "El plan Piloto permite 15 minutos de voz premium al mes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "projects/en": {
+    "message": "The Piloto plan allows 15 projects. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "projects/es": {
+    "message": "El plan Piloto permite 15 proyectos. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "shoots_per_month/en": null,
+   "shoots_per_month/es": null,
+   "storyboard_generations_per_month/en": {
+    "message": "The Piloto plan allows 5 sketches a month. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "storyboard_generations_per_month/es": {
+    "message": "El plan Piloto permite 5 bocetos al mes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "storyboards/en": null,
+   "storyboards/es": null,
+   "unbranded_storyboards/en": {
+    "message": "The Piloto plan does not include the unbranded storyboard.",
+    "status": 402,
+    "upgradable": true
+   },
+   "unbranded_storyboards/es": {
+    "message": "El plan Piloto no incluye el storyboard sin marca.",
+    "status": 402,
+    "upgradable": true
+   }
+  }
+ },
+ "EXPERT": {
+  "above": null,
+  "job_posting_sentence": {
+   "en": "Posting to the job board comes with the Estudio and Productora plans. Applying to any posting is free on all four plans, Gratis included.",
+   "es": "Publicar en la bolsa entra en los planes Estudio y Productora. Postularte a cualquier anuncio es gratis en los cuatro planes, incluido Gratis."
+  },
+  "limits": {
+   "advanced_weather": true,
+   "agent": true,
+   "agent_queries_per_month": 600,
+   "cadastre_heights": true,
+   "clients": null,
+   "custom_permit_rules": true,
+   "document_ocr": true,
+   "document_ocr_per_month": 1000,
+   "drone_briefings_per_month": 10000,
+   "equipment": null,
+   "equipment_labels": true,
+   "extended_forecast": true,
+   "flight_3d": true,
+   "gnss_terrain": true,
+   "job_postings": true,
+   "locations": null,
+   "media_download_bytes_per_month": 40000000000,
+   "media_storage_bytes": 250000000000,
+   "members": 15,
+   "portfolio_pieces": null,
+   "premium_voice_minutes_per_month": 120,
+   "projects": null,
+   "shoots_per_month": null,
+   "storyboard_generations_per_month": 100,
+   "storyboards": true,
+   "unbranded_storyboards": true
+  },
+  "places_sessions": 1500,
+  "refusals": {
+   "advanced_weather/en": null,
+   "advanced_weather/es": null,
+   "agent/en": null,
+   "agent/es": null,
+   "agent_queries_per_month/en": {
+    "message": "The Productora plan allows 600 assistant queries a month. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "agent_queries_per_month/es": {
+    "message": "El plan Productora permite 600 consultas al asistente al mes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "cadastre_heights/en": null,
+   "cadastre_heights/es": null,
+   "clients/en": null,
+   "clients/es": null,
+   "custom_permit_rules/en": null,
+   "custom_permit_rules/es": null,
+   "document_ocr/en": null,
+   "document_ocr/es": null,
+   "document_ocr_per_month/en": {
+    "message": "The Productora plan allows 1000 documents read a month. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "document_ocr_per_month/es": {
+    "message": "El plan Productora permite 1000 documentos leídos al mes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "drone_briefings_per_month/en": {
+    "message": "The Productora plan allows 10000 briefings by API key a month. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "drone_briefings_per_month/es": {
+    "message": "El plan Productora permite 10000 briefings por clave de API al mes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "equipment/en": null,
+   "equipment/es": null,
+   "equipment_labels/en": null,
+   "equipment_labels/es": null,
+   "extended_forecast/en": null,
+   "extended_forecast/es": null,
+   "flight_3d/en": null,
+   "flight_3d/es": null,
+   "gnss_terrain/en": null,
+   "gnss_terrain/es": null,
+   "job_postings/en": null,
+   "job_postings/es": null,
+   "locations/en": null,
+   "locations/es": null,
+   "media_download_bytes_per_month/en": {
+    "message": "The Productora plan allows 40000000000 bytes downloaded this month. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "media_download_bytes_per_month/es": {
+    "message": "El plan Productora permite 40000000000 bytes descargados este mes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "media_storage_bytes/en": {
+    "message": "The Productora plan allows 250000000000 bytes of media storage. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "media_storage_bytes/es": {
+    "message": "El plan Productora permite 250000000000 bytes de almacenamiento de media. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "members/en": {
+    "message": "The Productora plan allows 15 people in the studio. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "members/es": {
+    "message": "El plan Productora permite 15 personas en el estudio. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "portfolio_pieces/en": null,
+   "portfolio_pieces/es": null,
+   "premium_voice_minutes_per_month/en": {
+    "message": "The Productora plan allows 120 minutes of premium voice a month. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "premium_voice_minutes_per_month/es": {
+    "message": "El plan Productora permite 120 minutos de voz premium al mes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "projects/en": null,
+   "projects/es": null,
+   "shoots_per_month/en": null,
+   "shoots_per_month/es": null,
+   "storyboard_generations_per_month/en": {
+    "message": "The Productora plan allows 100 sketches a month. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "storyboard_generations_per_month/es": {
+    "message": "El plan Productora permite 100 bocetos al mes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "storyboards/en": null,
+   "storyboards/es": null,
+   "unbranded_storyboards/en": null,
+   "unbranded_storyboards/es": null
+  }
+ },
+ "FREE": {
+  "above": "BASIC",
+  "job_posting_sentence": {
+   "en": "Posting to the job board comes with the Estudio and Productora plans. Applying to any posting is free on all four plans, Gratis included.",
+   "es": "Publicar en la bolsa entra en los planes Estudio y Productora. Postularte a cualquier anuncio es gratis en los cuatro planes, incluido Gratis."
+  },
+  "limits": {
+   "advanced_weather": false,
+   "agent": true,
+   "agent_queries_per_month": 9,
+   "cadastre_heights": false,
+   "clients": 3,
+   "custom_permit_rules": false,
+   "document_ocr": false,
+   "document_ocr_per_month": 0,
+   "drone_briefings_per_month": 50,
+   "equipment": 25,
+   "equipment_labels": false,
+   "extended_forecast": false,
+   "flight_3d": false,
+   "gnss_terrain": false,
+   "job_postings": false,
+   "locations": 10,
+   "media_download_bytes_per_month": 500000000,
+   "media_storage_bytes": 1000000000,
+   "members": 1,
+   "portfolio_pieces": 3,
+   "premium_voice_minutes_per_month": 0,
+   "projects": 1,
+   "shoots_per_month": null,
+   "storyboard_generations_per_month": 0,
+   "storyboards": false,
+   "unbranded_storyboards": false
+  },
+  "places_sessions": 30,
+  "refusals": {
+   "advanced_weather/en": {
+    "message": "The Gratis plan does not include the extended weather.",
+    "status": 402,
+    "upgradable": true
+   },
+   "advanced_weather/es": {
+    "message": "El plan Gratis no incluye la meteo ampliada.",
+    "status": 402,
+    "upgradable": true
+   },
+   "agent/en": null,
+   "agent/es": null,
+   "agent_queries_per_month/en": {
+    "message": "The Gratis plan allows 9 assistant queries a month. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "agent_queries_per_month/es": {
+    "message": "El plan Gratis permite 9 consultas al asistente al mes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "cadastre_heights/en": {
+    "message": "The Gratis plan does not include the Catastro heights in 3D.",
+    "status": 402,
+    "upgradable": true
+   },
+   "cadastre_heights/es": {
+    "message": "El plan Gratis no incluye las alturas del Catastro en 3D.",
+    "status": 402,
+    "upgradable": true
+   },
+   "clients/en": {
+    "message": "The Gratis plan allows 3 clients. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "clients/es": {
+    "message": "El plan Gratis permite 3 clientes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "custom_permit_rules/en": {
+    "message": "The Gratis plan does not include custom permit rules.",
+    "status": 402,
+    "upgradable": true
+   },
+   "custom_permit_rules/es": {
+    "message": "El plan Gratis no incluye las reglas de permiso propias.",
+    "status": 402,
+    "upgradable": true
+   },
+   "document_ocr/en": {
+    "message": "The Gratis plan does not include document reading.",
+    "status": 402,
+    "upgradable": true
+   },
+   "document_ocr/es": {
+    "message": "El plan Gratis no incluye la lectura de documentos.",
+    "status": 402,
+    "upgradable": true
+   },
+   "document_ocr_per_month/en": {
+    "message": "The Gratis plan allows 0 documents read a month. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "document_ocr_per_month/es": {
+    "message": "El plan Gratis permite 0 documentos leídos al mes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "drone_briefings_per_month/en": {
+    "message": "The Gratis plan allows 50 briefings by API key a month. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "drone_briefings_per_month/es": {
+    "message": "El plan Gratis permite 50 briefings por clave de API al mes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "equipment/en": {
+    "message": "The Gratis plan allows 25 pieces of equipment. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "equipment/es": {
+    "message": "El plan Gratis permite 25 equipos. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "equipment_labels/en": {
+    "message": "The Gratis plan does not include the fleet QR labels.",
+    "status": 402,
+    "upgradable": true
+   },
+   "equipment_labels/es": {
+    "message": "El plan Gratis no incluye las etiquetas QR de la flota.",
+    "status": 402,
+    "upgradable": true
+   },
+   "extended_forecast/en": {
+    "message": "The Gratis plan does not include the extended forecast.",
+    "status": 402,
+    "upgradable": true
+   },
+   "extended_forecast/es": {
+    "message": "El plan Gratis no incluye la previsión ampliada.",
+    "status": 402,
+    "upgradable": true
+   },
+   "flight_3d/en": {
+    "message": "The Gratis plan does not include the flight in 3D in the analysis.",
+    "status": 402,
+    "upgradable": true
+   },
+   "flight_3d/es": {
+    "message": "El plan Gratis no incluye el vuelo en 3D del análisis.",
+    "status": 402,
+    "upgradable": true
+   },
+   "gnss_terrain/en": {
+    "message": "The Gratis plan does not include GNSS with terrain.",
+    "status": 402,
+    "upgradable": true
+   },
+   "gnss_terrain/es": {
+    "message": "El plan Gratis no incluye el GNSS con relieve.",
+    "status": 402,
+    "upgradable": true
+   },
+   "job_postings/en": {
+    "message": "The Gratis plan does not include job posting.",
+    "status": 402,
+    "upgradable": true
+   },
+   "job_postings/es": {
+    "message": "El plan Gratis no incluye anuncio en la bolsa.",
+    "status": 402,
+    "upgradable": true
+   },
+   "locations/en": {
+    "message": "The Gratis plan allows 10 locations. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "locations/es": {
+    "message": "El plan Gratis permite 10 localizaciones. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "media_download_bytes_per_month/en": {
+    "message": "The Gratis plan allows 500000000 bytes downloaded this month. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "media_download_bytes_per_month/es": {
+    "message": "El plan Gratis permite 500000000 bytes descargados este mes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "media_storage_bytes/en": {
+    "message": "The Gratis plan allows 1000000000 bytes of media storage. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "media_storage_bytes/es": {
+    "message": "El plan Gratis permite 1000000000 bytes de almacenamiento de media. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "members/en": {
+    "message": "The Gratis plan allows 1 person in the studio. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "members/es": {
+    "message": "El plan Gratis permite 1 persona en el estudio. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "portfolio_pieces/en": {
+    "message": "The Gratis plan allows 3 portfolio pieces. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "portfolio_pieces/es": {
+    "message": "El plan Gratis permite 3 piezas en el portfolio. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "premium_voice_minutes_per_month/en": {
+    "message": "The Gratis plan allows 0 minutes of premium voice a month. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "premium_voice_minutes_per_month/es": {
+    "message": "El plan Gratis permite 0 minutos de voz premium al mes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "projects/en": {
+    "message": "The Gratis plan allows 1 project. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "projects/es": {
+    "message": "El plan Gratis permite 1 proyecto. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "shoots_per_month/en": null,
+   "shoots_per_month/es": null,
+   "storyboard_generations_per_month/en": {
+    "message": "The Gratis plan allows 0 sketches a month. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "storyboard_generations_per_month/es": {
+    "message": "El plan Gratis permite 0 bocetos al mes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "storyboards/en": {
+    "message": "The Gratis plan does not include the storyboard.",
+    "status": 402,
+    "upgradable": true
+   },
+   "storyboards/es": {
+    "message": "El plan Gratis no incluye el storyboard.",
+    "status": 402,
+    "upgradable": true
+   },
+   "unbranded_storyboards/en": {
+    "message": "The Gratis plan does not include the unbranded storyboard.",
+    "status": 402,
+    "upgradable": true
+   },
+   "unbranded_storyboards/es": {
+    "message": "El plan Gratis no incluye el storyboard sin marca.",
+    "status": 402,
+    "upgradable": true
+   }
+  }
+ },
+ "PRO": {
+  "above": "EXPERT",
+  "job_posting_sentence": {
+   "en": "Posting to the job board comes with the Estudio and Productora plans. Applying to any posting is free on all four plans, Gratis included.",
+   "es": "Publicar en la bolsa entra en los planes Estudio y Productora. Postularte a cualquier anuncio es gratis en los cuatro planes, incluido Gratis."
+  },
+  "limits": {
+   "advanced_weather": true,
+   "agent": true,
+   "agent_queries_per_month": 100,
+   "cadastre_heights": true,
+   "clients": null,
+   "custom_permit_rules": true,
+   "document_ocr": true,
+   "document_ocr_per_month": 200,
+   "drone_briefings_per_month": 2000,
+   "equipment": null,
+   "equipment_labels": true,
+   "extended_forecast": true,
+   "flight_3d": true,
+   "gnss_terrain": true,
+   "job_postings": true,
+   "locations": null,
+   "media_download_bytes_per_month": 30000000000,
+   "media_storage_bytes": 150000000000,
+   "members": 5,
+   "portfolio_pieces": 50,
+   "premium_voice_minutes_per_month": 60,
+   "projects": null,
+   "shoots_per_month": null,
+   "storyboard_generations_per_month": 40,
+   "storyboards": true,
+   "unbranded_storyboards": false
+  },
+  "places_sessions": 400,
+  "refusals": {
+   "advanced_weather/en": null,
+   "advanced_weather/es": null,
+   "agent/en": null,
+   "agent/es": null,
+   "agent_queries_per_month/en": {
+    "message": "The Estudio plan allows 100 assistant queries a month. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "agent_queries_per_month/es": {
+    "message": "El plan Estudio permite 100 consultas al asistente al mes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "cadastre_heights/en": null,
+   "cadastre_heights/es": null,
+   "clients/en": null,
+   "clients/es": null,
+   "custom_permit_rules/en": null,
+   "custom_permit_rules/es": null,
+   "document_ocr/en": null,
+   "document_ocr/es": null,
+   "document_ocr_per_month/en": {
+    "message": "The Estudio plan allows 200 documents read a month. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "document_ocr_per_month/es": {
+    "message": "El plan Estudio permite 200 documentos leídos al mes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "drone_briefings_per_month/en": {
+    "message": "The Estudio plan allows 2000 briefings by API key a month. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "drone_briefings_per_month/es": {
+    "message": "El plan Estudio permite 2000 briefings por clave de API al mes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "equipment/en": null,
+   "equipment/es": null,
+   "equipment_labels/en": null,
+   "equipment_labels/es": null,
+   "extended_forecast/en": null,
+   "extended_forecast/es": null,
+   "flight_3d/en": null,
+   "flight_3d/es": null,
+   "gnss_terrain/en": null,
+   "gnss_terrain/es": null,
+   "job_postings/en": null,
+   "job_postings/es": null,
+   "locations/en": null,
+   "locations/es": null,
+   "media_download_bytes_per_month/en": {
+    "message": "The Estudio plan allows 30000000000 bytes downloaded this month. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "media_download_bytes_per_month/es": {
+    "message": "El plan Estudio permite 30000000000 bytes descargados este mes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "media_storage_bytes/en": {
+    "message": "The Estudio plan allows 150000000000 bytes of media storage. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "media_storage_bytes/es": {
+    "message": "El plan Estudio permite 150000000000 bytes de almacenamiento de media. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "members/en": {
+    "message": "The Estudio plan allows 5 people in the studio. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "members/es": {
+    "message": "El plan Estudio permite 5 personas en el estudio. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "portfolio_pieces/en": {
+    "message": "The Estudio plan allows 50 portfolio pieces. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "portfolio_pieces/es": {
+    "message": "El plan Estudio permite 50 piezas en el portfolio. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "premium_voice_minutes_per_month/en": {
+    "message": "The Estudio plan allows 60 minutes of premium voice a month. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "premium_voice_minutes_per_month/es": {
+    "message": "El plan Estudio permite 60 minutos de voz premium al mes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "projects/en": null,
+   "projects/es": null,
+   "shoots_per_month/en": null,
+   "shoots_per_month/es": null,
+   "storyboard_generations_per_month/en": {
+    "message": "The Estudio plan allows 40 sketches a month. Upgrade your plan to add more.",
+    "status": 402,
+    "upgradable": true
+   },
+   "storyboard_generations_per_month/es": {
+    "message": "El plan Estudio permite 40 bocetos al mes. Mejora de plan para añadir más.",
+    "status": 402,
+    "upgradable": true
+   },
+   "storyboards/en": null,
+   "storyboards/es": null,
+   "unbranded_storyboards/en": {
+    "message": "The Estudio plan does not include the unbranded storyboard.",
+    "status": 402,
+    "upgradable": true
+   },
+   "unbranded_storyboards/es": {
+    "message": "El plan Estudio no incluye el storyboard sin marca.",
+    "status": 402,
+    "upgradable": true
+   }
+  }
+ }
+}

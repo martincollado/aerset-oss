@@ -1,0 +1,220 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import RecaptchaNotice from '@/components/public/RecaptchaNotice.astro';
+import { CONTACT_EMAIL } from '@/lib/constants';
+import type { ContactTyped } from '@/lib/contact-form';
+import type { Locale } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+import type { ContactPolicy } from '@/lib/public-forms';
+
+/**
+ * The body of `/contacto`, in one locale. Issue #226.
+ *
+ * The markup came out of `pages/contacto/index.astro` **without moving a
+ * character** and the copy into `lib/i18n/{es,en}.ts` without editing a word.
+ *
+ * ## The two strings this component does NOT own
+ *
+ * `policy.consentimiento` and `policy.proposito`. The first is what the row
+ * FREEZES (`consent_text`, migration 0085) and the second is a fragment of it,
+ * repeated in the small print. Both are served, in the language of the page —
+ * see `lib/public-policy.ts`. The English sentence was signed by the owner on
+ * 2026-08-21; it is a legal text and not interface copy, which is why it lives
+ * in `aerset_domain/messages` and not here.
+ *
+ * The link to `/legal/privacidad` is NOT localised either, and that absence is
+ * a decision of the same family: a legal page is signed by whoever would sign
+ * its translation (§1.6 of the dossier, #223), so the English copy keeps the
+ * page's name and says which language it is published in.
+ */
+interface Props {
+  locale: Locale;
+  policy: ContactPolicy | null;
+  error: string | null;
+  typed: ContactTyped;
+  done: boolean;
+}
+
+const { locale, policy, error, typed, done } = Astro.props;
+const t = copyFor(locale, 'contact');
+---
+
+<section class="section-padding">
+  <div class="container max-w-[46rem]">
+    <p class="text-meta text-muted-foreground">
+      <span>// </span>{t.kicker}
+    </p>
+
+    {
+      done ? (
+        <>
+          <h1 class="mt-5 font-display text-4xl leading-[0.95] tracking-tight md:text-6xl">
+            {t.doneHeadingLead} <span class="text-chrome">{t.doneHeadingAccent}</span>
+          </h1>
+          <p class="mt-6 max-w-[52ch] leading-relaxed text-muted-foreground">
+            {t.doneBody}
+          </p>
+          <p class="mt-4 max-w-[52ch] leading-relaxed text-muted-foreground">
+            {t.doneMissingBefore}{' '}
+            <a
+              href={`mailto:${CONTACT_EMAIL}`}
+              class="text-foreground underline underline-offset-4"
+            >
+              {CONTACT_EMAIL}
+            </a>
+            {t.doneMissingAfter}
+          </p>
+        </>
+      ) : (
+        <>
+          <h1 class="mt-5 font-display text-4xl leading-[0.95] tracking-tight md:text-6xl">
+            {t.headingLead}<br /><span class="text-chrome">{t.headingAccent}</span>
+          </h1>
+          <p class="mt-6 max-w-[52ch] leading-relaxed text-muted-foreground">
+            {t.lead}
+          </p>
+
+          {policy === null ? (
+            /* With no policy there is no form, and why is said instead of
+               painting a box that is not going to work. */
+            <p class="mt-8 max-w-[52ch] border-l-2 border-destructive pl-4 leading-relaxed text-muted-foreground">
+              {t.unavailableBefore}{' '}
+              <a
+                href={`mailto:${CONTACT_EMAIL}`}
+                class="text-foreground underline underline-offset-4"
+              >
+                {CONTACT_EMAIL}
+              </a>{' '}
+              {t.unavailableAfter}
+            </p>
+          ) : (
+            <form
+              method="POST"
+              class="mt-10"
+              data-astro-reload
+              data-recaptcha-key={policy.recaptcha_site_key || undefined}
+              data-recaptcha-action="contact_message"
+            >
+              <input type="hidden" name="recaptcha_token" value="" />
+              <input type="hidden" name="source" value="contacto" />
+
+              {error && (
+                <p
+                  role="alert"
+                  class="mb-5 border-l-2 border-destructive pl-4 text-sm leading-relaxed text-destructive"
+                >
+                  {error}
+                </p>
+              )}
+
+              <div class="flex flex-col gap-5 sm:flex-row">
+                <label class="flex flex-1 flex-col gap-2">
+                  <span class="text-meta text-muted-foreground">{t.nameLabel}</span>
+                  <input
+                    type="text"
+                    name="name"
+                    value={typed.name}
+                    autocomplete="name"
+                    maxlength={policy.nombre_max}
+                    placeholder={t.namePlaceholder}
+                  />
+                </label>
+                <label class="flex flex-1 flex-col gap-2">
+                  <span class="text-meta text-muted-foreground">{t.emailLabel}</span>
+                  {/* `type="text"` + `inputmode`: an email keyboard on the
+                      phone without the browser blocking the whole submit over
+                      a typo. See the page. */}
+                  <input
+                    type="text"
+                    name="email"
+                    value={typed.email}
+                    inputmode="email"
+                    autocomplete="email"
+                    maxlength="254"
+                    placeholder={t.emailPlaceholder}
+                  />
+                </label>
+              </div>
+
+              <label class="mt-5 flex flex-col gap-2">
+                <span class="text-meta text-muted-foreground">{t.messageLabel}</span>
+                <textarea
+                  name="message"
+                  rows="7"
+                  maxlength={policy.mensaje_max}
+                  placeholder={t.messagePlaceholder}
+                  >{typed.message}</textarea
+                >
+              </label>
+
+              {/* The consent sentence, SERVED. There is no checkbox and that
+                  absence is reasoned in `aerset_domain/contacto.py`: here the
+                  only use of the data is answering the message that has just
+                  been written, so the consent is the sending itself.
+
+                  It goes in `font-sans normal-case` because `global.css`
+                  styles every `<label>` with the meta register —uppercase,
+                  monospace, wide tracking—, which is right for a two-word label
+                  and illegible for three lines that have to be read. */}
+              <p
+                class="mt-6 font-sans text-sm leading-relaxed tracking-normal normal-case text-muted-foreground"
+              >
+                {policy.consentimiento}
+              </p>
+
+              <button type="submit" class="btn-primary mt-7">{t.submit}</button>
+              {policy.recaptcha_site_key && <RecaptchaNotice locale={locale} />}
+            </form>
+          )}
+
+          {policy && (
+            <div class="mt-12 border-t border-border pt-6">
+              <p class="text-meta text-muted-foreground">
+                <span>// </span>{t.smallPrintKicker}
+              </p>
+              {/* The numbers come from the server, which is what applies
+                  them. A copy here would promise a different deadline. */}
+              <ul class="mt-4 max-w-[60ch] space-y-2 text-sm leading-relaxed text-muted-foreground">
+                <li>
+                  <b class="font-medium text-foreground">{t.purposeTerm}</b> {t.purposeBefore}{' '}
+                  {policy.proposito}{t.purposeAfter}
+                </li>
+                <li>
+                  <b class="font-medium text-foreground">{t.validationTerm}</b>{' '}
+                  {t.validationBefore} {policy.validacion_horas} {t.validationAfter}
+                </li>
+                <li>
+                  <b class="font-medium text-foreground">{t.retentionTerm}</b> {t.retentionBefore}{' '}
+                  {policy.conservacion_sin_validar_dias} {t.retentionMiddle}{' '}
+                  {policy.conservacion_validados_sin_contestar_dias}{t.retentionThen}{' '}
+                  {policy.conservacion_contestados_dias} {t.retentionAfter}
+                </li>
+                <li>
+                  <b class="font-medium text-foreground">{t.eraseTerm}</b> {t.eraseBefore}{' '}
+                  <a
+                    href={`mailto:${CONTACT_EMAIL}`}
+                    class="text-foreground underline underline-offset-4"
+                  >
+                    {CONTACT_EMAIL}
+                  </a>{' '}
+                  {t.eraseAfter}
+                </li>
+                <li>
+                  <b class="font-medium text-foreground">{t.controllerTerm}</b>{' '}
+                  {t.controllerBefore}{' '}
+                  <a
+                    href="/legal/privacidad"
+                    class="text-foreground underline underline-offset-4"
+                  >
+                    {t.controllerLinkLabel}
+                  </a>
+                  {t.controllerAfter}
+                </li>
+              </ul>
+            </div>
+          )}
+        </>
+      )
+    }
+  </div>
+</section>

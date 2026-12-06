@@ -1,0 +1,57 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ExtensionPage from '@/components/marketing/ExtensionPage.astro';
+import Marketing from '@/layouts/Marketing.astro';
+import { localizedPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * `/en/extension` — the one page the i18n skeleton serves in a second locale.
+ *
+ * ## Why this file is four lines and holds no copy
+ *
+ * That is the point of the skeleton. The route exists, the layout is told what
+ * language it is emitting, the alternates are declared, and everything a human
+ * reads comes from `lib/i18n/en.ts`. Adding German is this file again with
+ * `de`, plus a `de.ts` that does not compile until it is complete.
+ *
+ * ## Why the folder is `pages/en/` and Spanish has no folder
+ *
+ * `astro.config.ts` sets `routing.prefixDefaultLocale: false`, which is Astro's
+ * documented contract for exactly this: the default locale's files stay where
+ * they are and only the other languages live in a prefixed folder. Measured
+ * before and after: the route list of the build is the same 100 routes plus
+ * this one, and `/precios` is still `/precios`.
+ *
+ * ## What is NOT under `/en/`, on purpose
+ *
+ * `/studio`, `/p/<slug>` and the legal pages. The studio's language belongs to
+ * the PERSON and not to the address — since migration **0096** that preference
+ * exists and is chosen in `/studio/cuenta`; a portfolio is the tenant's page and
+ * its language is the tenant's decision; and a legal text is signed by somebody
+ * who would have to sign the translation too. See
+ * `docs/decisiones/i18n-dossier.md`.
+ *
+ * ## `lang` is no longer passed, and that is the chrome landing
+ *
+ * `Marketing.astro` reads the locale off the first path segment now, because it
+ * has to: the banner, the navbar and the footer are painted from the catalogue
+ * and they need to know which language they are in. So the layout already knows,
+ * and a page repeating it would be a second source for the same fact. What this
+ * file still passes is the ALTERNATES, which only a page can know: they name
+ * the same document at its other address.
+ */
+const t = copyFor('en', 'extension');
+const here = '/extension';
+---
+
+<Marketing
+  title={t.title}
+  description={t.description}
+  alternates={[
+    { locale: 'es', href: new URL(localizedPath('es', here), Astro.site ?? Astro.url).href, isDefault: true },
+    { locale: 'en', href: new URL(localizedPath('en', here), Astro.site ?? Astro.url).href },
+  ]}
+>
+  <ExtensionPage locale="en" />
+</Marketing>

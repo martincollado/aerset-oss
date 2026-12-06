@@ -1,0 +1,44 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import NoticeUnsubscribePage from '@/components/public/NoticeUnsubscribePage.astro';
+import Public from '@/layouts/Public.astro';
+import { localizedPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+import { runNoticeUnsubscribe } from '@/lib/notice-unsubscribe';
+
+/**
+ * `/en/avisos/baja` — the notice mail's unsubscribe in English.
+ *
+ * It exists from the first day this page does, unlike the waiting list's twin,
+ * which had to wait for the customer mails to gain English at all. Here that
+ * question is already answered: the notice mail is written in the READER's
+ * language (`recipients.py` carries it), so an English reader gets an English
+ * message whose footer links here — and a link that dropped them into Spanish
+ * to finish would be the exact half-measure appendix I4.3 exists to close.
+ *
+ * The path is NOT translated (`/en/avisos/baja`, not `/en/notices/unsubscribe`)
+ * for the same reason `/en/precios` is not `/en/pricing`: `localizedPath`
+ * prefixes and does not rewrite, so the two are demonstrably the same document
+ * and `hreflang` can say so.
+ */
+export const prerender = false;
+
+const here = '/avisos/baja';
+const t = copyFor('en', 'noticeUnsubscribe');
+const { state, failure } = await runNoticeUnsubscribe(Astro);
+---
+
+<Public
+  title={t.title}
+  description={t.description}
+  alternates={[
+    {
+      locale: 'es',
+      href: new URL(localizedPath('es', here), Astro.site ?? Astro.url).href,
+      isDefault: true,
+    },
+    { locale: 'en', href: new URL(localizedPath('en', here), Astro.site ?? Astro.url).href },
+  ]}
+>
+  <NoticeUnsubscribePage locale="en" state={state} failure={failure} />
+</Public>

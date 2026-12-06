@@ -1,0 +1,158 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatDecimals, type NumberLocale } from '@numbers';
+import { readFirmwareSeen, readHoursSplit } from '@/components/equipment/aircraft-record';
+import type { BatteryHealth } from '@/components/equipment/battery-health';
+import type { AircraftHours, Equipment } from '@/lib/api';
+import type { StudioEquipmentFleetMessages } from '@/lib/i18n/messages';
+
+/**
+ * WHAT AN IMPORTED RECORD ADDS TO AN AIRCRAFT'S CARD (issue #245, phase 4).
+ *
+ * Three things, and each one is a distinction the maintenance book could not make
+ * before the black box existed.
+ *
+ * ## 1 · The hours that came out of a RECORD against the ones somebody typed
+ *
+ * «El log deja de ser tecleado» is the issue's own sentence, and the honest reading
+ * of it is not that the typed hours disappear: a studio that flew for two years
+ * before importing anything has both halves, and they are both real. What must not
+ * happen is adding them up in silence — the total is what moves the date of the next
+ * service, so where each half came from is exactly the thing somebody may need to go
+ * back over.
+ *
+ * **The total is NOT recomputed here.** `AircraftHours.total_minutes` stays the one
+ * figure maintenance is computed from; this block only says how it splits. Two
+ * places adding up the hours of an aircraft is two dates for its next revision, which
+ * is the same money-not-order failure CLAUDE.md writes down for a record imported
+ * twice.
+ *
+ * ## The two new fields are read and NOT declared on `lib/api.ts`
+ *
+ * `Equipment` and `AircraftHours` are paired types (`test_wire_field_names.py`), and
+ * a paired type may not carry a field the API does not declare — that is the
+ * `/modelos` shape. So they come through `components/equipment/aircraft-record.ts`,
+ * which explains the move and says how to undo it the day 58a lands them.
+ *
+ * ## 2 · The firmware, always WITH ITS DATE
+ *
+ * A version with no date asserts that the aircraft is on that build today, which is
+ * not something a flight log can know. What a log knows is «on this date this
+ * aircraft reported this version», so the pair travels together.
+ *
+ * ## 3 · The batteries hanging off it, with their health summarised
+ *
+ * The detail is on each battery's own card. What belongs here is the one line that
+ * makes somebody go and look — and «sin datos de salud» is a legitimate line: a pack
+ * whose records were all typed in has nothing to say about its cells.
+ */
+
+interface Props {
+  hours: AircraftHours | null;
+  /** The batteries that hang off this aircraft, with what the records say about
+   *  each. `health: null` = nothing on record, which is printed as such. */
+  batteries: { equipment: Equipment; health: BatteryHealth | null }[];
+  aircraft: Equipment;
+  copy: StudioEquipmentFleetMessages;
+  locale: NumberLocale;
+  /** `X h YY min`, built by the screen that owns those two words. */
+  asHours: (minutes: number) => string;
+  unknownValue: string;
+}
+
+const { hours, batteries, aircraft, copy, locale, asHours, unknownValue } = Astro.props;
+
+const firmware = readFirmwareSeen(aircraft);
+/** The split is only printed when the API sent one. `null` is «no se sabe cómo se
+ *  reparte», and a zero there would claim that not one hour came out of a record —
+ *  about an aircraft whose whole logbook may have been imported. */
+const split = readHoursSplit(hours);
+
+/**
+ * «salud 90,4 %», with NO-BREAK SPACES inside it.
+ *
+ * At 375 px the line wrapped between the figure and its per-cent sign, leaving a
+ * lone `%` on a line of its own — the figure stops being one when its unit is
+ * somewhere else. The whole label is four words, so binding it costs no width and
+ * the line still wraps where it should, between the serial and this.
+ */
+const healthLine = (health: BatteryHealth | null) => {
+  if (health === null || health.summary.healthPct === null) return copy.batteryNoHealth;
+  const value = formatDecimals(health.summary.healthPct, 1, unknownValue, locale);
+  return `${copy.batteryHealthBefore}\u00a0${value}\u00a0%`;
+};
+---
+
+{
+  (split !== null || firmware.length > 0 || batteries.length > 0) && (
+    <div class="mt-5 grid gap-6 border-t border-border pt-4 lg:grid-cols-3">
+      {/* The split. Printed as two figures beside each other and never as one sum:
+          see the header. */}
+      {split !== null && (
+        <div>
+          <p class="text-meta text-muted-foreground">{copy.hoursLabel}</p>
+          <dl class="mt-2 space-y-1 font-mono text-sm">
+            <div class="flex justify-between gap-3">
+              <dt class="text-muted-foreground">{copy.fromLog}</dt>
+              <dd>{split.fromLogMin === null ? unknownValue : asHours(split.fromLogMin)}</dd>
+            </div>
+            <div class="flex justify-between gap-3">
+              <dt class="text-muted-foreground">{copy.typed}</dt>
+              <dd>{split.typedMin === null ? unknownValue : asHours(split.typedMin)}</dd>
+            </div>
+          </dl>
+          <p class="mt-2 max-w-[42ch] text-sm text-muted-foreground">{copy.hoursNote}</p>
+        </div>
+      )}
+
+      <div>
+        <p class="text-meta text-muted-foreground">{copy.firmwareLabel}</p>
+        {firmware.length === 0 ? (
+          <p class="mt-2 max-w-[42ch] text-sm text-muted-foreground">{copy.firmwareNone}</p>
+        ) : (
+          <ul class="mt-2 space-y-1">
+            {firmware.slice(0, 6).map((seen, index) => (
+              <li class="flex flex-wrap items-baseline justify-between gap-2 font-mono text-sm">
+                <span>
+                  {seen.version}
+                  {index === 0 && (
+                    <span class="text-meta ml-2 text-muted-foreground">{copy.firmwareLast}</span>
+                  )}
+                </span>
+                <span class="text-xs text-muted-foreground">
+                  {seen.firstSeen ?? unknownValue}
+                  <span class="ml-1">{copy.firmwareSeen}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div>
+        <p class="text-meta text-muted-foreground">{copy.batteriesLabel}</p>
+        {batteries.length === 0 ? (
+          <p class="mt-2 max-w-[42ch] text-sm text-muted-foreground">{copy.batteriesNone}</p>
+        ) : (
+          <ul class="mt-2 space-y-1">
+            {batteries.map(({ equipment, health }) => (
+              <li class="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+                <a href={`#eq-${equipment.id}`} class="min-w-0 truncate underline">
+                  {`${equipment.brand ?? ''} ${equipment.model}`.trim()}
+                </a>
+                <span class="font-mono text-xs text-muted-foreground">
+                  {equipment.serial && (
+                    <span class="mr-2">
+                      {copy.serialLabel} {equipment.serial}
+                    </span>
+                  )}
+                  {healthLine(health)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  )
+}

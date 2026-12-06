@@ -1,0 +1,1897 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ActionButton from '@/components/ActionButton.astro';
+import ActionPanel from '@/components/ActionPanel.astro';
+import Kicker from '@/components/Kicker.astro';
+import Notice from '@/components/Notice.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import PreguntaDeUnClic from '@/components/PreguntaDeUnClic.astro';
+import SectionHeader from '@/components/SectionHeader.astro';
+import Tag from '@/components/Tag.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import { ApiError, api, type Member, type PlanOption, type Tenant } from '@/lib/api';
+import { mobileAppState } from '@/lib/apps';
+import { cerradasDe, counterLabel, counterOrder, freeCore } from '@/lib/capacidades';
+import {
+  devAuthBypassActive,
+  MEDIA_LIBRARY_ENABLED,
+  PRIVATE_PREVIEW,
+  STORAGE_ADDON_ENABLED,
+} from '@/lib/config';
+import { dateFormatter } from '@/lib/dates';
+import {
+  bool,
+  errorMessage,
+  fieldValue,
+  optStr,
+  type Submitted,
+  str,
+  submittedValues,
+} from '@/lib/forms';
+import { TENANT_SUBDOMAIN_SUFFIXES } from '@/lib/hosts';
+import { copyFor } from '@/lib/i18n/messages';
+import {
+  createInvitation,
+  invitableRoles,
+  isInvitableRole,
+  type PendingInvitation,
+  pendingFor,
+  ROLES_INVITABLES,
+  revokeInvitation,
+} from '@/lib/invitaciones';
+import { invitedByUs } from '@/lib/invites';
+import { formatBytes, isByteCounter } from '@/lib/media-bytes';
+import { howManyMembers, nextMemberRung } from '@/lib/membership';
+import { leaveStudio, removeStudioMember } from '@/lib/miembros';
+import { organizationsOf } from '@/lib/organizaciones';
+import { foundersOffer } from '@/lib/planes';
+import { contestar, FUNDADORES, pendingQuestions, QUESTIONS } from '@/lib/preguntas';
+import { qrSvg } from '@/lib/qr';
+import { reasonFor } from '@/lib/refusals';
+import { MAX_SLUG } from '@/lib/reserved-slugs';
+import { CHANGES_PER_WINDOW, cambiosRestantes, releasedAddresses, renombrarSlug } from '@/lib/slug';
+import { addonCents, euros, readBlocks, type StorageAddon, tierRanges } from '@/lib/storage-addon';
+
+const token = Astro.locals.session.token;
+/**
+ * The organisation's screen, in the PERSON's language (issue #226).
+ *
+ * The two are not the same thing and the split is the point of this screen
+ * existing apart from `/studio/cuenta`: what is configured here belongs to the
+ * studio —plan, portfolio, members— and who reads it is a person, so the words
+ * come from `user."preferredLanguage"` (migration 0096) while the values come
+ * from `/v1/tenant`, from `capacidades.ts` and from Stripe.
+ *
+ * **What a SERVER of the Python API writes is printed as it arrives; what this
+ * process composes is said in the session's language.** A 402 and a
+ * `ConflictError` arrive written by the API, in the principal's language (since
+ * #226). Better Auth's refusals and the plan sentences of
+ * `membership.ts` are ours, and since #520 they are composed from their CODE and
+ * FACTS in this person's language (`reasonFor(err, generic, locale)`): chapter
+ * 048 kept them Spanish for fear of an error box in two languages at once, and
+ * what lifts that fear is that each throw has one reader and the screen says it
+ * again in that reader's language. The generic this page composes itself is
+ * below.
+ */
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioSettings');
+const apiKeysCopy = copyFor(locale, 'studioApiKeys');
+const aiCopy = copyFor(locale, 'studioAi');
+const lightwakeCopy = copyFor(locale, 'studioLightwake');
+const roles = invitableRoles(locale);
+let error: string | null = null;
+/**
+ * WHICH form failed, so that only its panel comes back open (issue #255). This
+ * screen has ONE `error` for eleven intents; without this, a rejected rename
+ * would reopen the invitation panel over the settings somebody is reading.
+ */
+let failedIntent: string | null = null;
+let saved = Astro.url.searchParams.has('saved');
+/** The freshly minted address, to confirm it by its name. */
+const newAddress = Astro.url.searchParams.get('direccion');
+/**
+ * What was asked for and could not be given, to hand it back written.
+ *
+ * Seen in the browser: without this, a rejection repaints the box with the same
+ * old address and whoever has just typed a name loses it. It is the rule already
+ * written for the waiting-list form —the message comes from the server and the
+ * page keeps what was there—, here with more reason because the reason is
+ * usually one concrete word that has to be changed.
+ */
+let slugPedido: string | null = null;
+
+/**
+ * What happened with the last invitation (issue #60).
+ *
+ * **It is not a «Guardado»**, and that is why it does not travel in the PRG
+ * redirect: what has to be readable is whether the mail WENT OUT, and the answer
+ * depends on the environment — in stg `MAIL_BACKEND` is `console` on purpose, so
+ * none goes out. With a generic notice, whoever invites in staging is left
+ * waiting for a mail nobody has sent. So the result is painted in the POST
+ * itself, with the link in front so it can be passed on by hand.
+ */
+let invitationDone: { email: string; url: string; porCorreo: boolean } | null = null;
+/**
+ * What was typed in the INVITATION, handed back written (issue #255, wave 63).
+ *
+ * This screen used to hand back the address and the role through two variables
+ * of its own; they are the studio's one helper now, so the guard can see it and
+ * the rule cannot drift here alone. It is set inside the invitation branch and
+ * nowhere else: eleven other intents post to this page, and repopulating this
+ * form from one of them would be repopulating it from another form.
+ *
+ * **It is written on SUCCESS too**, unlike everywhere else in the studio, and
+ * that is not an oversight: this path deliberately does not redirect (see
+ * `invitationDone`), so the panel that produced the link is the one still on
+ * screen — and it holds the address that link belongs to.
+ */
+let submitted: Submitted | null = null;
+/**
+ * The credential just minted for the phone (issue #261), or `null`.
+ *
+ * It lives for ONE render and there is no way to bring it back: the row keeps
+ * only the hash, so this variable and the answer that filled it are the whole
+ * lifetime of the plaintext. That is why the `enlazar-app` intent is one of the
+ * three that do NOT redirect at the bottom of this block — a PRG here would
+ * throw the token away and leave somebody looking at a «Guardado».
+ */
+let appCredential: { code: string; id: string; expiresIn: number } | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const intent = str(fd, 'intent');
+  try {
+    // Both of these end at Stripe. The redirect happens server-side so the
+    // browser never holds a Stripe URL it could replay, and so a failure lands
+    // back on this page with a message instead of on a blank Stripe error.
+    if (intent === 'checkout') {
+      const { url } = await api.post<{ url: string }>(
+        '/v1/billing/checkout',
+        { plan: str(fd, 'plan'), interval: str(fd, 'interval') || 'month' },
+        token,
+      );
+      return Astro.redirect(url);
+    }
+    if (intent === 'portal') {
+      const { url } = await api.post<{ url: string }>('/v1/billing/portal', {}, token);
+      return Astro.redirect(url);
+    }
+    // The storage add-on (packs of 50 GB, F3 of #383). Admin-only on the API too;
+    // this page only asks Stripe for a quantity — the capacity moves when the
+    // webhook that follows writes it, so the landing says «sent», not «done».
+    if (intent === 'storage-addon') {
+      const blocks = readBlocks(str(fd, 'blocks'), Number(str(fd, 'max') || '0'));
+      if (blocks === null) {
+        error = copy.storageAddon.invalid.replace('{max}', str(fd, 'max') || '0');
+        failedIntent = intent;
+      } else {
+        await api.post('/v1/billing/storage-addon', { blocks }, token);
+        return Astro.redirect('/studio/ajustes?ampliado#almacenamiento-extra');
+      }
+    }
+    // The first of the two one-click questions (issue #177): «¿qué te frenó?»,
+    // on rejecting the founders' offer a few sections below.
+    //
+    // **«Ahora no» reaches here just like «Enviar»**, and that is the half that
+    // matters: closing without answering IS RECORDED, because it is an answer
+    // and because it is the only thing that makes the question appear just once.
+    // The only thing that changes between the two buttons is one sends `null`.
+    //
+    // Submitting without ticking any option is the same as closing: nothing has
+    // been answered. It is not rejected —not even a `required`, which would
+    // block the whole form in silence— and the comment, if any, is saved anyway.
+    if (intent === 'pregunta') {
+      const marcada = str(fd, 'respuesta');
+      await contestar(
+        token,
+        str(fd, 'pregunta'),
+        fd.get('accion') === 'cerrar' || !marcada ? null : marcada,
+        optStr(fd, 'comentario'),
+      );
+      return Astro.redirect('/studio/ajustes?gracias');
+    }
+    if (intent === 'public') {
+      await api.put(
+        '/v1/tenant/public',
+        {
+          public_enabled: bool(fd, 'public_enabled'),
+          headline: optStr(fd, 'headline'),
+          bio_md: optStr(fd, 'bio_md'),
+          contact_email: optStr(fd, 'contact_email'),
+          location_label: optStr(fd, 'location_label'),
+        },
+        token,
+      );
+    }
+    // TEAM INVITATIONS (issue #60). They do not go through the Python API
+    // either: `invitation` and `member` are written by Better Auth and only
+    // Better Auth, same as the slug. Who rejects on a plan cap is
+    // `beforeCreateInvitation` (see `lib/membership.ts`), so there is not one
+    // plan check here — a second place deciding the cap would be exactly what
+    // that issue exists so as never to have again.
+    if (intent === 'invitar' || intent === 'revocar' || intent === 'reenviar') {
+      // The mail is sent from the API, which is where the seven templates
+      // live. The invitation is created here. See `routes/invitations.py`.
+      const notificar = async (id: string, email: string) => {
+        const envio = await api.post<{ url: string; backend: string; sent: boolean }>(
+          `/v1/tenant/invitations/${id}/mail`,
+          {},
+          token,
+        );
+        return {
+          email,
+          url: envio.url,
+          // `sent` on its own is not enough: the console backend answers `true`
+          // having written one line to the log. Only `ses` sends mail.
+          porCorreo: envio.sent && envio.backend === 'ses',
+        };
+      };
+      if (intent === 'revocar') {
+        await revokeInvitation(Astro.request.headers, str(fd, 'id'));
+      } else if (intent === 'reenviar') {
+        invitationDone = await notificar(str(fd, 'id'), str(fd, 'email'));
+      } else {
+        submitted = submittedValues(fd);
+        const emailPedido = str(fd, 'email').trim();
+        const role = str(fd, 'role');
+        if (!isInvitableRole(role)) {
+          // There is no silent «arregla» here: the dropdown only offers two
+          // values, so a third is a form tampered with by hand, and giving it
+          // the lesser role without saying so is guessing what its sender wanted.
+          error = copy.members.badRole;
+        } else {
+          const created = await createInvitation(Astro.request.headers, {
+            email: emailPedido,
+            role: role,
+          });
+          invitationDone = await notificar(created.id, emailPedido);
+        }
+      }
+      // No PRG: see `invitationDone`. Re-sending the form duplicates nothing
+      // — the plugin rejects a second live invitation for the same address —
+      // and what redirecting would lose is precisely the link.
+    }
+    // REMOVING SOMEBODY FROM THE STUDIO (issue #184). It does not go through
+    // the Python API either, and for the same reason as the invitation:
+    // `member` is written by Better Auth and only Better Auth.
+    //
+    // **There is not one rule here.** Who can remove whom is decided by the
+    // plugin from the role; that the studio is not left without administration
+    // is decided by `beforeRemoveMember` (see `lib/miembros.ts`); and where the
+    // session of whoever leaves goes is decided by `afterRemoveMember`. A check
+    // repeated here would be a second place deciding the same thing, which is
+    // what #142 left written for the member cap.
+    if (intent === 'quitar') {
+      await removeStudioMember(Astro.request.headers, str(fd, 'member_id'));
+    }
+    // LEAVING THIS STUDIO (issue #185). It is the removal of #184 applied to
+    // oneself, through the same door: Better Auth writes `member` and nobody else.
+    //
+    // **There is no rule here either.** That somebody is left inside and that
+    // administration is left are decided by the general hooks of `lib/auth.ts`
+    // over `POST /organization/leave` — that plugin route fires no
+    // `organizationHook`, so the rules live there and not here, which is where
+    // they would not be in the path of a bare `POST`.
+    //
+    // The studio being left is the SESSION's and not a form field: accepting one
+    // from the body would let this screen take somebody out of another
+    // studio.
+    // `orgId` is nullable in the type because the state «sesión sin organización»
+    // exists (issue #60), even though the middleware diverts to `/invitacion`
+    // before getting here. It is checked instead of forced: a `!` leaves, the day
+    // that diversion changes, an `undefined` travelling all the way to the plugin.
+    if (intent === 'salirme' && Astro.locals.session.orgId) {
+      const headers = await leaveStudio(Astro.request.headers, Astro.locals.session.orgId);
+      // To `/studio`, and let the middleware decide. After leaving there are
+      // three possible landings and all three already exist: the studio left to
+      // them, the invitation screen if none is left, or `/acceso-limitado` if
+      // their beta access came precisely from this studio. No fourth is invented.
+      const exit = Astro.redirect('/studio', 303);
+      for (const cookie of headers.getSetCookie()) {
+        exit.headers.append('set-cookie', cookie);
+      }
+      return exit;
+    }
+    // LINKING THE PHONE (issue #261). **Since carril B this mints a one-time
+    // CODE and not a credential** (`POST /v1/link/code`): the row it writes
+    // carries no access token at all, the code lives ten minutes and redeeming
+    // it clears it, so a photograph of this screen stops working. Before that,
+    // the QR *was* the token — a picture of it worked for as long as the
+    // credential did, and scanning it twice linked two phones with nobody the
+    // wiser (§2.5 of the access dossier).
+    //
+    // It is still the SAME machinery as the extension — the same table, the same
+    // revocation list on `/studio/mir`, the same idle window — because the app
+    // has exactly the problem the extension had: it is not a browser holding the
+    // session cookie. What changed is the shape of what travels, not the family.
+    //
+    // The NAME is frozen on the row and shown back on `/studio/mir`, so a
+    // credential granted today keeps the name it was granted with; what is
+    // chosen here is the language of whoever is granting it.
+    if (intent === 'enlazar-app') {
+      const created = await api.post<{ id: string; code: string; expires_in: number }>(
+        `/v1/link/code?name=${encodeURIComponent(copy.linkApp.credentialName)}`,
+        {},
+        token,
+      );
+      appCredential = { code: created.code, id: created.id, expiresIn: created.expires_in };
+    }
+    // THE PUBLIC ADDRESS (issue #101). It does not go through the Python API:
+    // the slug is Better Auth's, i.e. this process's. See `lib/slug.ts`.
+    if (intent === 'slug') {
+      // **The role is checked on the server**, not by hiding the form. A POST
+      // needs no screen, and what is on the other side —releasing an address and
+      // reserving it for ever— is not a setting that just anybody with a session
+      // open in the studio can take.
+      slugPedido = str(fd, 'slug');
+      const actual = await api.get<Tenant>('/v1/tenant', token);
+      if (actual.role !== 'owner') {
+        // Composed by `lib/slug.ts`'s family, which the API's own guard shares.
+        error = copy.address.ownerOnlyError;
+      } else {
+        const cambio = await renombrarSlug(actual.tenant_id, slugPedido, locale);
+        if (cambio.ok) {
+          return Astro.redirect(`/studio/ajustes?direccion=${encodeURIComponent(cambio.slug)}`);
+        }
+        error = cambio.mensaje;
+      }
+    }
+    // `intent === 'domain'` existed here and was withdrawn on 2026-08-12 (issue
+    // #157, out of #102) along with `PUT /v1/tenant/domain`: the custom domain
+    // offer cannot be delivered, so no form is left that calls it.
+    // `<slug>.lowlevel.studio` and `/p/<slug>` keep serving the same — that is
+    // not this screen, it is Host routing, and it has not been touched.
+    // `intent === 'operator'` now lives in `/studio/mir`. It moved whole, without
+    // leaving a copy here: two forms against `PUT /v1/tenant/operator` are two
+    // places to fix the same field.
+    //
+    // The `if` is for the rename rejection, which is not an exception: the
+    // database function returns a verdict, and redirecting with a «Guardado»
+    // on top of it would wipe the reason off the screen. The invitations stay
+    // for the same and for one more reason: the link the API returns is the only
+    // thing that helps when the mail has not gone out, and a redirect would
+    // throw it away — or put it in the address bar, which is where a URL that
+    // gives access to a studio must not be.
+    if (
+      !error &&
+      !invitationDone &&
+      intent !== 'invitar' &&
+      intent !== 'revocar' &&
+      // A redirect here would discard the one and only copy of the token.
+      intent !== 'enlazar-app'
+    ) {
+      return Astro.redirect('/studio/ajustes?saved');
+    }
+    if (intent === 'revocar' && !error) saved = true;
+  } catch (e) {
+    // `ApiError` is our API's; the rest of the invitation failures arrive as
+    // Better Auth's `APIError`, which `reasonFor` words from its code and facts in
+    // THIS session's language (`membership.ts`'s cap sentence for whoever invites
+    // included).
+    const generico =
+      intent === 'enlazar-app'
+        ? copy.linkApp.failed
+        : intent === 'salirme'
+          ? copy.errors.leaving
+          : intent === 'quitar'
+            ? copy.errors.removing
+            : intent === 'invitar' || intent === 'reenviar' || intent === 'revocar'
+              ? copy.errors.invitation
+              : copy.errors.unexpected;
+    error = errorMessage(e, locale, reasonFor(e, generico, locale));
+    failedIntent = intent;
+    saved = false;
+  }
+}
+
+/**
+ * The address the phone opens, composed here and read by
+ * `apps/mobile/src/auth/deep-link.ts`.
+ *
+ * `aerset://` is the scheme `apps/mobile/app.json` declares, and `link` is the
+ * host and not a path — WHATWG `URL` parses `aerset://link?…` that way, and
+ * the app's reader compares `hostname`. The two halves of that agreement are
+ * tested on the app's side (`deep-link.test.ts` round-trips exactly this shape).
+ *
+ * **The id no longer travels, and its absence is the point.** It used to,
+ * because «desenlazar» had to REVOKE and the only door was
+ * `DELETE /v1/extension-tokens/{token_id}`, which asks for the row's id — and
+ * the plaintext is never handed back, so an app that only kept the token could
+ * not tell which of the studio's credentials was its own. `POST /v1/auth/revoke`
+ * (RFC 7009, carril B4) takes **the secret the phone holds**, so there is
+ * nothing else to put in this link. A link printed by an older deploy still
+ * works: `deep-link.ts` still reads both shapes.
+ */
+const appDeepLink = appCredential
+  ? `aerset://link?code=${encodeURIComponent(appCredential.code)}`
+  : null;
+
+const [tenant, members, catalog, oferta, preguntasPendientes, storageAddon] = await Promise.all([
+  api.get<Tenant>('/v1/tenant', token),
+  api.get<Member[]>('/v1/tenant/members', token),
+  // Never fatal: with billing off this comes back as the built-in catalogue,
+  // and if the API is unreachable the plan section simply shows no offers
+  // rather than taking the whole settings page down with it.
+  api.get<PlanOption[]>('/v1/billing/plans', token).catch(() => [] as PlanOption[]),
+  // The founders' offer (issue #175), the SAME read that paints `/precios` and
+  // with the same rule: the seats are counted by Stripe and `null` is «no se
+  // pudo preguntar», so nothing is painted — never an invented «quedan 25».
+  foundersOffer(),
+  // And whose turn it is to answer (issue #177). It never raises: with no
+  // answer nothing is asked, which is the right direction to fail in.
+  pendingQuestions(token),
+  // The storage add-on (F3 of #383): read only where both switches are on. The
+  // API answers 403 to a `member` (it is money), so for them this is `null` and
+  // the block is not painted; a failure is `null` too, never «no packs».
+  STORAGE_ADDON_ENABLED && MEDIA_LIBRARY_ENABLED
+    ? api.get<StorageAddon>('/v1/billing/storage-addon', token).catch(() => null)
+    : Promise.resolve(null),
+]);
+const addonRequested = Astro.url.searchParams.has('ampliado');
+/** «1 paquete» / «4 paquetes», in the account's language. */
+const packsLabel = (n: number) =>
+  n === 1 ? copy.storageAddon.packOne : copy.storageAddon.packMany.replace('{n}', String(n));
+
+// The AI quotas are the ones that did NOT show up here before (issue #118): the
+// three capabilities that cost money per call were precisely the ones with no
+// counter, so the first news of the cap was the 402. A cap you only learn about
+// by hitting it reads as a broken product. The numbers come from `/v1/tenant`,
+// which counts them with the same function that rejects — never from this
+// template.
+//
+// **And the labels no longer live here** (issue #65): they are in `capacidades.ts`
+// next to the list of what is paid for, and `test_plan_capabilities_web.py`
+// crosses those two maps with the numeric columns of `entitlements.Limits`. With
+// the list inside the template, a new cap could be born with no counter and
+// nobody found out until the first 402 — which is exactly this issue.
+// The ORDER is still the one `capacidades.ts` writes —volume caps first, then
+// what resets on the 1st— and the LABEL is now asked for per key, in the
+// account's language. Same map, one door.
+const USAGE_KEYS = counterOrder();
+
+// What this plan does NOT include, derived from the same table that rejects. The
+// list can end up empty —an Expert sees nothing here— and that is correct:
+// showing an empty «lo que te falta» panel to whoever is right at the top is the
+// same tactlessness as offering them a plan upgrade.
+const cerradas = cerradasDe(tenant.plan, locale);
+
+const isAdmin = tenant.role === 'owner' || tenant.role === 'admin';
+
+// The live invitations of this studio. Only whoever can do something with them
+// sees them: the list carries the addresses of people who have not come in yet.
+//
+// **`null` is «no se ha podido preguntar» and is not painted as zero**, the same
+// rule as the released addresses further down: saying «no hay invitaciones»
+// after a failed read invites sending again the one already sitting in
+// somebody's inbox — and that second one the plugin rejects, so the message
+// would be contradictory on top of it.
+const invitations: PendingInvitation[] | null = isAdmin
+  ? await pendingFor(tenant.tenant_id).catch(() => null)
+  : [];
+
+// Members: the usage is given by the API like any other cap (`usage.members`).
+// The fallback to `tenant.members` is for an old API during a deployment, not a
+// second source: as soon as both processes are up to date it is superfluous.
+const memberQuota = tenant.usage.members ?? { used: tenant.members, limit: null };
+const memberQuotaTxt = howManyMembers(memberQuota.limit, locale);
+const sitiosLibres =
+  memberQuota.limit === null ? null : Math.max(0, memberQuota.limit - memberQuota.used);
+// The next rung is stated by `membership.ts`, which is what rejects the
+// invitation. If this screen worked it out on its own it would end up telling an
+// Expert to «sube de plan», when they are already right at the top — which is
+// exactly what the first version of this block did.
+const siguiente = nextMemberRung(tenant.plan);
+
+// Annual doubles as the default nowhere: monthly is what the ladder is quoted in
+// and the toggle is one click away, same as on the public page.
+const annual = Astro.url.searchParams.has('anual');
+
+/**
+ * Which member is being asked about leaving the studio, read from the URL.
+ *
+ * `DESIGN.md`: a native `confirm()` is walked through with Enter without being
+ * read, and in a list where every row carries the same button in the same place
+ * that is the normal case, not the exception. The confirmation goes in the row
+ * itself and the destructive button NOT where the one just pressed was.
+ *
+ * No JavaScript and no island, so it **fails open** just like the attribute
+ * handler it replaces: access can be closed with the browser and without
+ * JavaScript. The anchor returns the scroll to the row.
+ */
+const sacando = Astro.url.searchParams.get('sacar');
+
+/**
+ * LEAVING THIS STUDIO (issue #185): what has to be known BEFORE pressing.
+ *
+ * Three facts, and none of them decides anything — what decides is the hook of
+ * `POST /organization/leave` (`lib/auth.ts`). This is what the screen SAYS:
+ *
+ *  - **How many people are left.** With a single person the studio would be left
+ *    orphaned —with its plan, its subscription and its public page serving, and
+ *    nobody who could get back in or invite—, so it is not a button that gets
+ *    hidden: it is another screen, the one that says what the real way out is.
+ *    The count comes from the list already requested, not from a new query.
+ *  - **What other studios are left to them.** It is what answers «¿a dónde voy a
+ *    ir a parar?», and the concrete studio is named: `afterRemoveMember` sends
+ *    the sessions to the oldest organisation left, so it can be said.
+ *  - **Whether they keep access to Aerset.** And this is the one that cannot
+ *    be left for later. The beta door is anchored to «una invitación viva **o**
+ *    seguir siendo miembro del estudio que invitó» (`invites.ts`), so whoever
+ *    came in by THIS studio's invitation and has no other **falls to
+ *    `/acceso-limitado`** on leaving — checked in the middleware's order, which
+ *    looks at the beta before the organisation. It is not a bug: the invitation
+ *    was the permission, and returning it returns the permission. What would be
+ *    unacceptable is finding it out after pressing.
+ *
+ * `invitedByUs` is the half of `isInvited` that does NOT depend on any studio
+ * (the breakglass and `studio_invite`), extracted so as to be able to answer
+ * this without writing a second copy of the door.
+ */
+const saliendo = Astro.url.searchParams.get('salirme') === 'si';
+/**
+ * Worked out here and not in the template, and it is not taste: Astro's
+ * compiler reads a `<=` inside a `{…}` expression as the opening of a tag and
+ * blows up with «Unable to assign attributes when using <> Fragment shorthand».
+ * It is not a type error, so `astro check` is the only thing that sees it.
+ */
+const iAmTheOnlyMember = members.length <= 1;
+let otherStudios: { id: string; name: string }[] = [];
+let conservaElAcceso = true;
+if (!devAuthBypassActive) {
+  try {
+    const { auth } = await import('@/lib/auth');
+    const session = await auth.api.getSession({ headers: Astro.request.headers });
+    if (session?.user?.id) {
+      otherStudios = (await organizationsOf(session.user.id))
+        .filter((o) => o.id !== tenant.tenant_id)
+        .map((o) => ({ id: o.id, name: o.name }));
+    }
+    conservaElAcceso = await invitedByUs(Astro.locals.session.email);
+  } catch (e) {
+    // Informational chrome: if it cannot be read, the section keeps quiet
+    // instead of asserting «te quedarás sin acceso» over a failed read. It fails
+    // towards the calmer sentence, because what really rejects is the hook.
+    // A LOG line and not copy — see the note in `Studio.astro`.
+    console.error('could not prepare the exit from the studio', e);
+  }
+}
+const interval: 'month' | 'year' = annual ? 'year' : 'month';
+// A plan is offered only when Stripe has a price id for it. With billing off
+// there are none, so nothing is offered and nothing pretends to be buyable.
+const offers = catalog.filter((o) => o[`${interval}_price_id`]);
+// The portal is Stripe's, and it only exists once there is a customer — which
+// is exactly what `subscription_status` other than NONE means.
+const hasSubscription = tenant.subscription_status !== 'NONE';
+
+/**
+ * The founders' offer INSIDE the studio, and the question that comes up on
+ * rejecting it (issues #175 and #177).
+ *
+ * Until today the offer only lived in `/precios`, which is a public page with no
+ * session: there you cannot ask «una vez por usuario» because you do not know
+ * who is looking. This section is the only place WITH a session where a plan is
+ * offered, so it is where it is decided and where whoever did not take it can be
+ * asked what stopped them. The counter is the same Stripe read `/precios` paints.
+ *
+ * The four conditions are what make the question mean something:
+ *
+ * - **`isAdmin`**, like the rest of this section: a `member` cannot subscribe
+ *   (the two money buttons are `RequireAdmin` since #60), so asking them what
+ *   stopped them is asking whoever does not decide.
+ * - **No subscription**: whoever already pays is offered no signup discount and
+ *   is not asked why they did not buy.
+ * - **A live offer**, said by Stripe. Exhausted or unreadable, nothing is painted.
+ * - **And that they have not answered already**, which is what the API answers.
+ *
+ * **Rejecting the offer is a LINK and not a submission**, and that is why it
+ * writes nothing: all it does is show the question. What gets stored is stored
+ * by the question —answered or closed—, so a link scanner following this spends
+ * nobody's only chance; it is the waiting list's asymmetry (#155) applied here.
+ * Whoever goes away without answering will see the offer again, which is the
+ * honest thing: they never got to tell us anything.
+ *
+ * **And whoever DOES answer stops seeing the box for ever**, which is the
+ * consequence of the fourth condition and is deliberate: they already told us
+ * no, and putting it in front of them again is exactly what this product does
+ * not do. What is NOT lost is the discount — Stripe applies it when creating the
+ * checkout session while seats remain (#175), so the plan list down here and
+ * `/precios` still lead to the same place and the same price.
+ */
+const foundersQuestion = QUESTIONS[FUNDADORES];
+const offerInTheStudio =
+  isAdmin && !hasSubscription && oferta?.activa === true && preguntasPendientes.fundadores;
+const askingAboutFounders =
+  offerInTheStudio && Astro.url.searchParams.get('pregunta') === FUNDADORES;
+/** What is shown on answering either of the two. A «Guardado» will not do. */
+const gracias = Astro.url.searchParams.has('gracias');
+
+const publicUrl = `/p/${tenant.slug}`;
+// The portfolio's other address, the one handed to a client: the tenant
+// subdomain, free on all four plans (ADR-011). It is DERIVED from the host that
+// served this request crossed with the zones of `hosts.ts` —never written by
+// hand—, so where there is no tenant zone (a laptop,
+// `*.operator.example.com`) an address that would not resolve is not announced.
+// It is what is shown since the custom domain was withdrawn (issue #157): the
+// address without `/p/` exists, and it is this one.
+const zonaDeTenant = TENANT_SUBDOMAIN_SUFFIXES.find((sufijo) =>
+  Astro.url.hostname.endsWith(sufijo.slice(1)),
+);
+const publicSubdomain = zonaDeTenant ? `${tenant.slug}${zonaDeTenant}` : null;
+
+// The addresses this studio has released. They are shown because they are the
+// reassuring half of the change: without seeing them, whoever has just renamed
+// themselves has no way of knowing that what they handed out last year still
+// arrives. **`null` is «no se ha podido preguntar», and it is not painted as
+// zero nor as three.** It is `membership.ts`'s rule in miniature: an invented
+// balance over a failed read would tell somebody they have three changes left
+// right before the server —which does know— answers no. What rejects is the
+// database; this only counts it, so when it cannot count it, it keeps quiet.
+const esTitular = tenant.role === 'owner';
+const soltadas = await releasedAddresses(tenant.tenant_id).catch(() => null);
+const restantes = soltadas === null ? null : cambiosRestantes(soltadas);
+const dateFmt = dateFormatter('dayMonthYear', locale);
+
+/**
+ * Whether the invitation panel arrives open (issue #255).
+ *
+ * `invitationDone` is in there for a reason of this screen's own: inviting does
+ * NOT redirect (see the handler), because the link the API returns is the only
+ * thing that helps when the mail has not gone out. So the panel that produced
+ * that link has to be the one still showing it.
+ */
+/**
+ * The role the dropdown comes back on. An unknown value is normalised to the
+ * default, exactly as before: the dropdown only offers two, so a third is a form
+ * tampered with by hand, and the note under it has to describe a role that
+ * exists. The submission is still shown the error `copy.members.badRole`.
+ */
+const askedRole: string = (() => {
+  const chosen = fieldValue(submitted, null, 'role');
+  return isInvitableRole(chosen) ? chosen : ROLES_INVITABLES[0].value;
+})();
+
+const invitePanelOpen =
+  Astro.url.searchParams.has('invitar') ||
+  invitationDone !== null ||
+  (error != null && failedIntent === 'invitar');
+---
+
+<Studio title={copy.title} section="ajustes" tenant={tenant}>
+  {/* `<h1>AJUSTES</h1>` carried the caps written in the source. The CSS puts
+      them: accessibility, not typography (`DESIGN.md`). */}
+  <PageHeader n="01" kicker={tenant.name} title={copy.title}>
+    <Fragment slot="acciones">
+      {isAdmin && <ActionButton panel="invitar" label={copy.members.invite} primary open={invitePanelOpen} />}
+    </Fragment>
+  </PageHeader>
+  {/* ── INVITING (issue #60) ────────────────────────────────────────────────
+      Here it said «las invitaciones por email llegan en la próxima fase» while
+      the plan charged for 2, 5 and 15 seats and the cap watched them: a path
+      nobody could walk was being sold.
+
+      **There is no plan check on this screen.** The form is shown whenever there
+      is a role to invite with, and what rejects is `beforeCreateInvitation` with
+      `membership.ts`'s message — the same one that already names the plan, what
+      is inside it and the next rung. Hiding the button when no seats are left
+      would leave somebody looking at a gap without knowing why, and would be a
+      second place deciding the cap.
+
+      Since wave 61 (#255) it is a panel and not the top of the right-hand
+      column: inviting is an ACTION, and it was sitting permanently open beside
+      the settings of somebody who came here to change the studio's name. */}
+  {
+    isAdmin && (
+      <ActionPanel
+        id="invitar"
+        n="02"
+        title={copy.members.inviteHeading}
+        open={invitePanelOpen}
+        closeHref="/studio/ajustes"
+      >
+        {/* The error goes INSIDE the panel it came from (issue #255). Only
+            `invitar` has one; this screen posts eleven other intents from the
+            body of the page and they keep their message down there. */}
+        {error && failedIntent === 'invitar' && (
+          <Notice class="mb-6" tone="critical" kicker={copy.notSavedKicker} title={error} />
+        )}
+        <form method="POST">
+          <input type="hidden" name="intent" value="invitar" />
+          <div>
+            <label for="invitar_email">{copy.members.emailLabel}</label>
+            {/* `type="text"` and not `type="email"`: a native constraint blocks
+                the WHOLE form and in silence. The address is validated by Better
+                Auth and the reason arrives written. It is the rule already paid
+                for in the MIR fields. */}
+            <input
+              id="invitar_email"
+              name="email"
+              type="text"
+              inputmode="email"
+              autocomplete="off"
+              spellcheck={false}
+              value={fieldValue(submitted, null, 'email')}
+              placeholder={copy.members.emailPlaceholder}
+              class="font-mono"
+            />
+          </div>
+          <div>
+            <label for="invitar_role">{copy.members.roleLabel}</label>
+            {/* The VALUES are Better Auth's and never move; what is asked for
+                per language is only the wording, from the one door
+                `invitaciones.ts` keeps beside the values themselves. */}
+            <select id="invitar_role" name="role">
+              {roles.map((r) => (
+                <option value={r.value} selected={r.value === askedRole}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+            <p class="mt-2 text-sm text-muted-foreground">
+              {roles.find((r) => r.value === askedRole)?.nota}
+            </p>
+          </div>
+          <div class="col-span-full">
+            <button type="submit" class={studioButtonVariants()}>{copy.members.invite}</button>
+          </div>
+          {/* The result, with the link ALWAYS in front. In stg there are no SES
+              credentials on purpose, so the mail does not go out: an «invitación
+              enviada» there would be a lie, and whoever invites would be left
+              waiting. What happened is said and what fixes the case is given —
+              the address, to pass on by whatever means.
+
+              It lives INSIDE the form, in its own row, so that the panel that
+              produced the link is the one still showing it. */}
+          {invitationDone && (
+            <div class="border-ok col-span-full rounded-lg border p-4">
+              <p class="text-sm text-ok">
+                {invitationDone.porCorreo
+                  ? `${copy.members.sentBefore}${invitationDone.email}${copy.members.sentAfter}`
+                  : `${copy.members.notSentBefore}${invitationDone.email}${copy.members.notSentAfter}`}
+              </p>
+              <p class="mt-3 break-all font-mono text-xs text-muted-foreground">
+                {invitationDone.url}
+              </p>
+            </div>
+          )}
+        </form>
+      </ActionPanel>
+    )
+  }
+
+
+
+  {error && failedIntent !== 'invitar' && (
+    <Notice class="mt-6" tone="critical" kicker={copy.notSavedKicker} title={error} />
+  )}
+  {
+    saved && (
+      <p class="border-ok text-meta text-ok mt-6 rounded-lg border p-3">{copy.saved}</p>
+    )
+  }
+  {/* Answering is not «guardar»: no studio setting has been changed. And what
+      has to be readable is that we are not going to ask again — it is the
+      promise of issue #177, and saying it is what makes closing without
+      answering not feel like dodging something that comes back tomorrow. */}
+  {
+    gracias && (
+      <p class="border-border text-muted-foreground mt-6 rounded-lg border p-3 text-sm">
+        {copy.thanks}
+      </p>
+    )
+  }
+  {/* A «Guardado» will not do here: what has to be readable is what the address
+      is now and that the old one has not broken. The second sentence is the one
+      that removes the fright, hence here and not only in the section below. */}
+  {/* `!error` because both notices fit at once: a rejection repaints this page
+      without changing the URL, so the «tu dirección es ahora» of the PREVIOUS
+      change stayed in green right above the red. Seen on screen on hitting the
+      cap. */}
+  {
+    newAddress && !error && (
+      <p class="border-ok text-ok mt-6 rounded-lg border p-3 text-sm">
+        {copy.address.nowAtBefore}
+        <span class="font-mono">
+          {zonaDeTenant ? `${newAddress}${zonaDeTenant}` : `/p/${newAddress}`}
+        </span>{copy.address.nowAtAfter}
+      </p>
+    )
+  }
+
+  <section class="mt-12">
+    {/* The section shortcut was written by hand —`font-mono text-sm uppercase`,
+        14 px, when the system shortcut (`quiet`) is 12— and the row did not
+        wrap. It is literally the component round 1 created for this. */}
+    <SectionHeader
+      n="03"
+      label={copy.plan.label}
+      actionHref="/precios"
+      actionLabel={copy.plan.action}
+    />
+
+    <div class="mt-4 flex flex-wrap items-center gap-3">
+      <Tag tone="accent" label={tenant.plan_name} />
+      <span class="font-mono text-sm uppercase text-muted-foreground">
+        {
+          tenant.subscription_status === 'NONE'
+            ? copy.plan.status.none
+            : tenant.subscription_status === 'TRIALING'
+              ? copy.plan.status.trialing
+              : tenant.subscription_status === 'ACTIVE'
+                ? copy.plan.status.active
+                : tenant.subscription_status === 'PAST_DUE'
+                  ? copy.plan.status.pastDue
+                  : copy.plan.status.cancelled
+        }
+      </span>
+      {/* One click to Stripe's portal, which owns upgrades, downgrades,
+          cancellation, cards and invoices. Only shown when there is something
+          to manage. */}
+      {/* `data-astro-reload` for the same reason as the checkout below: this
+          ends up at Stripe's portal, which is another origin, and ClientRouter
+          swallows those redirects without saying anything. */}
+      {hasSubscription && isAdmin && (
+        <form method="POST" class="contents" data-astro-reload>
+          <input type="hidden" name="intent" value="portal" />
+          <button type="submit" class={studioButtonVariants({ variant: 'outline' })}>
+            {copy.plan.managePortal}
+          </button>
+        </form>
+      )}
+    </div>
+
+    {/* A card that failed is a dunning problem, not a lockout: the plan stays
+        and the paperwork keeps working. But it has to be said, once, plainly. */}
+    {tenant.subscription_status === 'PAST_DUE' && (
+      /* The whole box in red reads as a breakage and here the plan is STILL
+         active — which is exactly what the sentence exists to say. With the
+         kit's notice the red is carried by the label and the hairline. */
+      <Notice
+        class="mt-4"
+        tone="critical"
+        kicker={copy.plan.pastDueKicker}
+        title={copy.plan.pastDueTitle}
+        description={copy.plan.pastDueBody}
+      />
+    )}
+
+    {/* The founders' offer (issue #175) and, on rejecting it, «¿qué te frenó?»
+        (issue #177). The two things take the same slot: whoever is looking at
+        the offer does not have to see the question too, and whoever is answering
+        has already said no to the offer. */}
+    {
+      askingAboutFounders ? (
+        <PreguntaDeUnClic
+          class="mt-6"
+          pregunta={foundersQuestion}
+          intent="pregunta"
+          kicker={foundersQuestion.rotulo}
+          nota={foundersQuestion.nota}
+        />
+      ) : (
+        offerInTheStudio && (
+          <div class="border-border bg-card mt-6 rounded-lg border p-6">
+            <p class="text-meta text-muted-foreground">{copy.plan.foundersKicker}</p>
+            <p class="text-muted-foreground mt-3 max-w-[60ch] text-sm leading-relaxed">
+              <span class="text-foreground">{copy.plan.foundersLeadStrong}</span>{' '}
+              {copy.plan.foundersLead}
+            </p>
+            {/* The counter is counted by Stripe. With no figure the offer is
+                shown anyway: an invented «quedan 25» would stop going down. */}
+            {typeof oferta?.quedan === 'number' && typeof oferta?.total === 'number' && (
+              <p class="mt-3 font-mono text-xs text-foreground">
+                {copy.plan.foundersSeatsBefore}{oferta.quedan}{copy.plan.foundersSeatsMiddle}{oferta.total}{copy.plan.foundersSeatsAfter}
+              </p>
+            )}
+            <div class="mt-5 flex flex-wrap items-center gap-3">
+              {/* A LINK and not a form button: rejecting writes nothing, it
+                  only shows the question. See the block above. */}
+              <a
+                href={`/studio/ajustes?pregunta=${FUNDADORES}`}
+                class={studioButtonVariants({ variant: 'row' })}
+              >
+                {copy.plan.foundersDecline}
+              </a>
+            </div>
+          </div>
+        )
+      )
+    }
+
+    {/* Offers. Only plans above the current one, so the section is a next step
+        and not a catalogue to re-read. */}
+    {isAdmin && offers.length > 0 && (
+      <div class="border-border bg-card mt-6 rounded-lg border p-6">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+            {hasSubscription ? copy.plan.changePlan : copy.plan.tryFree}
+          </p>
+          <div class="flex gap-2">
+            <a
+              href="/studio/ajustes"
+              class={studioButtonVariants({ variant: annual ? 'row' : 'outline' })}
+            >
+              {copy.plan.monthly}
+            </a>
+            <a
+              href="/studio/ajustes?anual"
+              class={studioButtonVariants({ variant: annual ? 'outline' : 'row' })}
+            >
+              {copy.plan.annual}
+            </a>
+          </div>
+        </div>
+        <ul class="mt-4 space-y-px bg-border">
+          {offers.map((o) => (
+            <li class="flex flex-wrap items-center justify-between gap-3 bg-background py-3">
+              <div class="min-w-0">
+                <span class="font-mono text-sm text-foreground">{o.name}</span>
+                <span class="ml-3 font-mono text-sm text-muted-foreground">
+                  {Math.round((o[`${interval}_cents`] ?? 0) / 100)} €{' '}
+                  {annual ? copy.plan.perYear : copy.plan.perMonth}
+                </span>
+                <span class="block text-sm text-muted-foreground">{o.tagline}</span>
+              </div>
+              {o.plan === tenant.plan ? (
+                <span class="font-mono text-xs uppercase text-muted-foreground">
+                  {copy.plan.currentPlan}
+                </span>
+              ) : PRIVATE_PREVIEW ? (
+                /* The API rejects checkout with a 409 during the preview, so
+                   the button would only serve to show an error. It is said. */
+                <span class="font-mono text-xs uppercase text-muted-foreground">
+                  {copy.plan.comingSoon}
+                </span>
+              ) : (
+                /* `data-astro-reload` is NOT optional: `Base` mounts
+                   ClientRouter, which intercepts form submissions and resolves
+                   them by fetch as a client transition. This response is a 302
+                   towards checkout.stripe.com — another origin — and the router
+                   cannot navigate there: it follows the redirect, receives
+                   something it cannot paint and DOES NOTHING. No error, no
+                   warning, nothing in the console. The button looked dead.
+
+                   With this attribute the router steps aside and the browser
+                   does the usual submission. `/login` and `/signup` never
+                   suffered it because they use the `Access` layout, which
+                   carries no ClientRouter — hence the jump to Google did work. */
+                <form method="POST" class="shrink-0" data-astro-reload>
+                  <input type="hidden" name="intent" value="checkout" />
+                  <input type="hidden" name="plan" value={o.plan} />
+                  <input type="hidden" name="interval" value={interval} />
+                  <button type="submit" class={studioButtonVariants({ variant: 'outline' })}>
+                    {hasSubscription ? copy.plan.change : copy.plan.tryIt}
+                  </button>
+                </form>
+              )}
+            </li>
+          ))}
+        </ul>
+        <p class="mt-4 text-sm text-muted-foreground">
+          {PRIVATE_PREVIEW ? copy.plan.previewNote : copy.plan.paymentNote}
+        </p>
+      </div>
+    )}
+
+    {/* The hairline goes on the CELL, not in the grid gap.
+        `grid gap-px bg-border` paints the hairline with the container's
+        BACKGROUND, so every gap with no card comes out grey — and here the
+        number of cards is not decided by this template, it is decided by
+        `entitlements.Limits`. With eight caps two rows of four squared up and it
+        did not show; the ninth (Clientes) left three quarters of a row painted
+        grey. It is the anti-pattern already written in DESIGN.md, and this grid
+        is exactly the case it describes: one that comes from data. */}
+    <div class="mt-6 overflow-hidden">
+      <div class="-mr-px -mb-px grid sm:grid-cols-2 md:grid-cols-4">
+        {
+        USAGE_KEYS.map((key) => {
+          const item = tenant.usage[key];
+          if (!item) return null;
+          // A cap of 0 = the feature is NOT in the plan, which is not the same
+          // as «llevas 0». Painting it as «4/0» reads as a bug —and that 4 does
+          // exist: they are reads from when the plan did include it—, so it is
+          // said in words, just like the «—» of the pricing table.
+          const noIncluido = item.limit === 0;
+          const pct = item.limit ? Math.min(100, (item.used / item.limit) * 100) : 0;
+          return (
+            <div class="border-b border-r border-border bg-background p-5">
+              <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                {counterLabel(key, locale)}
+              </p>
+              {noIncluido ? (
+                /* It SAYS «No incluido» (wave 66, review #168 point 1).
+                   It used to print `LIMIT_FORMS[locale].no`, the pricing
+                   table's closed cell, which is an em dash. That dash works in
+                   a column whose header explains the convention and says
+                   nothing at all on a tile of its own, three tiles away from
+                   «0/10» — the reader cannot tell «no lo traes» from «no lo
+                   hemos podido contar». The tiles and the table are two
+                   different readings of one fact and they are allowed two
+                   forms; what is NOT allowed is the tile going mute. */
+                <p class="mt-3 font-mono text-sm uppercase text-muted-foreground">
+                  {copy.plan.usageNotIncluded}
+                </p>
+              ) : (
+                <p class="mt-3 font-display text-3xl">
+                  {/* A byte counter (the media library, ADR-060) prints GB; the
+                      figure is still the API's, the same one the 402 reads. */}
+                  {isByteCounter(key) ? formatBytes(item.used, locale) : item.used}
+                  <span class="text-lg text-muted-foreground">
+                    /
+                    {item.limit === null
+                      ? '∞'
+                      : isByteCounter(key)
+                        ? formatBytes(item.limit, locale)
+                        : item.limit}
+                  </span>
+                </p>
+              )}
+              {item.limit !== null && !noIncluido && (
+                <div class="mt-3 h-[2px] w-full bg-border">
+                  <div
+                    class={pct >= 100 ? 'h-full bg-destructive' : 'h-full bg-foreground'}
+                    style={`width:${pct}%`}
+                  />
+                </div>
+              )}
+            </div>
+          );
+        })
+        }
+      </div>
+    </div>
+
+    {/* The storage add-on (packs of 50 GB, F3 of #383). Only for whoever may buy
+        (the API answers 403 to a `member`), and only where both switches are on.
+        The prices are the Stripe Price's tiers, never a figure of this template;
+        what is HELD is the ledger the webhook writes, and when Stripe already
+        says another number the block says the change is on its way. */}
+    {
+      storageAddon && isAdmin && (
+        <div id="almacenamiento-extra" class="mt-8 rounded-lg border border-border p-5 md:p-6">
+          <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+            {copy.storageAddon.kicker}
+          </p>
+          <h3 class="mt-2 font-display text-xl">{copy.storageAddon.title}</h3>
+          <p class="mt-3 text-sm">
+            {storageAddon.blocks > 0
+              ? copy.storageAddon.held
+                  .replace('{packs}', packsLabel(storageAddon.blocks))
+                  .replace('{gb}', formatBytes(storageAddon.blocks * storageAddon.block_bytes, locale))
+              : copy.storageAddon.none}
+          </p>
+          {addonRequested && (
+            <p class="border-ok text-ok mt-3 rounded-lg border p-3 text-sm">
+              {copy.storageAddon.requested}
+            </p>
+          )}
+          {storageAddon.stripe_blocks !== null &&
+            storageAddon.stripe_blocks !== storageAddon.blocks &&
+            !addonRequested && (
+              <p class="mt-3 text-sm text-muted-foreground">
+                {copy.storageAddon.pending.replace('{packs}', packsLabel(storageAddon.stripe_blocks))}
+              </p>
+            )}
+          {storageAddon.tiers.length > 0 && (
+            <div class="mt-5">
+              <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                {copy.storageAddon.pricesLabel}
+              </p>
+              <ul class="mt-2 grid gap-1 text-sm sm:grid-cols-3">
+                {tierRanges(storageAddon.tiers).map((r) => (
+                  <li class="min-w-0">
+                    <span class="text-muted-foreground">
+                      {r.to === null
+                        ? copy.storageAddon.rangeOpen.replace('{from}', String(r.from))
+                        : copy.storageAddon.range
+                            .replace('{from}', String(r.from))
+                            .replace('{to}', String(r.to))}
+                      {' · '}
+                    </span>
+                    <span class="font-mono">
+                      {euros(r.unitCents, locale)}
+                      {storageAddon.interval === 'year'
+                        ? copy.storageAddon.perYear
+                        : copy.storageAddon.perMonth}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p class="mt-2 text-xs text-muted-foreground">{copy.storageAddon.vat}</p>
+            </div>
+          )}
+          {storageAddon.available ? (
+            <form method="post" class="mt-5 grid gap-3 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)] sm:items-end">
+              <input type="hidden" name="intent" value="storage-addon" />
+              <input type="hidden" name="max" value={String(storageAddon.max_blocks)} />
+              <label class="grid min-w-0 gap-1 text-sm">
+                <span>{copy.storageAddon.fieldLabel}</span>
+                <input
+                  name="blocks"
+                  type="text"
+                  inputmode="numeric"
+                  autocomplete="off"
+                  value={String(storageAddon.stripe_blocks ?? storageAddon.blocks)}
+                  class="h-10 w-full rounded-md border border-input bg-background px-3 font-mono"
+                />
+              </label>
+              <button
+                type="submit"
+                class={`h-10 w-full px-5 sm:w-auto sm:justify-self-start ${studioButtonVariants({ variant: 'outline' })}`}
+              >
+                {copy.storageAddon.submit}
+              </button>
+              {(() => {
+                const n = storageAddon.stripe_blocks ?? storageAddon.blocks;
+                const cents = n > 0 ? addonCents(n, storageAddon.tiers) : null;
+                return cents !== null ? (
+                  <p class="text-sm text-muted-foreground sm:col-span-2">
+                    {copy.storageAddon.total
+                      .replace('{packs}', packsLabel(n))
+                      .replace('{amount}', euros(cents, locale))
+                      .replace(
+                        '{per}',
+                        storageAddon.interval === 'year'
+                          ? copy.storageAddon.perYear
+                          : copy.storageAddon.perMonth,
+                      )}
+                  </p>
+                ) : null;
+              })()}
+              <p class="text-xs text-muted-foreground sm:col-span-2">{copy.storageAddon.proration}</p>
+            </form>
+          ) : (
+            storageAddon.reason && (
+              <p class="mt-5 text-sm text-muted-foreground">
+                {copy.storageAddon.reasons[storageAddon.reason]}
+              </p>
+            )
+          )}
+          <p class="mt-3 text-xs text-muted-foreground">{copy.storageAddon.noDelete}</p>
+        </div>
+      )
+    }
+
+    {/* What this plan does NOT include, in a list and not found out by hitting
+        it. Each line says which plan opens it —that comes from the table— and
+        none says what it costs: the amount is set by Stripe and read in
+        `/precios`, one click from here.
+
+        And the line below is the other half of the issue: almost the whole core
+        is free ON PURPOSE and the product says so nowhere, so it is perceived as
+        a paid application with doors on every side. */}
+    <div class="border-border bg-card mt-6 rounded-lg border p-6">
+      <p class="text-meta text-muted-foreground">
+        {copy.plan.notIncludedPrefix} {tenant.plan_name}
+      </p>
+      {
+        cerradas.length === 0 ? (
+          <p class="mt-3 text-sm text-muted-foreground">{copy.plan.nothingMissing}</p>
+        ) : (
+          <ul class="mt-4 space-y-2">
+            {cerradas.map(({ capacidad, superior }) => (
+              <li class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-border pt-2 first:border-t-0 first:pt-0">
+                <span class="text-sm text-foreground">
+                  {capacidad.nombre}
+                  {capacidad.nota && (
+                    <span class="text-muted-foreground"> · {capacidad.nota}</span>
+                  )}
+                </span>
+                {/* «Se abre con X» is an ASSERTION and stays as text —what you
+                    do with it is in `/precios`, above—. But «Escríbenos» is an
+                    INSTRUCTION, and with no link it leads nowhere: it is the
+                    same way out `PlanNotice.astro` already resolves by sending
+                    to Soporte when there is no plan above. */}
+                {superior ? (
+                  <span class="text-meta text-muted-foreground">
+                    {copy.plan.openedWith}{superior.nombre}
+                  </span>
+                ) : (
+                  <a
+                    href="/studio/soporte"
+                    class="text-meta text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                  >
+                    {copy.plan.writeToUs}
+                  </a>
+                )}
+              </li>
+            ))}
+          </ul>
+        )
+      }
+      <p class="mt-4 max-w-[70ch] text-sm text-muted-foreground">{freeCore(locale)}</p>
+    </div>
+  </section>
+
+  <div class="mt-14">
+    <section>
+      <Kicker n="04" label={copy.public.label} />
+      {/* Here it used to say where it is published. It has moved down to
+          «Dirección pública» (issue #101), the section that now CHANGES it: a
+          datum lives beside the form that moves it, and two places naming the
+          address are two places to fix the day it stops being true. */}
+      <p class="mt-3 max-w-[64ch] text-sm text-muted-foreground">{copy.public.lead}</p>
+
+      <form method="POST" class="mt-6 space-y-5">
+        <input type="hidden" name="intent" value="public" />
+        <div class="flex items-center gap-3">
+          <input
+            id="public_enabled"
+            name="public_enabled"
+            type="checkbox"
+            checked={tenant.public_enabled}
+            disabled={!isAdmin}
+            class="accent-[var(--ring)]"
+            style="width:auto"
+          />
+          <span class="text-sm text-muted-foreground">{copy.public.enabled}</span>
+        </div>
+        <div>
+          <label for="headline">{copy.public.headline}</label>
+          <input
+            id="headline"
+            name="headline"
+            value={tenant.headline ?? ''}
+            disabled={!isAdmin}
+            placeholder={copy.public.headlinePlaceholder}
+          />
+        </div>
+        <div>
+          <label for="location_label">{copy.public.coverage}</label>
+          <input
+            id="location_label"
+            name="location_label"
+            value={tenant.location_label ?? ''}
+            disabled={!isAdmin}
+            placeholder={copy.public.coveragePlaceholder}
+          />
+        </div>
+        <div>
+          <label for="contact_email">{copy.public.contactEmail}</label>
+          <input
+            id="contact_email"
+            name="contact_email"
+            type="text"
+            inputmode="email"
+            autocomplete="email"
+            value={tenant.contact_email ?? ''}
+            disabled={!isAdmin}
+          />
+        </div>
+        <div>
+          <label for="bio_md">{copy.public.description}</label>
+          <textarea id="bio_md" name="bio_md" rows="6" disabled={!isAdmin}
+            >{tenant.bio_md ?? ''}</textarea
+          >
+        </div>
+        {isAdmin && (
+          <button type="submit" class={studioButtonVariants()}>
+            {copy.public.save}
+          </button>
+        )}
+      </form>
+
+      {/* Here lived «04 · Dominio propio»: a form that stored a domain that
+          never got to serve. It was withdrawn whole on 2026-08-12 (issue #157,
+          out of #102) and it is not replaced by an «en camino» notice: there is
+          no date, and a feature announced with no date is the same promise in
+          different lettering. What takes the spot is not a substitute: it is the
+          address that IS delivered, and since #101 it can be chosen. */}
+    </section>
+
+    {/* `// 05` is its OWN `<section>`, and that is not cosmetics: it was a `<div>`
+        inside `// 04`, so one section element held two kickers and therefore two
+        filled submit buttons — the shape DESIGN.md «Jerarquía de acciones» (a)
+        forbids, and the reason `scripts/action_inventory.py --check` found it.
+        One numeral, one section, one primary. */}
+    <section class="mt-14">
+      <div>
+        <Kicker n="05" label={copy.address.label} />
+        <p class="mt-3 max-w-[64ch] text-sm text-muted-foreground">
+          {/* The subdomain is DERIVED from the host that served this request
+              crossed with the zones of `hosts.ts`, so on a laptop an address
+              that would not resolve is not announced. Writing `.lowlevel.studio`
+              here by hand would be a fourth copy of a list that already lives
+              in one place. */}
+          {copy.address.servedAtBefore}<code class="font-mono text-foreground">{publicUrl}</code>
+          {
+            publicSubdomain && (
+              <>
+                {copy.address.servedAtMiddle}
+                <code class="font-mono text-foreground">{publicSubdomain}</code>
+                {copy.address.servedAtAfter}
+              </>
+            )
+          }.
+        </p>
+
+        {/* What happens on changing is said BEFORE, in grey and with no alarm:
+            it is PlanNotice's rule taken to an action that is not broken, only
+            half irreversible. No `destructive` — nothing is lost, and a red here
+            would ask somebody to think it over as if it were going to break
+            something. */}
+        <div class="mt-6 border-l border-border pl-4">
+          <p class="text-meta text-muted-foreground">{copy.address.beforeChanging}</p>
+          <ul class="mt-3 max-w-[64ch] space-y-2 text-sm text-muted-foreground">
+            <li>
+              <strong class="text-foreground">{copy.address.keepsWorkingStrong}</strong>
+              {copy.address.keepsWorking}
+            </li>
+            <li>
+              <strong class="text-foreground">{copy.address.reservedStrong}</strong>
+              {copy.address.reserved}
+            </li>
+            <li>{copy.address.goingBack}</li>
+            <li>
+              {copy.address.capBefore}
+              <strong class="text-foreground">{CHANGES_PER_WINDOW}{copy.address.capAfterStrong}</strong>
+              {copy.address.capAfter}
+              {restantes !== null && (
+                <>
+                  {restantes === 1
+                    ? copy.address.oneLeft
+                    : `${copy.address.someLeftBefore}${restantes}${copy.address.someLeftAfter}`}
+                </>
+              )}
+            </li>
+          </ul>
+        </div>
+
+        {/* `data-astro-reload` on the form below is NOT decoration, and this
+            was seen by looking at the screen: without it, `ClientRouter` eats
+            the PRG redirect —it asks for the previous URL again instead of
+            following the `Location`— and the second change left the bar at
+            `?direccion=agl` with the notice saying «tu dirección es ahora
+            /p/agl» above a section that already said `agl-films`. A confirmation
+            that names the PREVIOUS address is worse than confirming nothing at
+            all. It is the same reason the two forms that end at Stripe carry it,
+            a little further up; and it goes with a value because inside a `{…}`
+            expression Astro's compiler does not accept the attribute written
+            bare. */}
+        {
+          esTitular ? (
+            <form method="POST" class="mt-6 space-y-4" data-astro-reload="">
+              <input type="hidden" name="intent" value="slug" />
+              <div>
+                <label for="slug">{copy.address.fieldLabel}</label>
+                {/* In mono like everything somebody is going to transcribe,
+                    and with no `pattern`: a native constraint blocks the WHOLE
+                    form and in silence, so whoever types a dot would not know
+                    why nothing happens. The reason comes from the server, in
+                    the wording of `reserved-slugs.ts`. */}
+                <input
+                  id="slug"
+                  name="slug"
+                  value={slugPedido ?? tenant.slug}
+                  maxlength={MAX_SLUG}
+                  autocomplete="off"
+                  spellcheck={false}
+                  class="font-mono"
+                />
+                <p class="mt-2 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                  {copy.address.fieldHint}{MAX_SLUG}
+                </p>
+              </div>
+              <button type="submit" class={studioButtonVariants()}>{copy.address.submit}</button>
+            </form>
+          ) : (
+            <p class="mt-6 max-w-[64ch] text-sm text-muted-foreground">
+              {copy.address.ownerOnlyBefore}
+              <span class="font-mono uppercase text-foreground">{tenant.role}</span>
+              {copy.address.ownerOnlyAfter}
+            </p>
+          )
+        }
+
+        {
+          soltadas !== null && soltadas.length > 0 && (
+            <div class="mt-8">
+              <p class="text-meta text-muted-foreground">{copy.address.previousHeading}</p>
+              <ul class="mt-3 space-y-2">
+                {soltadas.map((d) => (
+                  <li class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-border pt-2 first:border-t-0 first:pt-0">
+                    <code class="font-mono text-sm text-foreground">
+                      {zonaDeTenant ? `${d.slug}${zonaDeTenant}` : `/p/${d.slug}`}
+                    </code>
+                    <span class="text-meta-xs text-muted-foreground">
+                      {copy.address.redirectsHere}{dateFmt.format(d.soltadaEl)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )
+        }
+      </div>
+    </section>
+
+    <div class="mt-10 space-y-8">
+      <section class="border-border bg-card rounded-lg border p-6">
+        <Kicker
+          n="06"
+          label={`${copy.members.labelBefore}${memberQuota.used}${
+            memberQuota.limit === null ? '' : `/${memberQuota.limit}`
+          }${copy.members.labelAfter}`}
+        />
+        <ul class="mt-4 space-y-3">
+          {
+            members.map((m) => (
+              <li
+                id={`miembro-${m.member_id}`}
+                class="border-border border-t pt-3 first:border-t-0 first:pt-0"
+              >
+                <p class="text-sm">{m.name}</p>
+                <p class="font-mono text-sm text-muted-foreground">{m.email}</p>
+                <div class="mt-2 flex flex-wrap items-center justify-between gap-3">
+                  <Tag tone={m.role === 'owner' ? 'accent' : 'default'} label={m.role} />
+                  {/* ── REMOVING FROM THE STUDIO (issue #184) ─────────────────
+                      The other half of #60: people could be brought in and not
+                      taken out, so whoever left a company stayed inside with
+                      access to shoots, documents and clients.
+
+                      **The button decides nothing**, like the invite one: the
+                      permission is set by the plugin from the role, and the
+                      brake of the last administrator is set by
+                      `beforeRemoveMember`. Here only what would make no sense
+                      to press is hidden — and hiding is not closing, the rule
+                      this product already paid for with `/billing/checkout`.
+
+                      **It is not offered on oneself**, and that is not the same
+                      as forbidding it: leaving a studio is another action, with
+                      another question behind it (where does that account go?)
+                      and another screen. Until it exists, offering here a button
+                      that takes you out of your own studio would be the exit
+                      through the service door. */}
+                  {/* ── The confirmation, IN THE ROW ITSELF ───────────────
+                      It was a browser `confirm()`, and `DESIGN.md` forbids it
+                      for how it is walked through with Enter without reading —
+                      which is exactly what happens in a list where every row
+                      carries the same button in the same place.
+
+                      With it goes the trap that comment documented: **it was the
+                      only attribute handler in the tree with a datum inside**,
+                      composed with `JSON.stringify` because an address with an
+                      apostrophe (`o'brien@…` is valid) closed the literal and
+                      left the button asking nothing, in silence and only for
+                      some people. With no string to compose, there is no
+                      apostrophe to escape.
+
+                      And it does not lose what was good about that: **it still
+                      fails OPEN**, because this is not JavaScript — it is a link
+                      to this same page with `?sacar=<id>`, so without JavaScript
+                      access can be closed just the same. The destructive button
+                      goes where «Sacar» was NOT; there goes «Cancelar». */}
+                  {isAdmin &&
+                    m.email !== Astro.locals.session.email &&
+                    (sacando === m.member_id ? (
+                      <form method="POST" class="flex flex-wrap items-center gap-2">
+                        <input type="hidden" name="intent" value="quitar" />
+                        <input type="hidden" name="member_id" value={m.member_id} />
+                        <button type="submit" class={studioButtonVariants({ variant: 'danger' })}>
+                          {copy.members.removeConfirm}
+                        </button>
+                        <a
+                          href={`/studio/ajustes#miembro-${m.member_id}`}
+                          class={studioButtonVariants({ variant: 'row' })}
+                        >
+                          {copy.members.cancel}
+                        </a>
+                      </form>
+                    ) : (
+                      <a
+                        href={`/studio/ajustes?sacar=${m.member_id}#miembro-${m.member_id}`}
+                        class={studioButtonVariants({ variant: 'outline' })}
+                      >
+                        {copy.members.remove}
+                      </a>
+                    ))}
+                </div>
+              </li>
+            ))
+          }
+        </ul>
+        {/* The plan's cap is SAID, and said here, which is where whoever can
+            do something about it is. The number comes from the API
+            (`usage.members`) and not from this template: it is the same one
+            that rejects the invitation, so it cannot drift apart from it.
+
+            Being over it is NOT painted in `destructive`. The red is reserved
+            for what is wrong and has to be fixed, and here there is nothing to
+            fix: downgrading throws nobody out, on purpose. A red warning would
+            ask somebody to expel a colleague. */}
+        <p class="mt-6 text-sm text-muted-foreground">
+          {copy.members.planIncludesBefore}{tenant.plan_name}{copy.members.planIncludesAfter}
+          {memberQuotaTxt}.{' '}
+          {sitiosLibres === null
+            ? copy.members.noCap
+            : sitiosLibres > 0
+              ? sitiosLibres === 1
+                ? copy.members.oneSeatLeft
+                : `${copy.members.seatsLeftBefore}${sitiosLibres}${copy.members.seatsLeftAfter}`
+              : memberQuota.used > (memberQuota.limit ?? 0)
+                ? copy.members.overCap
+                : copy.members.noSeatsLeft}{' '}
+          {sitiosLibres === 0 &&
+            (siguiente
+              ? `${copy.members.nextRungBefore}${siguiente.nombre}${copy.members.nextRungMiddle}${howManyMembers(siguiente.cap, locale)}${copy.members.nextRungAfter}`
+              : copy.members.writeToUs)}
+        </p>
+        {/* What happens on removing somebody is said BEFORE pressing, not in
+            the `confirm()`: the question that stops whoever hesitates is «¿me
+            llevo por delante sus rodajes?», and that answer has to be where the
+            deciding is being done. It is issue #184's decision written for
+            whoever executes it. */}
+        {
+          isAdmin && (
+            <p class="mt-3 text-sm text-muted-foreground">{copy.members.removalNote}</p>
+          )
+        }
+        {/* ── THE PENDING ONES ────────────────────────────────────────────
+            They take up a plan seat (`plazasOcupadas`), so they have to be
+            visible and withdrawable: without this list, three forgotten
+            invitations in a BASIC are a studio that cannot add anybody and does
+            not know why.
+
+            They stay HERE while the invitation FORM moved to the panel at the
+            top (issue #255), and the split is deliberate: what is pending is a
+            fact about this studio that has to be on screen without asking for
+            it, and the form is an action you ask for. */}
+        {
+          isAdmin && (
+              <div class="mt-8 border-t border-border pt-6">
+                <p class="text-meta text-muted-foreground">{copy.members.pendingHeading}</p>
+                {invitations === null ? (
+                  <p class="mt-3 text-sm text-muted-foreground">
+                    {copy.members.pendingUnreadable}
+                  </p>
+                ) : invitations.length === 0 ? (
+                  <p class="mt-3 text-sm text-muted-foreground">{copy.members.pendingNone}</p>
+                ) : (
+                  <ul class="mt-3 space-y-3">
+                    {invitations.map((inv) => (
+                      <li class="border-t border-border pt-3 first:border-t-0 first:pt-0">
+                        <p class="font-mono text-sm break-all text-foreground">{inv.email}</p>
+                        <p class="mt-1 text-meta-xs text-muted-foreground">
+                          {roles.find((r) => r.value === inv.role)?.label ?? inv.role} ·{' '}
+                          {copy.members.expiresOn}{dateFmt.format(inv.caducaEl)}
+                          {inv.invitadaPor && `${copy.members.sentBy}${inv.invitadaPor}`}
+                        </p>
+                        {/* «Revocar» on the RIGHT and «Reenviar» on the left,
+                            which is where the previous button was not: the
+                            second click of whoever is in a hurry cannot land on
+                            the one that withdraws access. Same trap measured on
+                            deleting an assistant conversation. */}
+                        <div class="mt-2 flex flex-wrap items-center gap-3">
+                          <form method="POST">
+                            <input type="hidden" name="intent" value="reenviar" />
+                            <input type="hidden" name="id" value={inv.id} />
+                            <input type="hidden" name="email" value={inv.email} />
+                            <button type="submit" class={studioButtonVariants({ variant: 'outline' })}>
+                              {copy.members.resend}
+                            </button>
+                          </form>
+                          <form method="POST">
+                            <input type="hidden" name="intent" value="revocar" />
+                            <input type="hidden" name="id" value={inv.id} />
+                            <button type="submit" class={studioButtonVariants({ variant: 'outline' })}>
+                              {copy.members.revoke}
+                            </button>
+                          </form>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+          )
+        }
+      </section>
+
+      <section class="border-border bg-card rounded-lg border p-6">
+        <Kicker n="07" label={copy.organisation.label} />
+        {/* The SLUG was here, in a list of dead data. It has gone to
+            «Dirección pública» with the form that changes it (issue #101):
+            showing it in two places forces looking at both when it stops being
+            true. And the `/70` of these labels went with it — measured in
+            DESIGN.md: 2,71:1 in light over a 12 px text. */}
+        <dl class="mt-4 space-y-3 font-mono text-sm">
+          <div>
+            <dt class="text-muted-foreground">{copy.organisation.yourRole}</dt>
+            <dd class="text-foreground">{tenant.role}</dd>
+          </div>
+        </dl>
+      </section>
+    </div>
+  </div>
+
+  {/* The MIR data moved to `/studio/mir` on 2026-08-07. This pointer stays and
+      not a temporary notice: here is where they were for months, so somebody
+      will keep coming to look for them for a long time. */}
+  <section class="rule-top mt-14 pt-10">
+    {/* 08 and not 07, and before that 07 and not 06: every time this screen
+        gains a section the WHOLE column is renumbered, not just the part that
+        grew (DESIGN.md, #114). It has been seen by looking at the page — for a
+        while there were two `// 06` in the same scroll, which is literally the
+        failure that rule exists to avoid. This round it was the invitation
+        panel taking 02 (#255). */}
+    <Kicker n="08" label={copy.mirPointer.label} />
+    <p class="mt-3 max-w-[70ch] text-sm text-muted-foreground">
+      {copy.mirPointer.bodyBefore}{' '}
+      <a href="/studio/mir" class="text-foreground underline underline-offset-4"
+        >{copy.mirPointer.bodyLinkLabel}</a
+      >{copy.mirPointer.bodyAfter}
+    </p>
+  </section>
+
+  {/* ── LINKING THE PHONE (issue #261) ───────────────────────────────────────
+      It goes HERE and not on `/studio/mir`, which is where the extension's own
+      credential is granted, and the reason is what each screen is for: `/mir` is
+      the paperwork of the Ministry and the extension that fills it in, and the
+      app is neither. What the two share is the MACHINERY —the same `aex_` token,
+      the same revocation list— and that is said out loud below rather than left
+      for somebody to discover two screens later.
+
+      The numeral is 09 and `leave` moved to 10: this section comes in IN THE
+      MIDDLE, and DESIGN.md orders the whole column renumbered when that happens
+      (#114). */}
+  <section class="rule-top mt-14 pt-10">
+    <Kicker n="09" label={copy.linkApp.label} />
+    <p class="mt-3 max-w-[70ch] text-sm text-muted-foreground">{copy.linkApp.intro}</p>
+
+    {/* DÓNDE se consigue la app, leído del mismo sitio que la sección de la web
+        pública (`lib/apps.ts`): mientras no haya dirección de tienda, aquí no se
+        insinúa una descarga que no existe, y el día que la haya esta línea
+        cambia sola. Nada de esto toca el QR ni la credencial. */}
+    <p class="mt-3 max-w-[70ch] text-sm text-muted-foreground">
+      {mobileAppState(locale).state === 'stores' ? copy.linkApp.whereStores : copy.linkApp.whereBeta}
+    </p>
+
+    {error && failedIntent === 'enlazar-app' && (
+      <Notice class="mt-6" tone="critical" kicker={copy.notSavedKicker} title={error} />
+    )}
+
+    {
+      appCredential ? (
+        /* The one and only render of the plaintext. Everything in this block
+           exists because there is no second chance: the QR, the link and the
+           token itself are three ways of moving the SAME string to a phone, and
+           which one works depends on whether the phone is in your hand or on the
+           table. */
+        <div class="border-ok mt-6 max-w-[70ch] rounded-lg border p-6">
+          <p class="text-meta text-ok">{copy.linkApp.issuedTitle}</p>
+          {/* The MINUTES come from the API's own answer (`expires_in`), never from
+              a number written here: `LINK_CODE_TTL_S` is what rules, and a copy of
+              it in a template is a screen that keeps promising ten minutes the day
+              somebody changes it. Same discipline as `TokensPage.idle_days`. */}
+          <p class="mt-3 text-sm text-muted-foreground">
+            {copy.linkApp.issuedOnce.replace('{minutes}', String(Math.round(appCredential.expiresIn / 60)))}
+          </p>
+          <p class="mt-4 text-sm text-foreground">{copy.linkApp.scanHint}</p>
+
+          {/* Drawn on the SERVER: `qr.ts` returns the `<svg>` already, so there
+              is no island here and no script. An island cannot be in a form
+              (`test_island_inside_a_form.py`) and this block sits next to one. */}
+          <div class="mt-5 w-48 max-w-full" set:html={qrSvg(appDeepLink as string, { label: copy.linkApp.qrAlt })} />
+
+          <p class="mt-6 text-meta text-muted-foreground">{copy.linkApp.linkLabel}</p>
+          {/* `break-all` and mono, the same treatment the invitation link gets
+              a few sections up: it is a string to copy, not a sentence to read. */}
+          <a href={appDeepLink} class="mt-2 block break-all font-mono text-xs text-foreground underline underline-offset-4">
+            {appDeepLink}
+          </a>
+
+          <p class="mt-4 text-meta text-muted-foreground">{copy.linkApp.tokenLabel}</p>
+          <p class="mt-2 break-all font-mono text-xs text-muted-foreground">{appCredential.code}</p>
+        </div>
+      ) : (
+        /* `data-astro-reload` is NOT decoration, and this screen already
+           documents why a few sections up: with `<ClientRouter />` the POST is
+           intercepted and its answer is swapped into the page, so the block this
+           form is replaced by never appears. Measured by driving the page — the
+           POST came back 200 and the button was still there. */
+        <form method="POST" class="mt-6" data-astro-reload>
+          <input type="hidden" name="intent" value="enlazar-app" />
+          <p class="max-w-[70ch] text-sm text-muted-foreground">{copy.linkApp.panelIntro}</p>
+          <button type="submit" class={`mt-5 ${studioButtonVariants()}`}>
+            {copy.linkApp.create}
+          </button>
+        </form>
+      )
+    }
+
+    <p class="mt-6 max-w-[70ch] text-sm text-muted-foreground">
+      {copy.linkApp.manageBefore}{' '}
+      <a href="/studio/mir" class="text-foreground underline underline-offset-4"
+        >{copy.linkApp.manageLinkLabel}</a
+      >{copy.linkApp.manageAfter}
+    </p>
+  </section>
+
+  {/* ── API KEYS FOR A THIRD PARTY (issue #585) ──────────────────────────────
+      A pointer, like 08: the keys live on their own screen because the one
+      render of a plaintext cannot share a page with eleven other intents. Only
+      administration sees the row — the API decides it (`RequireAdmin`) and the
+      screen behind it reads that 403; hiding the row here is courtesy, not the
+      door. It comes in before «leave», so «leave» is renumbered to 11. */}
+  {
+    isAdmin && (
+      <section class="rule-top mt-14 pt-10" data-api-keys-row>
+        <Kicker n="10" label={apiKeysCopy.settingsRowTitle} />
+        <p class="mt-3 max-w-[70ch] text-sm text-muted-foreground">
+          {apiKeysCopy.settingsRowBody}
+        </p>
+        <a
+          href="/studio/ajustes/claves"
+          class:list={[studioButtonVariants({ variant: 'outline' }), 'mt-4']}
+        >
+          {apiKeysCopy.settingsRowCta} <span aria-hidden="true">→</span>
+        </a>
+      </section>
+    )
+  }
+
+  {/* ── THE STUDIO'S OWN AI KEY (issue #612) ─────────────────────────────────
+      A pointer, like 10: the key is pasted on its own screen and the API decides
+      who may (`RequireAdmin`). «leave» moves down one. */}
+  {
+    isAdmin && (
+      <section class="rule-top mt-14 pt-10" data-ai-keys-row>
+        <Kicker n="11" label={aiCopy.settingsRowTitle} />
+        <p class="mt-3 max-w-[70ch] text-sm text-muted-foreground">{aiCopy.settingsRowBody}</p>
+        <a
+          href="/studio/ajustes/ia"
+          class:list={[studioButtonVariants({ variant: 'outline' }), 'mt-4']}
+        >
+          {aiCopy.settingsRowCta} <span aria-hidden="true">→</span>
+        </a>
+      </section>
+    )
+  }
+
+  {/* ── THE STUDIO'S KEY TO ITS LIGHTWAKE SPACE (issue #616) ──────────────────
+      A pointer, like 11: the key is pasted on its own screen and the API decides
+      who may (`RequireAdmin`). «leave» moves down one. */}
+  {
+    isAdmin && (
+      <section class="rule-top mt-14 pt-10" data-lightwake-row>
+        <Kicker n="12" label={lightwakeCopy.settingsRowTitle} />
+        <p class="mt-3 max-w-[70ch] text-sm text-muted-foreground">
+          {lightwakeCopy.settingsRowBody}
+        </p>
+        <a
+          href="/studio/ajustes/integraciones"
+          class:list={[studioButtonVariants({ variant: 'outline' }), 'mt-4']}
+        >
+          {lightwakeCopy.settingsRowCta} <span aria-hidden="true">→</span>
+        </a>
+      </section>
+    )
+  }
+
+  {/* ── LEAVING THIS STUDIO (issue #185) ─────────────────────────────────────
+      The danger zone goes last and goes alone: it is the only thing on this
+      screen that takes YOUR access away; all the rest are undoable settings.
+
+      The numeral is 08 because it is added at the end; DESIGN.md orders the
+      whole column renumbered when something comes in IN THE MIDDLE, and here it
+      does not. */}
+  <section class="rule-top mt-14 pt-10">
+    <Kicker n={isAdmin ? '13' : '10'} label={copy.leave.label} />
+    {
+      /* With the development shortcut the session is synthetic and there is no
+         Better Auth membership to leave. It is SAID, as `/invitacion` does: a
+         numeral with nothing under it reads as a broken section, and this is the
+         screen where hesitating costs most. */
+      devAuthBypassActive ? (
+        <p class="mt-6 max-w-[70ch] text-sm text-muted-foreground">
+          {copy.leave.bypassNotice}
+        </p>
+      ) : iAmTheOnlyMember ? (
+          /* The only person in the studio CANNOT leave, and the screen says so
+             instead of letting the hook reject it with an error. What would be
+             left is a studio with its plan and its public page serving and with
+             nobody who could get back in: it cannot be repaired from inside,
+             which is the same argument that stops the last administrator being
+             stripped of the role.
+
+             In GREY and with no `destructive`: nothing broken, nothing to fix,
+             just an action that does not exist. And the way out that does exist
+             is named, because a «no puedes» with no alternative is a dead end. */
+          <div class="mt-6 border-l border-border pl-4">
+            <p class="text-meta text-muted-foreground">{copy.leave.onlyMemberKicker}</p>
+            <p class="mt-3 max-w-[70ch] text-sm text-muted-foreground">
+              {copy.leave.onlyMemberBefore}
+              <strong class="text-foreground">{tenant.name}</strong>
+              {copy.leave.onlyMemberAfter}
+            </p>
+            <p class="mt-3 max-w-[70ch] text-sm text-muted-foreground">
+              {copy.leave.onlyMemberWayOutBefore}{' '}
+              <a href="/studio/cuenta" class="text-foreground underline underline-offset-4"
+                >{copy.leave.onlyMemberWayOutLinkLabel}</a
+              >{copy.leave.onlyMemberWayOutAfter}
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* What happens is said BEFORE pressing, not inside the
+                confirmation: the question that stops whoever hesitates is «¿y
+                dónde acabo?», and that answer has to be where the deciding is
+                being done. It is the same rule the removal notice already
+                follows, a few sections above. */}
+            <div class="mt-6 border-l border-border pl-4">
+              <p class="text-meta text-muted-foreground">{copy.leave.beforeLeaving}</p>
+              <ul class="mt-3 max-w-[70ch] space-y-2 text-sm text-muted-foreground">
+                <li>
+                  {copy.leave.losesAccessBefore}
+                  <strong class="text-foreground">{tenant.name}</strong>
+                  {copy.leave.losesAccessAfter}
+                </li>
+                <li>
+                  <strong class="text-foreground">{copy.leave.workStaysStrong}</strong>{' '}
+                  {copy.leave.workStays}
+                </li>
+                <li>
+                  {otherStudios.length > 0 ? (
+                    <>
+                      {copy.leave.landsInBefore}
+                      <strong class="text-foreground">{otherStudios[0].name}</strong>
+                      {otherStudios.length > 1 &&
+                        (otherStudios.length === 2
+                          ? copy.leave.landsInOneMore
+                          : `${copy.leave.landsInSomeMoreBefore}${otherStudios.length - 1}${copy.leave.landsInSomeMoreAfter}`)}
+                      .
+                    </>
+                  ) : conservaElAcceso ? (
+                    <>
+                      {copy.leave.onlyStudioBefore}
+                      <strong class="text-foreground">{copy.leave.onlyStudioStrong}</strong>
+                      {copy.leave.onlyStudioAfter}
+                    </>
+                  ) : (
+                    /* The consequence that cannot be found out afterwards. The
+                       beta door is anchored to this studio's invitation, so
+                       returning it is returning the permission. */
+                    <>
+                      {copy.leave.betaDoorBefore}
+                      <strong class="text-foreground">{copy.leave.betaDoorStrong}</strong>
+                      {copy.leave.betaDoorAfter}
+                    </>
+                  )}
+                </li>
+              </ul>
+            </div>
+
+            {/* The confirmation goes IN THE ROW ITSELF and not in a browser
+                `confirm()`, which is walked through with Enter without reading
+                it (DESIGN.md). And the destructive button goes where the one
+                just pressed was NOT: there goes «Cancelar». No island and no
+                JavaScript — it is a link to this same page with `?salirme=si`. */}
+            <div id="salirme" class="mt-6 flex flex-wrap items-center gap-3">
+              {saliendo ? (
+                <form method="POST" class="flex flex-wrap items-center gap-3">
+                  <input type="hidden" name="intent" value="salirme" />
+                  <button type="submit" class={studioButtonVariants({ variant: 'danger' })}>
+                    {copy.leave.confirmBefore}{tenant.name}
+                  </button>
+                  <a
+                    href="/studio/ajustes#salirme"
+                    class={studioButtonVariants({ variant: 'row' })}
+                  >
+                    {copy.leave.cancel}
+                  </a>
+                </form>
+              ) : (
+                <a
+                  href="/studio/ajustes?salirme=si#salirme"
+                  class={studioButtonVariants({ variant: 'outline' })}
+                >
+                  {copy.leave.start}
+                </a>
+              )}
+            </div>
+          </>
+        )
+    }
+  </section>
+
+</Studio>

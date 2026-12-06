@@ -1,0 +1,64 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * The Catastro half of `/studio/rodajes/[id]/edificios`, as a server island
+ * (issue #297).
+ *
+ * The lookup takes 5-8 s over a town centre and up to its 25 s timeout
+ * (`aerset_domain.buildings`). The page used to STREAM it — shell first, this
+ * after — which let the header paint but left the rest of the screen blank with
+ * nothing saying what was happening, and made the link that leads here carry
+ * `data-astro-reload`, because the client router waits for the WHOLE document
+ * before swapping anything. As an island the document is the shell, the router
+ * swaps it at once, and the placeholder says what is being asked and for how
+ * long.
+ *
+ * The session comes from `Astro.locals`, never from a prop: see
+ * `shoot/ShootSkyIsland.astro` for why.
+ *
+ * ## A failed request is said, and it is not «no buildings»
+ *
+ * Streamed, an error inside the lookup broke the page mid-response. Here it is
+ * caught and printed as what it is — the QUESTION failed — with the reload that
+ * asks it again. The API's own `available: false` answers (a foral cadastre, a
+ * Catastro that did not answer) are NOT this: they arrive as a 200 and
+ * `BuildingsReport` prints them with their reasons.
+ */
+import BuildingsReport from '@/components/buildings/BuildingsReport.astro';
+import { api, type ShootBuildings } from '@/lib/api';
+import { copyFor, loadingFor } from '@/lib/i18n/messages';
+
+interface Props {
+  id: string;
+}
+
+const { id } = Astro.props;
+const { token, locale } = Astro.locals.session;
+const copy = copyFor(locale, 'studioBuildings');
+
+let data: ShootBuildings | null = null;
+try {
+  data = await api.get<ShootBuildings>(`/v1/shoots/${id}/buildings`, token);
+} catch {
+  data = null;
+}
+const here = `/studio/rodajes/${id}/edificios`;
+---
+
+{
+  data ? (
+    <BuildingsReport id={id} data={data} locale={locale} />
+  ) : (
+    <p class="mt-6 max-w-[70ch] border-l-2 border-destructive py-1 pl-3 text-sm text-foreground" role="alert">
+      {copy.loadFailed}{' '}
+      <a href={here} data-astro-reload class="underline underline-offset-4">
+        {loadingFor(locale).reload}
+      </a>
+    </p>
+  )
+}
+{/* The map's script is a module: on a first visit it runs after this HTML is
+    inserted, but on the next visit through the client router the module is
+    already loaded and does not run again — so the island says it has landed,
+    and the map listens for that as well as for `astro:page-load`. */}
+<script is:inline>document.dispatchEvent(new CustomEvent('aerset:island-load'));</script>

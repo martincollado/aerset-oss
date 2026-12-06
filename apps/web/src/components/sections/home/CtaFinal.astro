@@ -1,0 +1,85 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import BrandMark from '@/components/icons/BrandMark.astro';
+import MeridianActionIsland from '@/components/MeridianAction';
+import MeridianAction from '@/components/MeridianAction.astro';
+import { type Locale, pathIn } from '@/lib/i18n';
+import type { ClosingMessages } from '@/lib/i18n/messages';
+
+/**
+ * El cierre. Honesto con el estado real: estamos en beta privada, así que la
+ * acción primaria es pedir acceso y la secundaria ver precios — que ya son
+ * públicos a propósito, para que nadie se lleve sorpresas cuando abramos.
+ *
+ * El número del cajetín ENTRA POR PROPIEDAD porque esta sección la montan dos
+ * páginas con distinto número de secciones: en la portada cierra la 04 y en
+ * `/producto` cierra la 03. Escrito a fuego, `/producto` numeraba 01, 02 y 04 —
+ * un salto que se lee como si faltara una sección.
+ *
+ * La copia entra por la misma puerta desde la #226, y vive en `shared` del
+ * catálogo por el mismo motivo que el número: dos páginas la pintan, y un
+ * bloque duplicado por página es un bloque que se separa por página.
+ */
+interface Props {
+  n?: string;
+  copy: ClosingMessages;
+  locale: Locale;
+}
+const { n = '04', copy, locale } = Astro.props;
+---
+
+<section class="section-padding container">
+  <div class="dark bg-background text-foreground relative overflow-hidden rounded-lg border px-6 py-16 text-center md:py-24">
+    <div
+      aria-hidden="true"
+      class="from-foreground/10 pointer-events-none absolute inset-0 bg-radial-[ellipse_at_50%_120%] to-transparent to-70%"
+    >
+    </div>
+    {/* El símbolo, aquí y no en el hero: el cierre es donde una marca firma,
+      y arriba ya está el wordmark en la cabecera. Hereda el color del bloque
+      —que va en `dark`—, así que no hace falta una segunda versión clara. */}
+    <BrandMark class="text-foreground relative mx-auto mb-10 size-14 md:size-16" />
+    <p class="text-meta text-muted-foreground relative">// {n} · {copy.kicker}</p>
+    <h2 class="font-display relative mx-auto mt-4 max-w-2xl text-4xl leading-[0.95] tracking-tight text-balance md:text-6xl">
+      {copy.headingLead}<span class="text-chrome">{copy.headingAccent}</span>
+    </h2>
+    <p class="text-muted-foreground relative mx-auto mt-5 max-w-xl text-base leading-relaxed">
+      {copy.lead}
+    </p>
+    <div class="relative mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
+      {/* Oleada 79. Las dos son ahora un `<a>` y solo uno, cada una por su
+          camino, y ninguna de las dos es ya `<Button asChild>`.
+
+          La SECUNDARIA salía en la oleada 78 como `<astro-slot><a
+          href="/precios">Ver precios</a></astro-slot>`, **sin una sola clase**:
+          `ghost` monta `Slot.Root` y los hijos que llegan de un `.astro` no son
+          elementos de React, así que no hay a quién clonarle nada. Y
+          `client:visible` no lo salvaba — el render del servidor va sin hidratar
+          por definición, y al hidratar el hijo sigue sin ser React. Va con
+          `MeridianAction`, que escribe las clases del kit sobre un `<a>` de
+          verdad y no necesita isla porque sin anillo no hay nada que animar.
+
+          La PRIMARIA era el otro fallo del kit: la rama de Meridian ignoraba
+          `asChild` y servía `<button><span><a href>…</a></span></button>` —un
+          interactivo dentro de otro, dos paradas de tabulador—. La oleada 79 lo
+          arregla EN EL KIT (ver la cabecera de divergencia de
+          `ui/button.tsx`), y con eso se arreglan de golpe las ocho llamadas
+          idénticas que viven en un `.tsx`. Aquí no basta: `Slot` clona sus
+          propiedades sobre el `StaticHtml` con el que `@astrojs/react` envuelve
+          el hijo de un `.astro`, que las ignora, así que la clase no aterriza en
+          ningún sitio y volvería el `<a>` pelado. Por eso el ancla nace DENTRO
+          de React: `MeridianAction.tsx` la recibe por PROPIEDAD —las propiedades
+          cruzan la frontera, los hijos no— y conserva el anillo que esta llamada
+          ya pagaba, porque ya era una isla `client:visible`. */}
+      <MeridianActionIsland
+        client:visible
+        href={pathIn(locale, '/lista-de-espera')}
+        label={copy.primaryCta}
+        size="lg"
+      />
+      <MeridianAction href={pathIn(locale, '/precios')} size="lg" variant="ghost">
+        {copy.secondaryCta}
+      </MeridianAction>
+    </div>
+  </div>
+</section>

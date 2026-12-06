@@ -1,0 +1,65 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import UnsubscribePage from '@/components/public/UnsubscribePage.astro';
+import Public from '@/layouts/Public.astro';
+import { localizedPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+import { runUnsubscribe } from '@/lib/waitlist-form';
+
+/**
+ * `/en/lista-de-espera/baja` — the unsubscribe in English.
+ *
+ * ## Why it could come out and the confirmation page could not
+ *
+ * Appendix E1 had both of these waiting on the same thing —«they are reached
+ * only from a mail, and the mails are Spanish»— and that stopped being true on
+ * 2026-08-21, when the nine customer mails gained English. Re-measured then,
+ * the two stopped being the same case:
+ *
+ *   - **This page holds nothing but its own copy.** Three verdicts of migration
+ *     0067 and a failure branch. No consent to agree to on the way out, no
+ *     instrument, no policy.
+ *   - **`…/confirmar` paints the Van Westendorp study of #176** below the
+ *     confirmation, and its seventeen strings are crossed word for word against
+ *     `aerset_domain/waitlist_survey.py` and the CHECK of migration 0073 by
+ *     `test_van_westendorp_survey.py`. That is a research INSTRUMENT, the same
+ *     kind of thing the one-click question of #177 is, and translating it
+ *     changes what is being measured — so the page went to the owner instead of
+ *     coming out with this one.
+ *
+ * **AMENDED 2026-08-21: the owner ruled and that page exists too** — English
+ * chrome, Spanish instrument, labelled — so this is no longer the only English
+ * second round of the waiting list. What is unchanged is the reason the two were
+ * not the same case: the study is still in Spanish in every language.
+ *
+ * ## The link in the mail lands here, and it did not always
+ *
+ * `_links` in `apps/api/.../routes/waitlist.py` used to build
+ * `PUBLIC_SITE_URL + '/lista-de-espera/baja?t=…'` with no prefix, so an English
+ * reader got an English mail whose button dropped them into Spanish. It now goes
+ * through `aerset_domain.public_links`, the registry that knows which of the
+ * three mail addresses exists in which language — and the same address is what
+ * travels in the `List-Unsubscribe` header, which a mail client reads rather
+ * than a person.
+ */
+export const prerender = false;
+
+const here = '/lista-de-espera/baja';
+const t = copyFor('en', 'waitlistUnsubscribe');
+const { state, failure } = await runUnsubscribe(Astro);
+---
+
+<Public
+  title={t.title}
+  description={t.description}
+  alternates={[
+    {
+      locale: 'es',
+      href: new URL(localizedPath('es', here), Astro.site ?? Astro.url).href,
+      isDefault: true,
+    },
+    { locale: 'en', href: new URL(localizedPath('en', here), Astro.site ?? Astro.url).href },
+  ]}
+>
+  <UnsubscribePage locale="en" state={state} failure={failure} />
+</Public>

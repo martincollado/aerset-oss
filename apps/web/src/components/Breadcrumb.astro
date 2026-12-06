@@ -1,0 +1,104 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { studioFor } from '@/lib/i18n/messages';
+import { groupOfSection, sectionByKey } from '@/lib/studio-nav';
+
+/**
+ * «Operación › Vuelos › 3 oct 2022»: where you are, and the way back, in one
+ * line and in the same place on every screen of the studio.
+ *
+ * ## What it replaces, and why it is one component and not eight links
+ *
+ * Wave 60, issue #254. The owner opened a flight's replay and reported that
+ * nothing on that screen said he was inside Vuelos: the two rows of the header
+ * marked it with a shade of grey, and the page itself had no title, no trail,
+ * and one small «Volver al libro de vuelo» in running text. The sweep that
+ * followed found the same hole across the studio — **eight different ways back**,
+ * each with its arrow written into the copy (`'← TRIPULACIÓN'`, `'← RODAJE'`,
+ * `'Rodajes'`, `'← Comunidad'`, `'← VOLVER AL RODAJE'`…), each placed wherever
+ * that screen happened to put it, and none of them saying where you WERE.
+ *
+ * A trail says both at once, which a «volver a» never did: it names the
+ * destination instead of the road, and it holds every step, not just the last.
+ *
+ * ## Where the first two crumbs come from
+ *
+ * From `lib/studio-nav.ts`, the same table the studio's sidebar is painted
+ * from, so the marked entry of the row and the trail cannot say different
+ * things. The screen only passes `section` —the very key it already hands
+ * `layouts/Studio.astro`— and what comes after it.
+ *
+ * A section that belongs to no group (Avisos, Cuenta, Ajustes, Soporte: the
+ * screens that are the PERSON's and not the work's) simply contributes no
+ * crumbs of its own, and the trail the screen passes is the whole trail. That is
+ * the same silence the row keeps for them, and for the same reason.
+ */
+interface Props {
+  /**
+   * The section the TRAIL passes through — normally the very key the screen
+   * hands `layouts/Studio.astro`, and there is exactly one screen where the two
+   * part on purpose: `/studio/proyectos/<id>/storyboard` belongs to the section
+   * Storyboard (which is what the row marks) but hangs off a PROJECT, so the way
+   * back up is Proyectos. The screen says so where it passes it.
+   */
+  section?: string;
+  /**
+   * What comes AFTER the section. `href` is the way back to a step; the LAST
+   * crumb never gets one — it is the page you are on, and a link to here is a
+   * link to nowhere.
+   */
+  trail: { label: string; href?: string }[];
+  class?: string;
+}
+
+const { section, trail, class: className = '' } = Astro.props;
+
+/**
+ * The language of the studio comes from the SESSION and never from the address
+ * — `/studio` carries no locale prefix and must not. Read here rather than
+ * passed down: otherwise all forty-odd screens would carry a prop that is
+ * already sitting in `locals`.
+ */
+const copy = studioFor(Astro.locals.session?.locale ?? 'es').nav;
+const group = groupOfSection(section);
+const sectionEntry = sectionByKey(section);
+
+const crumbs = [
+  ...(group ? [{ label: copy.groups[group.key], href: group.href }] : []),
+  ...(sectionEntry
+    ? [{ label: copy.sections[sectionEntry.copyKey], href: sectionEntry.href }]
+    : []),
+  ...trail,
+];
+---
+
+{/* The separator is `›` and it is `aria-hidden`: a reader announces an ordered
+    list and its items, and a chevron read out between every two of them is
+    noise. The last crumb is a `<span aria-current="page">` and not a link —
+    this is where you already are.
+
+    A long crumb WRAPS instead of ending in «…» (ADR-058): on a phone the shoot's
+    name is the one thing the trail is there to say, and the «…» ate it. */}
+<nav aria-label={copy.trailLabel} class={className}>
+  <ol class="text-meta text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-1">
+    {
+      crumbs.map((crumb, i) => (
+        <li class="flex min-w-0 items-baseline gap-x-1.5">
+          {i > 0 && <span aria-hidden="true">›</span>}
+          {i === crumbs.length - 1 || !crumb.href ? (
+            <span
+              aria-current={i === crumbs.length - 1 ? 'page' : undefined}
+              class={i === crumbs.length - 1 ? 'text-foreground break-words' : 'break-words'}
+            >
+              {crumb.label}
+            </span>
+          ) : (
+            <a href={crumb.href} class="hover:text-foreground break-words underline-offset-4 hover:underline">
+              {crumb.label}
+            </a>
+          )}
+        </li>
+      ))
+    }
+  </ol>
+</nav>

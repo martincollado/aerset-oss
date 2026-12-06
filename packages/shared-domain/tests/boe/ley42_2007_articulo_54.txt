@@ -1,0 +1,31 @@
+# Ley 42/2007, artículo 54 (apartados 1 a 6) — texto consolidado de boe.es (BOE-A-2007-21490)
+# Leído el 2026-10-19 con curl de https://www.boe.es/buscar/act.php?id=BOE-A-2007-21490
+# («Última actualización publicada el 31/12/2020»). Texto HTML a plano; ninguna palabra
+# se ha tocado. Lo lee apps/api/tests/test_verified_lead_times.py.
+Artículo 54. Garantía de conservación de especies autóctonas silvestres.
+
+1. La Administración General del Estado y las comunidades autónomas, en el ámbito de sus respectivas competencias, adoptarán las medidas necesarias para garantizar la conservación de la biodiversidad que vive en estado silvestre, atendiendo preferentemente a la preservación de sus hábitats y estableciendo regímenes específicos de protección para aquellas especies silvestres cuya situación así lo requiera, incluyéndolas en alguna de las categorías mencionadas en los artículos 56 y 58 de esta ley.
+
+Igualmente, deberán adoptar las medidas que sean pertinentes para que la recogida en la naturaleza de especímenes de las especies de fauna y flora silvestres de interés comunitario, que se enumeran en el anexo VI, así como la gestión de su explotación, sea compatible con el mantenimiento de las mismas en un estado de conservación favorable.
+
+2. La Administración General del Estado prohibirá la importación o introducción en todo el territorio nacional de especies o subespecies alóctonas cuando éstas sean susceptibles de competir con las especies silvestres autóctonas, alterar su pureza genética o los equilibrios ecológicos.
+
+3. La importación o introducción en el territorio nacional de una especie alóctona que podría concurrir potencialmente en las circunstancias descritas en el apartado anterior estará supeditada a la obtención de una autorización administrativa por parte del Ministerio de Agricultura, Alimentación y Medio Ambiente, sin perjuicio de los demás requisitos contemplados en la normativa sectorial correspondiente.
+
+El Ministerio de Agricultura, Alimentación y Medio Ambiente elaborará, en el plazo máximo de un año, un listado en el que, con base en la información técnica y científica existente, se incluirán los taxones alóctonos susceptibles de competir con las especies silvestres autóctonas, alterar su pureza genética o los equilibrios ecológicos.
+
+Este listado será publicado y actualizado en la sede electrónica del Ministerio de Agricultura, Alimentación y Medio Ambiente.
+
+4. Tras la publicación del listado previsto en el apartado anterior, el Ministerio de Agricultura, Alimentación y Medio Ambiente sólo autorizará la importación en el territorio nacional de una especie incluida en dicho listado cuando, en la primera importación solicitada, compruebe mediante la evaluación de un análisis de riesgo presentado por el operador, que la especie no es susceptible de incurrir en las circunstancias descritas en el apartado 2. Cuando el análisis de riesgo de esa primera solicitud sea favorable a la importación, no será necesario solicitar autorizaciones de esta índole para importaciones posteriores, salvo que nuevas razones de índole científica debidamente fundadas aconsejen someterlo de nuevo a un análisis de riesgo.
+
+El Ministerio de Agricultura, Alimentación y Medio Ambiente mantendrá actualizado en su sede electrónica un registro de las especies que hayan sido objeto de estos análisis de riesgos y del resultado de los mismos.
+
+5. Queda prohibido dar muerte, dañar, molestar o inquietar intencionadamente a los animales silvestres, sea cual fuere el método empleado o la fase de su ciclo biológico.
+
+Esta prohibición incluye su retención y captura en vivo, la destrucción, daño, recolección y retención de sus nidos, de sus crías o de sus huevos, estos últimos aun estando vacíos, así como la posesión, transporte, tráfico y comercio de ejemplares vivos o muertos o de sus restos, incluyendo el comercio exterior.
+
+Para las especies de animales no comprendidos en alguna de las categorías definidas en los artículos 56 y 58, estas prohibiciones no se aplicarán en los supuestos con regulación específica, en especial en la legislación de montes, caza, agricultura, sanidad y salud públicas, pesca continental y pesca marítima, o en los supuestos regulados por la Administración General del Estado o las comunidades autónomas, en el ámbito de sus competencias, para su explotación, de manera compatible con la conservación de esas especies.
+
+5 bis. Queda prohibida la suelta no autorizada de ejemplares de especies alóctonas y autóctonas de fauna, o de animales domésticos, en el medio natural.
+
+6. Sin perjuicio de los pagos compensatorios que en su caso pudieren establecerse por razones de conservación, con carácter general, las Administraciones públicas no son responsables de los daños ocasionados por las especies de fauna silvestre, excepto en los supuestos establecidos en la normativa sectorial específica.

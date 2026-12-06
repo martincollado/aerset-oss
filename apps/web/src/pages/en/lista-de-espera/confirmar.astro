@@ -1,0 +1,83 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import WaitlistConfirmPage from '@/components/public/WaitlistConfirmPage.astro';
+import Public from '@/layouts/Public.astro';
+import { localizedPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+import { runWaitlistConfirm } from '@/lib/waitlist-form';
+
+/**
+ * `/en/lista-de-espera/confirmar` — the confirmation in English, with the
+ * pricing study of #176 still in Spanish and labelled.
+ *
+ * ## Why this page could not come out with the other four, and what changed
+ *
+ * Appendix E1 held the five second-round pages back for one reason —«they are
+ * reached only from a mail, and the mails are Spanish»— and that stopped being
+ * true on 2026-08-21, when the nine customer mails gained English. Re-measured
+ * then, four of the five came out and this one did not, with a NEW reason: it
+ * is the only one of the five whose blocker has nothing to do with mail.
+ *
+ * Below the confirmation it paints the Van Westendorp study of #176, and its
+ * **seventeen strings** — the product description, the four price questions,
+ * the three segment questions and the nine option labels — are crossed word for
+ * word by `test_van_westendorp_survey.py` against
+ * `aerset_domain/waitlist_survey.py` and against the `CHECK` of migration
+ * 0073. That is not interface copy: it is a research INSTRUMENT, the same kind
+ * of thing the one-click question of #177 is, and **translating it changes what
+ * is being measured**. Appendix G already applied that precedent by leaving the
+ * #177 question in Spanish inside an English `/studio/ajustes`; here the
+ * instrument is not a line under a label, it is half the page below the fold,
+ * so the same trade was not the same trade and it went to the owner.
+ *
+ * **The owner ruled on 2026-08-21: this page, in English, with the instrument
+ * in Spanish and RULED.** So `WaitlistSurveyForm.astro` is mounted untouched —
+ * in this language too — and what the English catalogue adds around it is
+ * `instrumentNotice`, the one line that tells a reader why the questions below
+ * are in another language. Without it the page reads as half-translated by
+ * accident, which is the one thing worse than not translating it at all.
+ *
+ * ## What this page existing CHANGES, one address away
+ *
+ * The link in the confirmation mail. `aerset_domain/public_links.py` is the
+ * registry that decides whether a public mail may prefix an address, and it
+ * carried this path with an EMPTY set of locales — deliberately, with the
+ * measurement written in its header: prefixing a page that does not exist is a
+ * 404 at the end of the one link the whole double opt-in rests on. The page
+ * exists now, so the registry gains its entry **in this same step** and an
+ * English reader's confirmation button lands here instead of on the Spanish
+ * page. `test_public_link_paths.py` crosses the three copies of that vocabulary
+ * in both directions, which is why the two halves cannot ship apart.
+ */
+export const prerender = false;
+
+const here = '/lista-de-espera/confirmar';
+const t = copyFor('en', 'waitlistConfirm');
+const { token, state, failure, survey, surveyError, values } = await runWaitlistConfirm(
+  Astro,
+  'en',
+);
+---
+
+<Public
+  title={t.title}
+  description={t.description}
+  alternates={[
+    {
+      locale: 'es',
+      href: new URL(localizedPath('es', here), Astro.site ?? Astro.url).href,
+      isDefault: true,
+    },
+    { locale: 'en', href: new URL(localizedPath('en', here), Astro.site ?? Astro.url).href },
+  ]}
+>
+  <WaitlistConfirmPage
+    locale="en"
+    token={token}
+    state={state}
+    failure={failure}
+    survey={survey}
+    surveyError={surveyError}
+    values={values}
+  />
+</Public>

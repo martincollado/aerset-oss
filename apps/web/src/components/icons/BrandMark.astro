@@ -1,0 +1,36 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * The Aerset mark (#317, «C2 · Visor con cruz»), for Astro pages: the four
+ * corners of a camera frame and a crosshair — the shot, from the air.
+ *
+ * Inline and in `currentColor` so it follows the theme; an `<img>` of
+ * `public/brand/logo-mark-square.svg` could not. Same geometry as
+ * `aerset-mark.tsx`, which is where `scripts/brand_assets.py` reads it from.
+ */
+import { AERSET_MARK_CORNERS, AERSET_MARK_CROSS } from '@/components/icons/aerset-mark';
+
+interface Props {
+  /** Container classes. Size comes from `size-*`, colour from `text-*`. */
+  class?: string;
+  /** Accessible text. Empty leaves it decorative, which is the normal case when
+   *  the brand name is already written beside it. */
+  label?: string;
+}
+
+const { class: clase, label } = Astro.props;
+---
+
+<svg
+  viewBox="0 0 64 64"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="4"
+  class={clase}
+  role={label ? 'img' : 'presentation'}
+  aria-label={label || undefined}
+  aria-hidden={label ? undefined : 'true'}
+>
+  <path d={AERSET_MARK_CORNERS}></path>
+  <path d={AERSET_MARK_CROSS}></path>
+</svg>

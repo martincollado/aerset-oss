@@ -1,0 +1,67 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import WaitlistPage from '@/components/public/WaitlistPage.astro';
+import Public from '@/layouts/Public.astro';
+import { localizedPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+import { runWaitlist } from '@/lib/waitlist-form';
+
+/**
+ * `/en/lista-de-espera` — the waiting list in English.
+ *
+ * ## Why this page could not exist until today
+ *
+ * Not for want of a translation. It paints a CONSENT sentence and the database
+ * freezes what was painted (`consent_text`, migration 0067), so an English page
+ * around a Spanish sentence would leave somebody ticking a box beside a
+ * paragraph they cannot read, and an English sentence written in this
+ * repository's own catalogue would be worse: the row would record consent to a
+ * text that is not the one anybody signed. Appendix E2 found that frontier and
+ * E5 put it to the owner as decision 1.
+ *
+ * It was answered on **2026-08-21**: the owner signed an English sentence, it
+ * lives in `aerset_domain/messages/en.py`, and it reaches this page the only
+ * way it can — served, in the language of this route. See
+ * `lib/public-policy.ts`, including what happens when the answer comes back in
+ * another language: the form is not painted at all.
+ *
+ * ## Why the address keeps the Spanish segment
+ *
+ * `localizedPath` prefixes and does nothing else, so `/lista-de-espera` and
+ * `/en/lista-de-espera` are provably the same document and the `hreflang` pair
+ * can say so. Same rule as `/en/precios`.
+ *
+ * ## Why it had to be this page and not another one
+ *
+ * While the beta is closed, `lib/alta.ts` sends every sign-up call to action
+ * here. Until today the English funnel — chrome, home, product, pricing, sign
+ * in, sign up — ended on a Spanish page at its very last step.
+ */
+export const prerender = false;
+
+const here = '/lista-de-espera';
+const t = copyFor('en', 'waitlist');
+const outcome = await runWaitlist(Astro, 'en');
+if (outcome.redirect) return outcome.redirect;
+---
+
+<Public
+  title={t.title}
+  description={t.description}
+  alternates={[
+    {
+      locale: 'es',
+      href: new URL(localizedPath('es', here), Astro.site ?? Astro.url).href,
+      isDefault: true,
+    },
+    { locale: 'en', href: new URL(localizedPath('en', here), Astro.site ?? Astro.url).href },
+  ]}
+>
+  <WaitlistPage
+    locale="en"
+    policy={outcome.policy}
+    error={outcome.error}
+    typed={outcome.typed}
+    done={outcome.done}
+  />
+</Public>

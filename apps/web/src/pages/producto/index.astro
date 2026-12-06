@@ -1,0 +1,52 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ProductPage from '@/components/marketing/ProductPage.astro';
+import Marketing from '@/layouts/Marketing.astro';
+import { localizedPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+import { marketingGraph } from '@/lib/page-graph';
+
+/**
+ * `/producto` — at its usual address: Spanish carries no prefix.
+ *
+ * The copy went to `lib/i18n/{es,en}.ts` **without editing a word** and the
+ * markup to `components/marketing/ProductPage.astro`. The only thing that did
+ * NOT go to the catalogue is the normative passage the assistant quotes: it
+ * lives in `lib/quotations.ts` because it is quoted in the language its
+ * authority published it in (#218), and `test_i18n_frontier.py` would reject
+ * that string in the catalogue — which is the guard working, not an obstacle.
+ */
+const t = copyFor('es', 'product');
+const here = '/producto';
+
+/**
+ * The structured data of this page (wave 83). Composed by `lib/page-graph.ts` so
+ * the Spanish and the English route cannot publish two different graphs for the
+ * same document — every translated page in this tree is two files.
+ */
+const nodes = marketingGraph({
+  origin: Astro.url.origin,
+  locale: 'es',
+  url: new URL(localizedPath('es', here), Astro.url.origin).href,
+  trail: [
+    { name: 'Aerset', url: `${Astro.url.origin}/` },
+    { name: 'Producto', url: new URL(localizedPath('es', here), Astro.url.origin).href },
+  ],
+});
+---
+
+<Marketing
+  title={t.title}
+  description={t.description}
+  alternates={[
+    {
+      locale: 'es',
+      href: new URL(localizedPath('es', here), Astro.site ?? Astro.url).href,
+      isDefault: true,
+    },
+    { locale: 'en', href: new URL(localizedPath('en', here), Astro.site ?? Astro.url).href },
+  ]}
+  jsonLd={nodes}
+>
+  <ProductPage locale="es" />
+</Marketing>

@@ -1,0 +1,111 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ActionButton from '@/components/ActionButton.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
+
+/**
+ * «Aquí no hay nada, y esto es lo que puedes hacer».
+ *
+ * Today every screen solves its own: a `<p class="border border-border p-6
+ * text-muted-foreground">` with a different sentence and, sometimes, a loose
+ * link inside the sentence that does not look like a link. Three of them are in
+ * the panel and the three are slightly different from each other.
+ *
+ * It is built on `@/components/ui/empty`, which is the kit's primitive
+ * (`Empty`/`EmptyHeader`/`EmptyTitle`/`EmptyDescription`), and not on a `div` of
+ * our own. They are flat `div`s with no React context, so they can be composed
+ * from an `.astro` without falling into the Radix trap `DESIGN.md` documents.
+ *
+ * Two decisions that show:
+ *
+ * - **Dashed border.** A solid box says «aquí hay una cosa»; the gap of what
+ *   does not exist yet has to say the opposite. That is what the primitive does
+ *   out of the box (`border-dashed`) — it only has to be given the `border`,
+ *   which it does not bring.
+ * - **The action is a BUTTON, not a word inside the sentence.** «Sin rodajes
+ *   programados. Planificar uno» had the link in `text-foreground` and without
+ *   an underline, so it read as the end of the sentence.
+ *
+ * The tone rule is `DESIGN.md`'s: honesty. An empty state says what is missing
+ * and why, not «¡empieza tu aventura!».
+ *
+ * ## Wave 61: the action comes INSIDE, and it stops pointing sideways
+ *
+ * Issue #255. Until today the way out of an empty screen was a SENTENCE naming
+ * a position — «Añade la primera en el formulario de al lado», «El formulario
+ * está al lado», «desde la columna de al lado». Nine of them, one per screen,
+ * and all nine were describing the 360 px `<aside>` that #255 removes. Copy
+ * that names where something is on screen is copy that a layout change turns
+ * into a lie, silently: nothing fails, the sentence simply sends the reader to
+ * an empty piece of screen.
+ *
+ * So the position leaves the words and becomes the `action`: literally the
+ * same button the screen's header carries, because it MOUNTS
+ * `ActionButton.astro` rather than painting a second one that looks like it.
+ * Two triggers, one destination — `?nueva=1#nueva` — which is the whole point
+ * of #255 keeping the panel's state in the URL: both are plain `<a href>`s that
+ * work with no JavaScript, both carry the `data-action-button` the panel's
+ * script listens for, and both get their `aria-expanded` kept honest by it.
+ *
+ * The panel's id is DERIVED and not passed: it is the fragment of `href`,
+ * because the fragment already has to be the panel's `id` for the no-JS path to
+ * land on it. An `action` whose `href` carries no fragment is a link to another
+ * SCREEN —«el primer paso no está en esta pantalla»— and it is painted as an
+ * ordinary primary link with no `aria-controls` pointing at nothing.
+ */
+interface Props {
+  /** The sentence, in plain Spanish. No caps: this is not a label. */
+  title: string;
+  /** The why, or the next step. Optional. */
+  description?: string;
+  /**
+   * The way out, as a button. `href` is the panel's own URL —
+   * `?<name>=1#<name>` — so the empty state works before any script runs, and
+   * `label` is the SAME words the screen's header shows for that action
+   * («Nueva localización», «Añadir equipo»): two buttons that do one thing
+   * have to be read as one thing.
+   *
+   * `open` is only for the screen whose failed POST reopens the panel WITHOUT
+   * the parameter: there the URL says closed and the panel is not, and this
+   * trigger would announce `aria-expanded="false"` beside an open form. Pass
+   * the same expression the panel gets. See `ActionButton.astro`.
+   */
+  action?: { href: string; label: string; open?: boolean };
+  class?: string;
+}
+
+const { title, description, action, class: className = '' } = Astro.props;
+
+/** The panel this trigger opens: the fragment of its own `href`. See above. */
+const hash = action?.href.indexOf('#') ?? -1;
+const panel = action && hash >= 0 ? action.href.slice(hash + 1) : '';
+---
+
+<Empty className={`border border-dashed ${className}`}>
+  <EmptyHeader>
+    <EmptyTitle>{title}</EmptyTitle>
+    {description && <EmptyDescription>{description}</EmptyDescription>}
+  </EmptyHeader>
+  {
+    action &&
+      (panel ? (
+        <ActionButton
+          panel={panel}
+          href={action.href}
+          label={action.label}
+          open={action.open}
+          primary
+        />
+      ) : (
+        /* The first step is on ANOTHER screen. Same paint, no `aria-controls`:
+           pointing it at an element that is not in this document would be worse
+           than saying nothing. */
+        <a href={action.href} class={studioButtonVariants({ variant: 'default' })}>
+          {action.label}
+        </a>
+      ))
+  }
+  {/* Anything else the screen wants under the action. */}
+  <slot />
+</Empty>

@@ -1,0 +1,39 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { HOLDER_MISSING, LEGAL_EN_REVISION, TITULAR } from '@/lib/legal';
+
+/**
+ * The note that marks the legal texts as an initial version under review.
+ *
+ * It exists because these texts were drafted by the team from what the product
+ * really does, and they are pending formal review (issue #210: «eso lo firma una
+ * persona»). Saying so is more honest than pretending there is a law firm.
+ * It is switched off from `lib/legal.ts` when the review arrives — one switch,
+ * four pages.
+ */
+---
+
+{
+  HOLDER_MISSING.length > 0 && (
+    <p
+      role="alert"
+      class="text-destructive border-destructive mt-6 max-w-2xl border-l-2 pl-4 text-sm leading-relaxed"
+    >
+      Falta la identidad del titular de este servicio ({HOLDER_MISSING.join(', ')}). Quien lo opera
+      tiene que definir las variables <code>LEGAL_HOLDER_*</code> de su despliegue: sin ellas este
+      texto legal no está completo.
+    </p>
+  )
+}
+{
+  LEGAL_EN_REVISION && (
+    <p class="text-muted-foreground border-border mt-6 max-w-2xl border-l-2 pl-4 text-sm leading-relaxed">
+      Versión inicial, redactada a partir de lo que el producto hace y pendiente de revisión
+      formal. Si algo de lo que lees aquí no cuadra con lo que el producto hace, dínoslo en{' '}
+      <a href={`mailto:${TITULAR.email}`} class="text-foreground underline underline-offset-4">
+        {TITULAR.email}
+      </a>{' '}
+      y lo corregimos.
+    </p>
+  )
+}

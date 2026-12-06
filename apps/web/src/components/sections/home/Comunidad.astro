@@ -1,0 +1,119 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import MeridianActionIsland from '@/components/MeridianAction';
+import MapaComunidad from '@/components/sections/home/MapaComunidad';
+import type { HomeCommunityMessages } from '@/lib/i18n/messages';
+import { communityIsWorthShowing, miles } from '@/lib/stats';
+
+interface Props {
+  /** Spots publicados y cuántos son de los últimos siete días. `null` si no
+   *  se han podido consultar. El total va en crudo porque además de pintarse
+   *  decide si la sección existe; ver `MIN_SPOTS_TO_SHOW_COMMUNITY`. */
+  actividad?: { spots: number; semana: number } | null;
+  copy: HomeCommunityMessages;
+  /** El rótulo del CTA, ya resuelto por la página: `alta.ts` da la clave. */
+  ctaLabel: string;
+  //: Already localized by the page that mounts it — this section has no locale.
+  ctaHref: string;
+}
+
+const { actividad = null, copy, ctaHref, ctaLabel } = Astro.props;
+
+/**
+ * La comunidad, enseñada y no contada: el mapa con los spots reales.
+ *
+ * Es la única sección de la home con datos VIVOS — los pines salen de
+ * `/api/spots`, la misma base que alimenta el studio — y por eso convence más
+ * que cualquier adjetivo: o hay spots o no los hay. La isla hidrata al entrar
+ * en pantalla (`client:visible`): MapLibre pesa, y pagarlo antes de que el
+ * mapa asome sería castigar el LCP del hero por una sección tres pantallas
+ * más abajo.
+ *
+ * El mapa es MapLibre + OpenFreeMap y no Google a propósito: esta sección es
+ * pública y se carga en cada visita, y con OpenFreeMap eso cuesta cero. La
+ * ficha del spot, la búsqueda y los filtros viven dentro
+ * (`/studio/spots/mapa`) — aquí solo se VE que la comunidad existe.
+ *
+ * **La isla se midió antes de traducirla (issue #226) y salió barata**: todo lo
+ * que lee una persona en ella son seis cadenas —los tres mensajes de gesto
+ * cooperativo, el aviso de que el mapa no carga y el contador de pines—, así
+ * que bajan por propiedad como el resto y no hizo falta tocar
+ * `lib/maplibre-comun`, que además esta isla ni siquiera usa: lleva su propia
+ * copia de la derivación oscura, que es deuda y no una decisión. Lo que NO se
+ * traduce son las etiquetas del mapa: la cadena es `name:es` primero, porque un
+ * sitio de España se llama como se llama allí.
+ */
+
+/**
+ * Por debajo del umbral de `lib/stats` la sección NO se pinta.
+ *
+ * Es el mismo argumento que ya gobierna el contador del boletín —«un contador a
+ * CERO no se enseña»— llevado a su conclusión: un mapa de España con dos pines
+ * perdidos dice «aquí no hay nadie» con mucha más fuerza que cualquier cifra, y
+ * lo dice justo en la sección que existe para demostrar lo contrario.
+ *
+ * Se resuelve así, con un umbral sobre el dato vivo, y no comentando el
+ * componente: un «temporal» a base de código comentado nunca se descomenta,
+ * porque el día que hay spots ya nadie se acuerda de que existía. Con esto la
+ * sección VUELVE SOLA en cuanto la comunidad la merece.
+ *
+ * `stats` a `null` (la API no contesta) también oculta: el fallo seguro es no
+ * enseñar la sección, nunca enseñar un mapa que no ha podido cargar sus pines.
+ *
+ * El umbral vive en `lib/stats` y no aquí porque la página que monta la
+ * sección tiene que hacerse la misma pregunta para numerar la siguiente.
+ */
+const hasCommunity = communityIsWorthShowing(actividad?.spots);
+---
+
+{
+  hasCommunity && (
+    <section id="comunidad" class="border-border border-t">
+      <div class="container section-padding pb-10 md:pb-12 lg:pb-14">
+        <p class="text-meta text-muted-foreground">// 03 · {copy.kicker}</p>
+        <h2 class="font-display mt-4 max-w-3xl text-4xl leading-[0.95] tracking-tight text-balance md:text-6xl">
+          {copy.headingBefore} <span class="text-chrome">{copy.headingAccent}</span>
+        </h2>
+        <p class="text-muted-foreground mt-4 max-w-2xl text-lg">{copy.lead}</p>
+
+        {/* La actividad, no el adjetivo. «Seis esta semana» dice que esto está
+            vivo mejor que cualquier frase, y se calla sola cuando no hay
+            ninguno: un «0 esta semana» aquí cuenta justo lo que no interesa. */}
+        {actividad && actividad.semana > 0 && (
+          <p class="text-meta text-muted-foreground mt-6 flex items-center gap-2">
+            <span class="bg-foreground size-1.5 animate-pulse rounded-full" />
+            {miles(actividad.spots)}
+            {copy.activityMiddle}
+            {actividad.semana}
+            {copy.activityEnd}
+          </p>
+        )}
+      </div>
+
+      {/* A sangre completa: el mapa gana con anchura, y la caja con borde ya la
+          pone la sección. `svh` con techo para que en un monitor alto no se coma
+          la página entera. */}
+      <div class="border-border relative h-[70svh] max-h-[720px] min-h-[420px] w-full border-y">
+        <MapaComunidad client:visible copy={copy.map} />
+      </div>
+
+      <div class="container flex flex-col items-start justify-between gap-6 py-8 md:flex-row md:items-center">
+        <p class="text-meta-xs text-muted-foreground max-w-xl">{copy.note}</p>
+        <div class="flex shrink-0 items-center gap-3">
+          {/* Oleada 79. Era `<Button size="lg" asChild client:visible>` y el
+              servidor escribía `<button><span><a href>…</a></span></button>`:
+              HTML inválido y dos paradas de tabulador para una acción. El fallo
+              era del kit —la rama de Meridian no miraba `asChild`— y la oleada
+              79 lo arregla allí, lo que basta para las ocho llamadas que viven
+              en un `.tsx`. No basta para esta: `Slot` clonaría la clase sobre el
+              `StaticHtml` con el que `@astrojs/react` envuelve el hijo de un
+              `.astro`, que la ignora, y saldría un `<a>` pelado. Así que el
+              ancla nace dentro de React y el destino y el rótulo entran por
+              PROPIEDAD. Sigue siendo una isla, la misma que ya era, y conserva
+              su anillo. */}
+          <MeridianActionIsland client:visible href={ctaHref} label={ctaLabel} size="lg" />
+        </div>
+      </div>
+    </section>
+  )
+}

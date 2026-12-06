@@ -1,0 +1,198 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatDecimals, type NumberLocale } from '@numbers';
+import { type BatteryHealth, spreadColumns } from '@/components/equipment/battery-health';
+import CellSpreadChart from '@/components/equipment/CellSpreadChart';
+import Kicker from '@/components/Kicker.astro';
+import Notice from '@/components/Notice.astro';
+import type { StudioBatteryMessages } from '@/lib/i18n/messages';
+
+/**
+ * THE «SALUD» BLOCK of one battery (issue #245, phase 4 «Flota»).
+ *
+ * It lives inside `Equipo`, as one more piece of the card, which is the issue's own
+ * instruction: «enchufado a lo que ya existe, no en un panel aparte». A battery is
+ * inventory; its health is what the imported records happen to say about that
+ * inventory.
+ *
+ * ## What this block is careful NOT to say
+ *
+ * It is arithmetic over flight logs. Not a manufacturer's verdict, not a test bench
+ * and not a reason to fly or not to fly — so `advisory` frames every figure («según
+ * los registros importados…») and the threshold notice says what was measured and
+ * who decides. `test_no_promises.py` holds that line for a flight; the same
+ * criterion applies to a cell, and it is the reason the notice is `warn` and never
+ * `critical`: red in this system means «esto te impide volar», and that is a call
+ * this screen does not get to make.
+ *
+ * ## THE THRESHOLD IS THE API's, read out of the payload
+ *
+ * With no threshold in the payload there is NO notice. A screen carrying its own
+ * copy of the line at which a battery becomes worrying is a second opinion that
+ * drifts from the one that raises the notice — and it would be a screen making an
+ * airworthiness call. Same discipline as `test_plan_limits_web.py`.
+ *
+ * ## Why the SPREAD is the one thing that gets a chart
+ *
+ * Capacity fades slowly and evenly, and its figure is already on the row above.
+ * A cell going out of line does not fade — that is the shape of a pack about to
+ * stop being one — so the trend that is worth drawing is that one.
+ */
+
+interface Props {
+  health: BatteryHealth;
+  copy: StudioBatteryMessages;
+  locale: NumberLocale;
+  /** `X h YY min`, built by the screen that owns those two words — the same
+   *  function the maintenance book prints its hours with, so one aircraft and its
+   *  packs cannot print time two ways. */
+  asHours: (minutes: number) => string;
+  /** The serial the INVENTORY holds, to be shown beside the one the record named
+   *  when the two differ. Never reconciled here: two serials is a fact and picking
+   *  one would hide it. */
+  inventorySerial: string | null;
+  class?: string;
+}
+
+const { health, copy, locale, asHours, inventorySerial, class: className = '' } = Astro.props;
+
+const dash = copy.unknownValue;
+const { summary } = health;
+const figure = (value: number | null, decimals = 0) =>
+  formatDecimals(value, decimals, dash, locale);
+
+/**
+ * The trend in ONE WORD beside its figure.
+ *
+ * The figure is `last - first` in millivolts over the pack's whole recorded life —
+ * `battery_health.py` publishes a DIFFERENCE and deliberately not a word, so that
+ * deciding how much of a rise is a rise is not a judgement a route makes about
+ * somebody's kit. What decides it is this dead band, and the number is not a guess
+ * about batteries either: `flights.battery_max_cell_deviation_v` is
+ * `numeric(4,3)`, so ONE millivolt is a single quantisation step of the stored
+ * column. ±1 mV is therefore «the two readings are the same measurement», and
+ * without it every pack in the world would read «sube» or «baja» — a label that is
+ * always on stops being read.
+ */
+const trendWord =
+  summary.cellSpreadTrendMv === null
+    ? null
+    : summary.cellSpreadTrendMv > 1
+      ? copy.trendRising
+      : summary.cellSpreadTrendMv < -1
+        ? copy.trendFalling
+        : copy.trendFlat;
+
+const columns = spreadColumns(health.series);
+
+/** The figures of the row, typed rather than tupled: three casts on a card is
+ *  three places a wrong unit can be attached to a number with the compiler
+ *  agreeing. */
+const cells: { label: string; value: string; note?: string }[] = [
+  {
+    label: copy.health,
+    value: summary.healthPct === null ? dash : `${figure(summary.healthPct, 1)} %`,
+  },
+  { label: copy.cycles, value: figure(summary.cycles) },
+  {
+    label: copy.capacity,
+    value: summary.fullCapacityMah === null ? dash : `${figure(summary.fullCapacityMah)} mAh`,
+    note:
+      summary.designCapacityMah === null
+        ? undefined
+        : `${copy.capacityDesignBefore} ${figure(summary.designCapacityMah)} mAh`,
+  },
+  {
+    label: copy.spread,
+    value:
+      summary.cellSpreadMv === null ? dash : `${figure(summary.cellSpreadMv)} ${copy.spreadUnit}`,
+    note:
+      trendWord === null
+        ? undefined
+        : `${trendWord} · ${figure(summary.cellSpreadTrendMv)} ${copy.trendUnit}`,
+  },
+  {
+    label: copy.temperature,
+    value: summary.maxTemperatureC === null ? dash : `${figure(summary.maxTemperatureC, 1)} °C`,
+  },
+  {
+    label: copy.flights,
+    value: figure(summary.flights),
+    // The time goes here as the note and not as a seventh cell: the hairline grid
+    // is six wide, and a seventh card leaves five phantom grey tiles — which
+    // `pages/studio/index.astro` already writes down as reading like broken layout.
+    note: summary.durationMin === null ? undefined : `${copy.time} ${asHours(summary.durationMin)}`,
+  },
+];
+
+const HAIRLINE = 'overflow-hidden rounded-lg border border-border bg-border';
+---
+
+<div class:list={['border-t border-border pt-4', className]}>
+  <div class="flex flex-wrap items-baseline justify-between gap-3">
+    <Kicker label={copy.label} />
+    <p class="text-meta text-muted-foreground">
+      {
+        summary.serial
+          ? `${copy.pairedBefore} · ${summary.serial}`
+          : copy.pairedNone
+      }
+      {
+        /* Two serials is a fact and not a conflict to resolve: the record named one
+           and the inventory holds another, so both are printed and whoever knows
+           the pack decides. Hiding one would be choosing on their behalf. */
+        inventorySerial && summary.serial && inventorySerial !== summary.serial && (
+          <span class="ml-2 font-mono">{inventorySerial}</span>
+        )
+      }
+    </p>
+  </div>
+
+  <div class={`mt-4 grid gap-px sm:grid-cols-3 lg:grid-cols-6 ${HAIRLINE}`}>
+    {
+      cells.map((cell) => (
+        <div class="bg-card p-4">
+          <p class="text-meta text-muted-foreground">{cell.label}</p>
+          <p class="mt-1.5 font-display text-xl">{cell.value}</p>
+          {cell.note && <p class="mt-1 font-mono text-xs text-muted-foreground">{cell.note}</p>}
+        </div>
+      ))
+    }
+  </div>
+
+  {
+    /* Only with a threshold IN THE PAYLOAD, and only when the API says it was
+       crossed. `warn` and never `critical`: see the header. */
+    summary.overThreshold && summary.cellSpreadThresholdMv !== null && (
+      <Notice
+        class="mt-4"
+        tone="warn"
+        kicker={copy.thresholdKicker}
+        title={`${copy.thresholdTitleBefore}${figure(summary.cellSpreadMv)}${copy.thresholdTitleMiddle}${figure(summary.cellSpreadThresholdMv)}${copy.thresholdTitleAfter}`}
+        description={copy.thresholdBody}
+      />
+    )
+  }
+
+  <p class="text-meta mt-5 text-muted-foreground">{copy.chartLabel}</p>
+  <CellSpreadChart
+    client:visible
+    values={columns.y}
+    dates={columns.dates}
+    threshold={summary.cellSpreadThresholdMv}
+    unit={copy.spreadUnit}
+    emptyLabel={copy.chartEmpty}
+    absent={dash}
+    locale={locale}
+  />
+
+  <p class="mt-3 max-w-[65ch] text-sm text-muted-foreground">{copy.advisory}</p>
+  {
+    health.asOf && (
+      <p class="text-meta mt-2 text-muted-foreground">
+        {copy.asOfBefore}
+        <span class="font-mono">{health.asOf.slice(0, 10)}</span>
+      </p>
+    )
+  }
+</div>

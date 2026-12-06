@@ -1,0 +1,6 @@
+# Regulatory source PDFs live here but are not committed.
+# They are declared in ../manifest.toml and fetched/dropped locally.
+*
+!.gitignore
+!.gitkeep
+!*/

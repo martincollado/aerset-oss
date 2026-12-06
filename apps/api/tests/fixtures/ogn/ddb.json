@@ -1,0 +1,66 @@
+{
+ "asked": [
+  "0FF008",
+  "0FF006",
+  "0FF005",
+  "0FF003",
+  "0FF001",
+  "0FF002"
+ ],
+ "devices": [
+  {
+   "device_type": "F",
+   "device_id": "0FF008",
+   "aircraft_model": "",
+   "registration": "",
+   "cn": "",
+   "tracked": "Y",
+   "identified": "Y"
+  },
+  {
+   "device_type": "F",
+   "device_id": "0FF006",
+   "aircraft_model": "",
+   "registration": "",
+   "cn": "",
+   "tracked": "Y",
+   "identified": "Y"
+  },
+  {
+   "device_type": "F",
+   "device_id": "0FF005",
+   "aircraft_model": "",
+   "registration": "",
+   "cn": "",
+   "tracked": "Y",
+   "identified": "Y"
+  },
+  {
+   "device_type": "F",
+   "device_id": "0FF003",
+   "aircraft_model": "",
+   "registration": "",
+   "cn": "",
+   "tracked": "Y",
+   "identified": "Y"
+  },
+  {
+   "device_type": "F",
+   "device_id": "0FF001",
+   "aircraft_model": "",
+   "registration": "",
+   "cn": "",
+   "tracked": "Y",
+   "identified": "Y"
+  },
+  {
+   "device_type": "F",
+   "device_id": "0FF002",
+   "aircraft_model": "",
+   "registration": "",
+   "cn": "",
+   "tracked": "Y",
+   "identified": "Y"
+  }
+ ]
+}

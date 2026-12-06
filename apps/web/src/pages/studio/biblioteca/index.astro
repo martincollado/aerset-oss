@@ -1,0 +1,304 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import EmptyState from '@/components/EmptyState.astro';
+import Flash from '@/components/Flash.astro';
+import MediaUploader from '@/components/media/MediaUploader';
+import Notice from '@/components/Notice.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import Pagination from '@/components/Pagination.astro';
+import RowDelete from '@/components/RowDelete.astro';
+import Tag from '@/components/Tag.astro';
+import Studio from '@/layouts/Studio.astro';
+import { ApiError, api } from '@/lib/api';
+import { errorMessage } from '@/lib/forms';
+import { copyFor, paginationFor } from '@/lib/i18n/messages';
+import { formatBytes } from '@/lib/media-bytes';
+import { formatDuration, type MediaLibrary } from '@/lib/media-library';
+import { hrefForPage, pageCount, parsePage } from '@/lib/pagination';
+
+/**
+ * THE MEDIA LIBRARY (ADR-060, epic #383): the studio's photo and video originals.
+ *
+ * Server-rendered, like every list of the studio: the grid, the filters and the
+ * pager are links and work with JavaScript off. What needs a script is the
+ * UPLOAD (`MediaUploader`): it sends the file to GCS directly, in chunks, through
+ * the session the API opens after the quota check — no byte of media crosses a pod.
+ *
+ * - **Ver / Reproducir / Descargar** are links to `/studio/api/medios/{id}/descarga`,
+ *   which asks the API for a signed URL (counted against the month's download cap)
+ *   and sends the browser to GCS. A 402 comes back here as a sentence in the URL,
+ *   painted as text (the clients screen's precedent).
+ * - **Reproducir** is offered only where the browser says it can play the codec
+ *   (`canPlayType(playback_hint)`, a tiny script below); elsewhere the card says
+ *   «descárgalo». Without the script both are shown, and the browser decides.
+ * - **Borrar** asks in the row (`RowDelete`): rows, COMMIT, bucket.
+ */
+const token = Astro.locals.session.token;
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioLibrary');
+const kindParam = Astro.url.searchParams.get('tipo');
+const kind = kindParam === 'fotos' ? 'photo' : kindParam === 'videos' ? 'video' : null;
+const page = parsePage(Astro.url.searchParams.get('pagina'));
+let deleteError: { id: string; message: string } | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const id = String(fd.get('id') ?? '');
+  if (fd.get('intent') === 'delete' && id) {
+    try {
+      await api.del(`/v1/media/${id}`, token);
+      const back = new URL(Astro.url);
+      back.searchParams.delete('borrar');
+      back.searchParams.set('ok', 'deleted');
+      back.searchParams.set('que', String(fd.get('name') ?? '').slice(0, 80));
+      return Astro.redirect(`${back.pathname}${back.search}`);
+    } catch (e) {
+      deleteError = { id, message: errorMessage(e, locale) };
+    }
+  }
+}
+
+const query = new URLSearchParams();
+if (kind) query.set('kind', kind);
+if (page > 1) query.set('page', String(page));
+let library: MediaLibrary;
+try {
+  library = await api.get<MediaLibrary>(`/v1/media?${query}`, token);
+} catch (e) {
+  if (e instanceof ApiError && e.status === 404) return new Response('Not found', { status: 404 });
+  throw e;
+}
+const pages = pageCount(library.total, library.page_size);
+if (pages > 0 && page > pages) {
+  return Astro.redirect(hrefForPage(Astro.url.pathname, Astro.url.search, pages));
+}
+
+const storage = library.storage;
+const full = storage.used_bytes >= storage.capacity_bytes;
+const pct = storage.capacity_bytes
+  ? Math.min(100, (storage.used_bytes / storage.capacity_bytes) * 100)
+  : 0;
+const dl = library.downloads;
+const dlPct = dl.limit_bytes ? Math.min(100, (dl.used_bytes / dl.limit_bytes) * 100) : 0;
+/** A refused download comes back here with the API's sentence (text, never HTML). */
+const downloadError = Astro.url.searchParams.get('error');
+const dateFmt = new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'es-ES', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  timeZone: 'Europe/Madrid',
+});
+const filters = [
+  { key: null, label: copy.filterAll, href: '/studio/biblioteca' },
+  { key: 'photo', label: copy.filterPhotos, href: '/studio/biblioteca?tipo=fotos' },
+  { key: 'video', label: copy.filterVideos, href: '/studio/biblioteca?tipo=videos' },
+];
+---
+
+<Studio title={copy.title} section="biblioteca">
+  <PageHeader n="01" kicker={copy.kicker} title={copy.title} />
+
+  <Flash locale={locale} />
+
+  {
+    downloadError && (
+      <p
+        class="mt-6 rounded-md border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive"
+        role="alert"
+        data-reading-width
+      >
+        {downloadError.slice(0, 400)}
+      </p>
+    )
+  }
+
+  <section class="mt-8 grid gap-px border border-border bg-border sm:grid-cols-2" aria-label={copy.countersLabel}>
+    <div class="min-w-0 bg-background p-5">
+      <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">{copy.storageLabel}</p>
+      <p class="mt-3 font-display text-3xl">
+        {formatBytes(storage.used_bytes, locale)}
+        <span class="text-lg text-muted-foreground">/{formatBytes(storage.capacity_bytes, locale)}</span>
+      </p>
+      <div class="mt-3 h-[2px] w-full bg-border">
+        <div class={pct >= 100 ? 'h-full bg-destructive' : 'h-full bg-foreground'} style={`width:${pct}%`}></div>
+      </div>
+      {
+        storage.reserved_bytes > 0 && (
+          <p class="mt-2 text-meta-xs text-muted-foreground">
+            {copy.reservedBefore}
+            {formatBytes(storage.reserved_bytes, locale)}
+            {copy.reservedAfter}
+          </p>
+        )
+      }
+    </div>
+    <div class="min-w-0 bg-background p-5">
+      <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">{copy.downloadsLabel}</p>
+      <p class="mt-3 font-display text-3xl">
+        {formatBytes(dl.used_bytes, locale)}
+        <span class="text-lg text-muted-foreground">/{formatBytes(dl.limit_bytes, locale)}</span>
+      </p>
+      <div class="mt-3 h-[2px] w-full bg-border">
+        <div class={dlPct >= 100 ? 'h-full bg-destructive' : 'h-full bg-foreground'} style={`width:${dlPct}%`}></div>
+      </div>
+      <p class="mt-2 text-meta-xs text-muted-foreground">{copy.downloadsNote}</p>
+    </div>
+  </section>
+
+  {
+    full && (
+      <Notice
+        class="mt-6"
+        tone="warn"
+        kicker={copy.fullKicker}
+        title={copy.fullTitle}
+        description={copy.fullBody}
+        actionHref="/studio/ajustes#plan"
+        actionLabel={copy.fullAction}
+      />
+    )
+  }
+
+  <section class="mt-8" aria-labelledby="subir-titulo">
+    <h2 id="subir-titulo" class="sr-only">{copy.uploadButton}</h2>
+    <MediaUploader
+      client:load
+      locale={locale}
+      photoMaxBytes={library.file_limits.photo_max_bytes}
+      videoMaxBytes={library.file_limits.video_max_bytes}
+      copy={copy.uploader}
+    />
+    <p class="mt-3 text-meta-xs text-muted-foreground">
+      {copy.limitsBefore}{formatBytes(library.file_limits.photo_max_bytes, locale)}{copy.limitsMiddle}{formatBytes(library.file_limits.video_max_bytes, locale)}{copy.limitsAfter}
+    </p>
+    <p class="mt-1 text-meta-xs text-muted-foreground">{copy.privacyNote}</p>
+  </section>
+
+  <nav class="mt-10 flex flex-wrap gap-2" aria-label={copy.filtersLabel}>
+    {
+      filters.map((f) => (
+        <a
+          href={f.href}
+          aria-current={f.key === kind ? 'page' : undefined}
+          class={
+            f.key === kind
+              ? 'border border-foreground bg-foreground px-3 py-1.5 font-mono text-xs uppercase tracking-[0.12em] text-background'
+              : 'border border-border px-3 py-1.5 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground hover:border-foreground hover:text-foreground'
+          }
+        >
+          {f.label}
+        </a>
+      ))
+    }
+  </nav>
+
+  {
+    library.items.length === 0 ? (
+      <div class="mt-6">
+        <EmptyState title={copy.emptyTitle} description={copy.emptyBody} />
+      </div>
+    ) : (
+      <ul
+        class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+        data-media-grid
+        data-allow-partial-row="a library of photos and videos: how many files are in it is the data, and a page of 24 fills its rows except the last"
+      >
+        {library.items.map((item) => {
+          const anchor = `m-${item.id}`;
+          const play = `/studio/api/medios/${item.id}/descarga?inline=1`;
+          const download = `/studio/api/medios/${item.id}/descarga`;
+          const duration = formatDuration(item.duration_ms);
+          return (
+            <li id={anchor} class="flex min-w-0 flex-col border border-border bg-background">
+              <div class="relative aspect-video w-full overflow-hidden bg-muted">
+                {item.poster_url ? (
+                  <img
+                    src={item.poster_url}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    class="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div class="flex h-full w-full items-center justify-center font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                    {item.kind === 'video' ? copy.kindVideo : copy.kindPhoto}
+                  </div>
+                )}
+                {duration && (
+                  <span class="absolute bottom-2 right-2 bg-foreground px-1.5 py-0.5 font-mono text-xs text-background">
+                    {duration}
+                  </span>
+                )}
+              </div>
+              <div class="flex min-w-0 flex-1 flex-col gap-2 p-4">
+                <div class="flex min-w-0 items-start justify-between gap-2">
+                  <p class="min-w-0 break-words text-sm font-medium">{item.original_filename}</p>
+                  <Tag label={item.kind === 'video' ? copy.kindVideo : copy.kindPhoto} />
+                </div>
+                <p class="font-mono text-xs text-muted-foreground">
+                  {formatBytes(item.size_bytes, locale)} · {dateFmt.format(new Date(item.created_at))}
+                </p>
+                {item.kind === 'video' && (
+                  <p class="hidden text-meta-xs text-muted-foreground" data-cannot-play>
+                    {copy.cannotPlay}
+                  </p>
+                )}
+                <div class="mt-auto flex flex-wrap items-center gap-2 pt-2">
+                  {item.kind === 'video' ? (
+                    <a
+                      href={play}
+                      target="_blank"
+                      rel="noopener"
+                      class="btn-row"
+                      data-play
+                      data-hint={item.playback_hint ?? ''}
+                    >
+                      {copy.play}
+                    </a>
+                  ) : (
+                    <a href={play} target="_blank" rel="noopener" class="btn-row">
+                      {copy.view}
+                    </a>
+                  )}
+                  <a href={download} class="btn-row">
+                    {copy.download}
+                  </a>
+                  <RowDelete
+                    id={item.id}
+                    fields={{ intent: 'delete', id: item.id, name: item.original_filename }}
+                    label={copy.remove}
+                    question={copy.removeQuestion}
+                    anchor={anchor}
+                    locale={locale}
+                    error={deleteError?.id === item.id ? deleteError.message : null}
+                  />
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    )
+  }
+
+  <div class="mt-8">
+    <Pagination page={page} pages={pages} path={Astro.url.pathname} search={Astro.url.search} copy={paginationFor(locale)} />
+  </div>
+</Studio>
+
+<script>
+  // Offer «Reproducir» only where this browser says it can play the codec; else
+  // the card says «descárgalo» (ADR-060: no transcoding). `canPlayType` answers ''
+  // for a codec it cannot decode — an HEVC original on a Chrome with no hardware
+  // decoder is the common case.
+  function markPlayable(): void {
+    const probe = document.createElement('video');
+    for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-media-grid] [data-play]')) {
+      const hint = link.dataset.hint ?? '';
+      if (hint && probe.canPlayType(hint) !== '') continue;
+      link.hidden = true;
+      link.closest('li')?.querySelector<HTMLElement>('[data-cannot-play]')?.classList.remove('hidden');
+    }
+  }
+  document.addEventListener('astro:page-load', markPlayable);
+</script>

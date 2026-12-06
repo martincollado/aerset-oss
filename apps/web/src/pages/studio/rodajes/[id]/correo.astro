@@ -1,0 +1,308 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * `/studio/rodajes/[id]/correo?tramite=<request_id>` — the letter a filing
+ * needs, already written (issue #313).
+ *
+ * The owner, on 2026-09-28, wrote the Ucieda letter to Cantabria by hand with
+ * every fact already in Aerset. The API composes it (`authority_mail.py`,
+ * pure) and this screen only shows it, lets it be edited and copied, and opens
+ * it in the person's OWN mail client. Nothing is sent from here — the letter is
+ * theirs to send, which is also what keeps it a REQUEST and never a filing we
+ * made in their name (#223).
+ *
+ * Three shapes, one per channel:
+ *   - an email with an address (a protected space whose body publishes one, an
+ *     aerodrome's coordination address from ENAIRE's own zone);
+ *   - an email WITHOUT an address, where the body takes filings through its
+ *     e-office only — the text is still useful there, pasted into the form;
+ *   - a portal request (a CTR/ATZ goes through ENAIRE's PLANEA).
+ *
+ * A fact the studio does not hold appears in the text as «[falta: …]» and in a
+ * notice that sends to the MIR screen, where it is filled once for every letter.
+ * The recipient is not MIR data, so it is said apart.
+ *
+ * The letter is in Spanish whatever the interface language: it goes to a
+ * Spanish public body. The chrome around it follows the session.
+ */
+import Kicker from '@/components/Kicker.astro';
+import ShootHeader from '@/components/shoot/ShootHeader.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import { ApiError, api, type PermitDraft, type Shoot } from '@/lib/api';
+import { copyFor } from '@/lib/i18n/messages';
+import { backToShootList, shootName } from '@/lib/shoots';
+
+const token = Astro.locals.session.token;
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioPermitDraft');
+const { id } = Astro.params;
+const requestId = Astro.url.searchParams.get('tramite') ?? '';
+const back = `/studio/rodajes/${id}/operaciones`;
+
+let shoot: Shoot;
+try {
+  shoot = await api.get<Shoot>(`/v1/shoots/${id}`, token);
+} catch (e) {
+  return Astro.redirect(backToShootList(e, locale));
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+if (!UUID.test(requestId)) return Astro.redirect(back);
+
+let draft: PermitDraft | null = null;
+try {
+  draft = await api.get<PermitDraft>(`/v1/shoots/${id}/permits/${requestId}/draft`, token);
+} catch (e) {
+  // A filing that is not there (or not draftable) goes back to the list; any
+  // other failure is said on this screen, never as an empty letter.
+  if (e instanceof ApiError && e.status === 404) return Astro.redirect(back);
+}
+
+const isPortal = draft?.channel === 'portal';
+/** Gaps that are not the studio's data but the SITUATION — who to write to, and
+ *  about which aerodrome or airspace. Mirrors `authority_mail.SITUATION_KEYS`
+ *  (crossed by `test_authority_mail.py`); the MIR notice must not send someone
+ *  to fill in an aerodrome. */
+const SITUATION_KEYS = ['recipient', 'aerodrome', 'airspace'];
+const labelled = draft
+  ? draft.missing.map((key, i) => ({ key, label: draft.missing_labels[i] }))
+  : [];
+const mirMissing = labelled.filter((m) => !SITUATION_KEYS.includes(m.key));
+const notInEnaire = labelled.filter((m) => m.key === 'aerodrome' || m.key === 'airspace');
+const mailto =
+  draft && !isPortal
+    ? `mailto:${draft.to ? encodeURIComponent(draft.to) : ''}?subject=${encodeURIComponent(
+        draft.subject,
+      )}&body=${encodeURIComponent(draft.body)}`
+    : null;
+/**
+ * ONE filled action per screen (DESIGN.md «Jerarquía de acciones»): the portal
+ * for a CTR, the mail when there is an address, the e-office when there is only
+ * that. The rest are outlined.
+ */
+interface Action {
+  href: string;
+  label: string;
+  external?: boolean;
+  mailto?: boolean;
+}
+const actions: Action[] = [];
+if (draft && isPortal) {
+  actions.push({
+    href: draft.portal_url ?? 'https://planea.enaire.es/nsf/login',
+    label: copy.openPortal,
+    external: true,
+  });
+}
+if (draft && !isPortal && draft.to && mailto)
+  actions.push({ href: mailto, label: copy.openMail, mailto: true });
+if (draft && !isPortal && draft.form_url) {
+  actions.push({ href: draft.form_url, label: copy.openForm, external: true });
+}
+if (draft && !isPortal && !draft.to && mailto)
+  actions.push({ href: mailto, label: copy.openMail, mailto: true });
+const [primary, ...secondary] = actions;
+const bodyRows = draft ? Math.min(34, draft.body.split('\n').length + 1) : 10;
+const field =
+  'w-full rounded-md border border-control-border bg-control px-3 py-2 font-mono text-sm';
+---
+<Studio title={`${shootName(shoot)} · ${copy.title}`} section="rodajes" shoot={{ id: shoot.id, name: shootName(shoot), screen: 'tramites' }}>
+  <ShootHeader shoot={shoot} screen="tramites" step={copy.title} />
+
+  <div class="mt-8">
+    <Kicker n="01" label={copy.kicker} />
+    <h2 class="font-display mt-2 text-2xl tracking-tight">{copy.title}</h2>
+  </div>
+
+  {draft === null ? (
+    <p class="mt-8 border border-destructive/40 bg-destructive/5 p-5 text-sm text-destructive">
+      {copy.unavailable}
+    </p>
+  ) : (
+    <div class="mt-8 grid gap-6 lg:grid-cols-3" data-permit-draft>
+      <section class="border border-border bg-card p-4 sm:p-6 lg:col-span-2">
+        <Kicker n="02" label={isPortal ? 'PLANEA' : draft.to_name ?? copy.bodyLabel} />
+        <p class="mt-4 max-w-prose text-sm text-muted-foreground">
+          {isPortal ? copy.portalLead : copy.emailLead}
+        </p>
+
+        {!isPortal && (
+          <div class="mt-5 flex flex-wrap items-center gap-x-3 gap-y-2 border-y border-border py-4">
+            <span class="text-meta text-muted-foreground">{copy.toLabel}</span>
+            {draft.to ? (
+              <>
+                <span class="font-mono text-sm text-foreground">{draft.to}</span>
+                <input type="hidden" id="draft-to" value={draft.to} />
+                <button
+                  type="button"
+                  class={studioButtonVariants({ variant: 'row' })}
+                  data-copy="draft-to"
+                  data-copied={copy.copied}
+                  hidden
+                >
+                  {copy.copyAddress}
+                </button>
+              </>
+            ) : (
+              <span class="text-sm text-foreground">{draft.form_url ? copy.toFormOnly : copy.toUnknown}</span>
+            )}
+          </div>
+        )}
+
+        {/* The actions go ABOVE the letter: it is thirty lines long, and the
+            thing a person came here to do is send it, not scroll to find how. */}
+        <div class="mt-5 flex flex-wrap gap-3">
+          {primary && (
+            <a
+              href={primary.href}
+              class={studioButtonVariants({ variant: 'default' })}
+              {...(primary.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+              {...(primary.mailto ? { 'data-mailto': '' } : {})}
+            >
+              {primary.label}
+            </a>
+          )}
+          <button
+            type="button"
+            class={studioButtonVariants({ variant: 'outline' })}
+            data-copy="draft-body"
+            data-copied={copy.copied}
+            hidden
+          >
+            {copy.copyBody}
+          </button>
+          {secondary.map((a) => (
+            <a
+              href={a.href}
+              class={studioButtonVariants({ variant: 'outline' })}
+              {...(a.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+              {...(a.mailto ? { 'data-mailto': '' } : {})}
+            >
+              {a.label}
+            </a>
+          ))}
+        </div>
+
+        <div class="mt-6 grid gap-5">
+          <div>
+            <div class="flex items-center justify-between gap-3">
+              <label for="draft-subject" class="text-meta text-muted-foreground">{copy.subjectLabel}</label>
+              <button
+                type="button"
+                class={studioButtonVariants({ variant: 'row' })}
+                data-copy="draft-subject"
+                data-copied={copy.copied}
+                hidden
+              >
+                {copy.copySubject}
+              </button>
+            </div>
+            <input id="draft-subject" type="text" value={draft.subject} class={`mt-2 ${field}`} />
+          </div>
+          <div>
+            <label for="draft-body" class="text-meta text-muted-foreground">{copy.bodyLabel}</label>
+            <textarea id="draft-body" rows={bodyRows} class={`mt-2 ${field} py-3 leading-relaxed`}>{draft.body}</textarea>
+            <p class="mt-2 text-xs text-muted-foreground">{copy.editHint}</p>
+          </div>
+        </div>
+      </section>
+
+      <aside class="flex flex-col gap-6">
+        {notInEnaire.length > 0 && (
+          <section class="border border-warn/40 bg-warn/5 p-4 sm:p-5">
+            <h2 class="text-meta text-foreground">{copy.notInEnaireTitle}</h2>
+            <p class="mt-3 text-sm text-muted-foreground">{copy.notInEnaireBody}</p>
+            <a
+              href="https://drones.enaire.es/"
+              target="_blank"
+              rel="noopener noreferrer"
+              class={`${studioButtonVariants({ variant: 'outline' })} mt-4`}
+            >
+              {copy.openEnaire}
+            </a>
+          </section>
+        )}
+
+        {mirMissing.length > 0 && (
+          <section class="border border-warn/40 bg-warn/5 p-4 sm:p-5">
+            <h2 class="text-meta text-foreground">{copy.missingTitle}</h2>
+            <p class="mt-3 text-sm text-muted-foreground">{copy.missingBody}</p>
+            <ul class="mt-3 list-disc space-y-1 pl-5 text-sm text-foreground">
+              {mirMissing.map((m) => <li>{m.label}</li>)}
+            </ul>
+            <a href="/studio/mir" class={`${studioButtonVariants({ variant: 'outline' })} mt-4`}>
+              {copy.missingCta}
+            </a>
+          </section>
+        )}
+
+        {draft.sources.length > 0 && (
+          <section class="border border-border bg-card p-4 sm:p-5">
+            <h2 class="text-meta text-muted-foreground">{copy.sources}</h2>
+            <ul class="mt-3 space-y-2 text-sm">
+              {draft.sources.map((s) => (
+                <li>
+                  <a
+                    href={s.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="text-foreground underline decoration-border underline-offset-4 hover:decoration-foreground"
+                  >
+                    {s.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <p class="border-l-2 border-info pl-4 text-sm text-muted-foreground">{copy.advisory}</p>
+        <a href={back} class={`${studioButtonVariants({ variant: 'quiet' })} self-start`}>← {copy.back}</a>
+      </aside>
+    </div>
+  )}
+</Studio>
+
+<script>
+  // Copy buttons: born `hidden` (without JavaScript they would do nothing) and
+  // uncovered here. The mail link is rebuilt from what the person EDITED, so
+  // «Abrir en mi correo» opens their text and not ours.
+  function wire() {
+    const root = document.querySelector<HTMLElement>('[data-permit-draft]');
+    if (!root || root.dataset.wired) return;
+    root.dataset.wired = '1';
+    const subject = root.querySelector<HTMLInputElement>('#draft-subject');
+    const body = root.querySelector<HTMLTextAreaElement>('#draft-body');
+    const mail = root.querySelector<HTMLAnchorElement>('[data-mailto]');
+    if (navigator.clipboard) {
+      for (const btn of root.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
+        btn.hidden = false;
+        const label = btn.textContent ?? '';
+        btn.addEventListener('click', async () => {
+          const field = root.querySelector<HTMLInputElement | HTMLTextAreaElement>(`#${btn.dataset.copy}`);
+          if (!field) return;
+          try {
+            await navigator.clipboard.writeText(field.value);
+            btn.textContent = btn.dataset.copied ?? label;
+            setTimeout(() => {
+              btn.textContent = label;
+            }, 1800);
+          } catch {
+            field.select();
+          }
+        });
+      }
+    }
+    if (mail && subject && body) {
+      const to = mail.href.slice('mailto:'.length).split('?')[0];
+      const rebuild = () => {
+        mail.href = `mailto:${to}?subject=${encodeURIComponent(subject.value)}&body=${encodeURIComponent(body.value)}`;
+      };
+      subject.addEventListener('input', rebuild);
+      body.addEventListener('input', rebuild);
+    }
+  }
+  wire();
+  document.addEventListener('astro:page-load', wire);
+</script>

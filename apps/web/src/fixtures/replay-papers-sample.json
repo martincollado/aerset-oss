@@ -1,0 +1,211 @@
+{
+  "flight_id": "00000000-0000-4000-8000-000000000001",
+  "flown_on": "2022-10-03",
+  "generated_at": "2026-09-09T00:12:44Z",
+  "as_of": "Todo lo de abajo se valora a la fecha del vuelo, 2022-10-03, y no a la de hoy: un seguro que vale hoy no cubría un vuelo del año pasado.",
+  "pilot": {
+    "available": true,
+    "reason": "Documentos que constan a nombre de Lucía Ortega, la ficha que coincide con el nombre anotado en el vuelo, valorados a la fecha del vuelo.",
+    "name_on_the_flight": "Lucía Ortega",
+    "crew_member_id": "11110000-0000-4000-8000-000000000001",
+    "crew_member_name": "Lucía Ortega",
+    "candidates": [],
+    "competency_cert": "A1/A3 · STS-01",
+    "insurance_valid_until": "2023-01-31",
+    "insurance_note": "consta vigente hasta el 2023-01-31",
+    "papers": [
+      {
+        "id": "00000000-0000-4000-8000-803353218951",
+        "category": "PILOT",
+        "kind": "PILOT_A1A3",
+        "title": "Formación A1/A3 — AESA",
+        "holder": null,
+        "issuer": null,
+        "doc_number": null,
+        "expires_on": "2027-04-18",
+        "confirmed": true,
+        "crew_member_id": null,
+        "equipment_id": null,
+        "valid_on_flight_date": true,
+        "note": "consta vigente hasta el 2027-04-18"
+      },
+      {
+        "id": "00000000-0000-4000-8000-364471662345",
+        "category": "PILOT",
+        "kind": "PILOT_A2",
+        "title": "Certificado A2",
+        "holder": null,
+        "issuer": null,
+        "doc_number": null,
+        "expires_on": "2022-05-30",
+        "confirmed": true,
+        "crew_member_id": null,
+        "equipment_id": null,
+        "valid_on_flight_date": false,
+        "note": "según lo que consta, caducó el 2022-05-30"
+      },
+      {
+        "id": "00000000-0000-4000-8000-807470142555",
+        "category": "PILOT",
+        "kind": "MEDICAL",
+        "title": "Reconocimiento médico",
+        "holder": null,
+        "issuer": null,
+        "doc_number": null,
+        "expires_on": "2023-06-01",
+        "confirmed": false,
+        "crew_member_id": null,
+        "equipment_id": null,
+        "valid_on_flight_date": null,
+        "note": "la fecha la leyó el OCR y nadie la ha confirmado, así que no damos por establecido que valiera"
+      }
+    ]
+  },
+  "operator": {
+    "available": true,
+    "reason": "El vuelo va bajo el titular de la cuenta, LOWLEVEL Studio, que es lo que consta en los ajustes del estudio.",
+    "name": "LOWLEVEL Studio",
+    "is_the_account_holder": true,
+    "foreign_operator_id": null,
+    "registration_number": "ESAA1234567890",
+    "insurance_valid_until": "2023-01-31",
+    "insurance_note": "consta vigente hasta el 2023-01-31",
+    "papers": [
+      {
+        "id": "00000000-0000-4000-8000-751321384415",
+        "category": "OPERATOR",
+        "kind": "OPERATOR_REGISTRATION",
+        "title": "Registro de operador UAS",
+        "holder": null,
+        "issuer": null,
+        "doc_number": null,
+        "expires_on": "2028-01-31",
+        "confirmed": true,
+        "crew_member_id": null,
+        "equipment_id": null,
+        "valid_on_flight_date": true,
+        "note": "consta vigente hasta el 2028-01-31"
+      },
+      {
+        "id": "00000000-0000-4000-8000-426725079329",
+        "category": "OPERATOR",
+        "kind": "INSURANCE",
+        "title": "Seguro de responsabilidad civil (RC aérea)",
+        "holder": null,
+        "issuer": null,
+        "doc_number": null,
+        "expires_on": "2023-01-31",
+        "confirmed": true,
+        "crew_member_id": null,
+        "equipment_id": null,
+        "valid_on_flight_date": true,
+        "note": "consta vigente hasta el 2023-01-31"
+      }
+    ]
+  },
+  "aircraft": {
+    "available": true,
+    "reason": "La aeronave del vuelo es DJI Mini 3 Pro, tal y como consta en el inventario del estudio.",
+    "equipment_id": "22220000-0000-4000-8000-000000000002",
+    "name": "DJI Mini 3 Pro",
+    "serial": "1581F5FMD22A400200AA",
+    "registration": "ES-A-00412",
+    "serial_in_the_record": "1581F5FMD22A400200XX",
+    "serial_matches": false,
+    "discrepancy": "El número de serie que trae el registro del vuelo, 1581F5FMD22A400200XX, no es el que consta en el inventario, 1581F5FMD22A400200AA. Puede ser otra aeronave o un dato del inventario sin actualizar: compruébalo tú, nosotros solo lo enseñamos.",
+    "papers": [
+      {
+        "id": "00000000-0000-4000-8000-426725079329",
+        "category": "AIRCRAFT",
+        "kind": "INSURANCE",
+        "title": "Seguro de la aeronave",
+        "holder": null,
+        "issuer": null,
+        "doc_number": null,
+        "expires_on": "2023-01-31",
+        "confirmed": true,
+        "crew_member_id": null,
+        "equipment_id": null,
+        "valid_on_flight_date": true,
+        "note": "consta vigente hasta el 2023-01-31"
+      },
+      {
+        "id": "00000000-0000-4000-8000-218002131401",
+        "category": "AIRCRAFT",
+        "kind": "AIRWORTHINESS",
+        "title": "Declaración de conformidad C0",
+        "holder": null,
+        "issuer": null,
+        "doc_number": null,
+        "expires_on": null,
+        "confirmed": true,
+        "crew_member_id": null,
+        "equipment_id": null,
+        "valid_on_flight_date": null,
+        "note": "no consta fecha de vencimiento, así que no damos por establecido que valiera"
+      }
+    ]
+  },
+  "shoot": {
+    "available": true,
+    "reason": "El vuelo cuelga del rodaje de «Presa del Ebro» del 2022-10-03, y de ahí salen el cliente y los trámites que constan más abajo.",
+    "shoot_id": "6f1c0a6e-0000-4000-8000-000000000010",
+    "scheduled_date": "2022-10-03",
+    "project_id": "7a2b0c4d-0000-4000-8000-000000000011",
+    "project_title": "Presa del Ebro",
+    "client_id": "8b3c0d5e-0000-4000-8000-000000000012",
+    "client_name": "Aguas del Norte, S. L.",
+    "storyboard": {
+      "available": true,
+      "reason": "El proyecto de este rodaje tiene storyboard: 12 viñetas, 4 de ellas anotadas para este rodaje.",
+      "project_id": "7a2b0c4d-0000-4000-8000-000000000011",
+      "frames": 12,
+      "frames_for_this_shoot": 4
+    }
+  },
+  "permits": {
+    "available": true,
+    "reason": "Requisitos que el motor calcula hoy para ese rodaje (2), con los documentos que constan valorados a la fecha del vuelo. Es lo que el catálogo dice que se pide, no un dictamen sobre este vuelo.",
+    "requirements": [
+      {
+        "code": "PROTECTED_AREA_AUTH",
+        "title": "Autorización del gestor del espacio protegido",
+        "authority": "Consejería de Desarrollo Rural, Ganadería, Pesca y Alimentación de Cantabria",
+        "proofs": [
+          "Solicitud presentada con acuse",
+          "Resolución expresa"
+        ],
+        "papers": [],
+        "gaps": [
+          "No consta ninguna resolución para este rodaje."
+        ]
+      },
+      {
+        "code": "OPERATOR_REGISTRATION",
+        "title": "Registro de operador UAS",
+        "authority": "AESA",
+        "proofs": [
+          "Número de operador"
+        ],
+        "papers": [
+          {
+            "id": "00000000-0000-4000-8000-751321384415",
+            "category": "OPERATOR",
+            "kind": "OPERATOR_REGISTRATION",
+            "title": "Registro de operador UAS",
+            "holder": null,
+            "issuer": null,
+            "doc_number": null,
+            "expires_on": "2028-01-31",
+            "confirmed": true,
+            "crew_member_id": null,
+            "equipment_id": null,
+            "valid_on_flight_date": true,
+            "note": "consta vigente hasta el 2028-01-31"
+          }
+        ],
+        "gaps": []
+      }
+    ]
+  }
+}

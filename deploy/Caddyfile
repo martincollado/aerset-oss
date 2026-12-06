@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Reverse proxy with automatic HTTPS (Let's Encrypt). SITE_ADDRESS is the public hostname (set by
+# compose.yml from PUBLIC_HOST) and ACME_EMAIL the address Let's Encrypt writes to. Point the DNS A/AAAA
+# record of PUBLIC_HOST at this machine, and open 80 and 443, before the first start.
+#
+# Caddy REPLACES any X-Forwarded-* a client sends (no trusted proxies are declared), which is what the
+# web image relies on: it accepts any Host only because this is the single way in.
+{
+	email {$ACME_EMAIL}
+}
+
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# The public, read-only MCP server (streamable HTTP): do not buffer.
+	handle /mcp* {
+		reverse_proxy mcp:8004 {
+			flush_interval -1
+		}
+	}
+
+	# Everything else (pages, /api/auth, uploads) is the web app; it reaches the API by itself.
+	handle {
+		reverse_proxy web:3000
+	}
+}

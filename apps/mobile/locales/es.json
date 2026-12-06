@@ -1,0 +1,16 @@
+{
+  "ios": {
+    "CFBundleDisplayName": "Aerset",
+    "NSCameraUsageDescription": "Para leer el código QR que enlaza la app con tu estudio y las etiquetas QR de tu equipo en un rodaje, para hacer las fotos de un parte de suceso o de un spot de la comunidad, y para grabar, sin sonido, el vídeo del sitio antes de despegar en Rodando.",
+    "NSFaceIDUsageDescription": "Para que la credencial de tu estudio solo salga del llavero cuando el sistema te reconoce al abrir la app.",
+    "NSPhotoLibraryUsageDescription": "Para adjuntar a un parte de suceso o a un spot de la comunidad una foto que ya tengas en el carrete, o para elegir el vídeo del sitio antes de despegar en Rodando.",
+    "NSLocationWhenInUseUsageDescription": "Para cruzar el punto donde estás con las zonas UAS de ENAIRE y con la previsión.",
+    "NSLocationAlwaysAndWhenInUseUsageDescription": "Para grabar la ruta a pie hasta un spot con el móvil en el bolsillo, solo mientras grabas.",
+    "NSLocationAlwaysUsageDescription": "Para grabar la ruta a pie hasta un spot con el móvil en el bolsillo, solo mientras grabas.",
+    "NSMicrophoneUsageDescription": "Para que puedas preguntar en voz alta al asistente durante el rodaje («Preguntar» en Rodando en vivo) y mandar notas de voz de hasta 20 s a tu tripulación por la torre. Solo graba mientras mantienes pulsado el botón: la pregunta se pasa a texto para contestarte y la nota la oye tu tripulación de ese rodaje.",
+    "NSSpeechRecognitionUsageDescription": "Para pasar a texto la pregunta que haces en voz alta al asistente durante el rodaje («Preguntar» en Rodando en vivo). Solo escucha mientras mantienes pulsado el botón."
+  },
+  "android": {
+    "app_name": "Aerset"
+  }
+}

@@ -1,0 +1,419 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Breadcrumb from '@/components/Breadcrumb.astro';
+import SpotPicker from '@/components/spots/SpotPicker';
+import Studio from '@/layouts/Studio.astro';
+import { ApiError, api } from '@/lib/api';
+import { errorMessage, num } from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * Correcting a spot of your own (issue #211).
+ *
+ * `PUT /v1/spots/{id}` had existed since day one and **no screen called it**:
+ * whoever published with a typo in the name, or with the pin a hundred metres
+ * to the left, had no way out. This is that way out.
+ *
+ * ## A screen of its own and not a form inside the card
+ *
+ * The card is what ANYBODY reads —the same URL serves somebody else's spot— and
+ * is already long: verdict, photos, route, reviews. Putting the whole form
+ * inside would duplicate it to show it to one person. The echo of `nuevo.astro`
+ * is deliberate: the same fields, in the same order and with the same numerals,
+ * because whoever corrects something looks for it where they wrote it.
+ *
+ * ## The PUT REPLACES the row, so what is not shown gets SENT BACK
+ *
+ * `SpotIn` is the whole body, not a patch: an absent field is not preserved, it
+ * is set to null. The form does not show the video, nor the take-off point, nor
+ * its flags —the create form does not ask for them either—, so they are read
+ * from the spot and sent back as they are. Without this, fixing an accent would
+ * silently erase the video somebody posted through the API. It is the same rule
+ * as `update_flight`: **an edit cannot rewrite what it is not looking at.**
+ *
+ * ## Moving the pin is the only thing that recalculates the airspace
+ *
+ * And it still is (#195: there is no scheduled refresh, on purpose). It is the
+ * API that decides by comparing the coordinate, not this screen; what the map
+ * does do is show the NEW verdict before saving, which is what `SpotPicker` was
+ * written for — its `initialLat`/`initialLon` had been documented since then
+ * as «editing an existing spot» and had not one single caller.
+ */
+interface SpotDetail {
+  id: string;
+  slug: string;
+  name: string;
+  lat: number;
+  lon: number;
+  description: string | null;
+  notes: string | null;
+  takeoff_lat: number | null;
+  takeoff_lon: number | null;
+  takeoff_flags: string[];
+  takeoff_notes: string | null;
+  environment: string[];
+  drone_types: string[];
+  obstacles: string[];
+  cautions: string[];
+  best_time: string[];
+  access_modes: string[];
+  access_minutes: number | null;
+  access_difficulty: number | null;
+  access_notes: string | null;
+  video_provider: string | null;
+  video_id: string | null;
+  mine: boolean;
+}
+
+/** The six tag groups the form draws from the vocabulary. */
+type TagField =
+  | 'access_modes'
+  | 'environment'
+  | 'drone_types'
+  | 'obstacles'
+  | 'cautions'
+  | 'best_time';
+
+interface Vocabulary {
+  access_modes: Record<string, string>;
+  environment: Record<string, string>;
+  drone_types: Record<string, string>;
+  obstacles: Record<string, string>;
+  cautions: Record<string, string>;
+  best_time: Record<string, string>;
+  takeoff_flags: Record<string, string>;
+}
+
+const { slug } = Astro.params;
+const token = Astro.locals.session.token;
+/**
+ * In what convention this person writes numbers (issue #226, migration 0096).
+ *
+ * From the SESSION, and it travels to `num()` on the way in — the same locale
+ * the value has to be painted back with.
+ *
+ * **The COORDINATES do not take it, and that is the written exception.** They
+ * are read with whatever separator was typed and painted back with a DOT: a
+ * coordinate is not a quantity somebody reads, it is a code transcribed into
+ * ENAIRE and into the Ministry's form, and `SpotPicker`'s map writes that same
+ * field from JavaScript with a dot. That does not depend on anybody's language.
+ * See the header of `packages/numbers`.
+ *
+ * The same read carries this screen's WORDS (issue #226, phase 3), out of the
+ * block it SHARES with `spots/nuevo.astro` — one form, one block. The `label:`
+ * inside each `num()` reads the same entry the field prints, for the reason
+ * written there.
+ */
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioSpotForm');
+
+// The card is fetched BEFORE handling the POST, and not for convenience: it is
+// where the fields the form does not show and has to send back whole come from.
+let spot: SpotDetail | null = null;
+try {
+  spot = await api.get<SpotDetail>(`/v1/spots/${slug}`, token);
+} catch {
+  return new Response(copy.notFound, { status: 404 });
+}
+
+// The real frontier is the 0029 policy —somebody else's PUT matches no row—
+// and this is only about not showing a form that is not going to be able to
+// save. 404 and not 403: another person's spot card does exist, the screen to
+// correct it does not.
+if (!spot.mine) return new Response(copy.notFound, { status: 404 });
+
+/**
+ * The video, sent back as a canonical URL and NEVER as the bare id.
+ *
+ * `parse_video` accepts a loose id, but decides the provider by its shape: eleven
+ * characters is YouTube and digits only is Vimeo. A YouTube id that happened to
+ * be eleven digits would be stored as Vimeo — changing a video's platform just
+ * by sending it back. With the whole URL the provider travels written down.
+ */
+const videoUrl =
+  spot.video_id && spot.video_provider === 'vimeo'
+    ? `https://vimeo.com/${spot.video_id}`
+    : spot.video_id
+      ? `https://www.youtube.com/watch?v=${spot.video_id}`
+      : null;
+
+let error: string | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  try {
+    const lat = num(fd, 'lat', { label: copy.picker.lat, min: -90, max: 90 });
+    const lon = num(fd, 'lon', { label: copy.picker.lon, min: -180, max: 180 });
+    // Same guard as the upload screen: BLANK is not unreadable, so `num()`
+    // answers `null` in silence and the refusal used to come from the API's
+    // model, in English and naming no field (wave 66). A spot without its point
+    // cannot be classified, so the screen says so itself.
+    if (lat === null || lon === null) throw new ApiError(422, copy.pointRequired);
+    // The six tag groups are only DRAWN when the vocabulary could be read, and
+    // a group that is not on the page posts nothing — so the PUT, which
+    // replaces the spot, wiped every tag on a save made while the vocabulary
+    // was down (2026-10-02 sweep). `vocab` travels with the groups; without it
+    // the stored tags go back as they are, like `takeoff_flags` below.
+    const drawn = fd.has('vocab');
+    const tagsOf = (field: TagField): string[] =>
+      drawn ? fd.getAll(field).map(String) : [...(spot?.[field] ?? [])];
+    await api.put(
+      `/v1/spots/${spot.id}`,
+      {
+        name: String(fd.get('name') ?? '').trim(),
+        lat,
+        lon,
+        description: String(fd.get('description') ?? '').trim() || null,
+        notes: String(fd.get('notes') ?? '').trim() || null,
+        takeoff_notes: String(fd.get('takeoff_notes') ?? '').trim() || null,
+        access_modes: tagsOf('access_modes'),
+        access_minutes: num(fd, 'access_minutes', {
+          label: copy.walkMinutes,
+          integer: true,
+          min: 0,
+          max: 600,
+          locale,
+        }),
+        access_difficulty: num(fd, 'access_difficulty', {
+          label: copy.difficultyLabel,
+          integer: true,
+          min: 1,
+          max: 5,
+          locale,
+        }),
+        access_notes: String(fd.get('access_notes') ?? '').trim() || null,
+        environment: tagsOf('environment'),
+        drone_types: tagsOf('drone_types'),
+        obstacles: tagsOf('obstacles'),
+        cautions: tagsOf('cautions'),
+        best_time: tagsOf('best_time'),
+        // What the form does NOT show, sent back as it is. See the header.
+        takeoff_lat: spot.takeoff_lat,
+        takeoff_lon: spot.takeoff_lon,
+        takeoff_flags: spot.takeoff_flags,
+        video: videoUrl,
+      },
+      token,
+    );
+    // The slug is NOT recalculated when the name changes (the API does not
+    // touch it), so the card's address is still this one. It is the same
+    // decision as a studio's slug: a published address does not break itself.
+    return Astro.redirect(`/studio/spots/${spot.slug}?ok=updated`);
+  } catch (e) {
+    error = errorMessage(e, locale);
+  }
+}
+
+let vocabulary: Vocabulary | null = null;
+try {
+  vocabulary = await api.get<Vocabulary>(`/v1/public/spots/vocabulary?locale=${locale}`, token);
+} catch {
+  /* with no vocabulary the form still serves for the essentials */
+}
+
+// The scale and the five groups are the SAME entry the create form reads — they
+// were written out twice before, and the two copies are exactly what the shared
+// block exists to stop. The numerals stay here: they are identity, and the two
+// screens carry the same ones on purpose.
+const GROUPS: { field: keyof Vocabulary; n: string; title: string; help?: string }[] = [
+  { field: 'drone_types', n: '04', title: copy.groups.droneTypes },
+  { field: 'environment', n: '05', title: copy.groups.environment },
+  {
+    field: 'obstacles',
+    n: '06',
+    title: copy.groups.obstacles,
+    help: copy.groups.obstaclesHelp,
+  },
+  { field: 'cautions', n: '07', title: copy.groups.cautions },
+  { field: 'best_time', n: '08', title: copy.groups.bestTime },
+];
+
+/** What was already ticked, by field. */
+const marcado: Record<string, string[]> = {
+  drone_types: spot.drone_types,
+  environment: spot.environment,
+  obstacles: spot.obstacles,
+  cautions: spot.cautions,
+  best_time: spot.best_time,
+};
+---
+
+<Studio title={`${copy.editTitleBefore}${spot.name}`} section="mapa">
+  <Breadcrumb
+    section="mapa"
+    trail={[
+      { label: spot.name, href: `/studio/spots/${spot.slug}` },
+      { label: copy.editHeading },
+    ]}
+  />
+  <h1 class="mt-4 text-3xl tracking-tight uppercase md:text-4xl">{copy.editHeading}</h1>
+  <p class="mt-4 max-w-[70ch] text-sm text-muted-foreground">{copy.editLead}</p>
+
+  {
+    error && (
+      <p class="mt-6 rounded-md border border-destructive/40 bg-destructive/5 p-3 font-mono text-sm text-destructive">
+        {error}
+      </p>
+    )
+  }
+
+  <form method="POST" class="mt-10 grid gap-10 lg:grid-cols-[1.2fr_1fr]">
+    {vocabulary && <input type="hidden" name="vocab" value="1" />}
+    <div>
+      <h2 class="text-meta text-muted-foreground">
+        <span>// 01&nbsp;&nbsp;</span>{copy.whereLabel}
+      </h2>
+      <div class="mt-4">
+        <SpotPicker
+          client:load
+          initialLat={spot.lat}
+          initialLon={spot.lon}
+          copy={copy.picker}
+          locale={locale}
+        />
+      </div>
+    </div>
+
+    <div>
+      <h2 class="text-meta text-muted-foreground">
+        <span>// 02&nbsp;&nbsp;</span>{copy.whatLabel}
+      </h2>
+      <div class="mt-4 space-y-5">
+        <label>
+          {copy.name}
+          <input type="text" name="name" required minlength="3" maxlength="120" value={spot.name} />
+        </label>
+        <label>
+          {copy.description}
+          <textarea name="description" rows="4" placeholder={copy.descriptionPlaceholder}
+            >{spot.description ?? ''}</textarea
+          >
+        </label>
+        <label>
+          {copy.takeoffNotes}
+          <input
+            type="text"
+            name="takeoff_notes"
+            placeholder={copy.optional}
+            value={spot.takeoff_notes ?? ''}
+          />
+        </label>
+        <label>
+          {copy.notes}
+          <input type="text" name="notes" placeholder={copy.optional} value={spot.notes ?? ''} />
+        </label>
+      </div>
+    </div>
+
+    <fieldset class="lg:col-span-2">
+      <legend class="text-meta text-muted-foreground">
+        <span>// 03&nbsp;&nbsp;</span>{copy.accessLabel}
+      </legend>
+      <p class="mt-2 text-sm text-muted-foreground">
+        {copy.accessNoteEditBefore}<strong class="font-medium text-foreground"
+          >{copy.accessPoints}</strong
+        >{copy.accessNoteEditAfter}
+      </p>
+
+      <div class="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+        {
+          vocabulary &&
+            Object.entries(vocabulary.access_modes).map(([valor, label]) => (
+              <label class="flex cursor-pointer items-center gap-2.5 normal-case">
+                <input
+                  type="checkbox"
+                  name="access_modes"
+                  value={valor}
+                  checked={spot!.access_modes.includes(valor)}
+                  class="size-4 shrink-0"
+                />
+                <span class="text-sm text-foreground">{label}</span>
+              </label>
+            ))
+        }
+      </div>
+
+      <div class="mt-6 grid gap-5 sm:grid-cols-2">
+        <label>
+          {copy.walkMinutes}
+          <input
+            type="text"
+            name="access_minutes"
+            inputmode="numeric"
+            placeholder={copy.optional}
+            value={spot.access_minutes ?? ''}
+          />
+        </label>
+        <label>
+          {copy.accessNotes}
+          <input
+            type="text"
+            name="access_notes"
+            placeholder={copy.optional}
+            value={spot.access_notes ?? ''}
+          />
+        </label>
+      </div>
+
+      {/* No alpha, unlike its twin in the create form: `text-…/70` gives 2,71:1
+          in light with the type at 10 px (`DESIGN.md`), and the ceiling of
+          `test_text_contrast.py` can only come down. */}
+      <p class="text-meta mt-6 text-muted-foreground">{copy.difficultyLabel}</p>
+      <div class="mt-3 grid gap-px overflow-hidden rounded-lg border border-border bg-border">
+        {
+          copy.scale.map((rung, i) => (
+            <label class="flex cursor-pointer items-start gap-3 bg-card p-4 normal-case">
+              <input
+                type="radio"
+                name="access_difficulty"
+                value={i + 1}
+                checked={spot!.access_difficulty === i + 1}
+                class="mt-0.5 size-4 shrink-0"
+              />
+              <span>
+                <span class="text-sm text-foreground">
+                  {i + 1} · {rung.label}
+                </span>
+                <span class="mt-1 block text-sm text-muted-foreground">{rung.description}</span>
+              </span>
+            </label>
+          ))
+        }
+      </div>
+    </fieldset>
+
+    {
+      vocabulary &&
+        GROUPS.map((group) => (
+          <fieldset class="lg:col-span-2">
+            <legend class="text-meta text-muted-foreground">
+              <span>// {group.n}&nbsp;&nbsp;</span>
+              {group.title}
+            </legend>
+            {group.help && <p class="mt-2 text-sm text-muted-foreground">{group.help}</p>}
+            <div class="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+              {Object.entries(vocabulary![group.field]).map(([valor, label]) => (
+                <label class="flex cursor-pointer items-center gap-2.5 normal-case">
+                  <input
+                    type="checkbox"
+                    name={group.field}
+                    value={valor}
+                    checked={(marcado[group.field] ?? []).includes(valor)}
+                    class="size-4 shrink-0"
+                  />
+                  <span class="text-sm text-foreground">{label}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ))
+    }
+
+    <div class="lg:col-span-2 flex flex-wrap items-center gap-4">
+      <button type="submit" class="btn-primary">{copy.saveChanges}</button>
+      {/* A link and not a button: cancelling sends nothing, and a `<button>`
+          with no `type` inside a form is its submit button. */}
+      <a href={`/studio/spots/${spot.slug}`} class="btn-line">{copy.cancel}</a>
+    </div>
+  </form>
+</Studio>

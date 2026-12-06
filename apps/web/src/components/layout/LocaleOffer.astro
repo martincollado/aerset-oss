@@ -1,0 +1,143 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { LOCALE_NAMES, type Locale } from '@/lib/i18n';
+import type { LocaleOfferMessages } from '@/lib/i18n/messages';
+
+interface Props {
+  /** The language being SERVED right now. The dismiss records this one. */
+  current: Locale;
+  /** The language being OFFERED, i.e. the one the browser asked for. */
+  offered: Locale;
+  /**
+   * The words, read out of the OFFERED locale's catalogue and never out of the
+   * page's — the whole reason the band exists is the reader who cannot read the
+   * page it is sitting on. `LocaleOfferMessages` argues it at length.
+   */
+  copy: LocaleOfferMessages;
+  /**
+   * The form to POST to, when the act is writing the ACCOUNT (the studio).
+   *
+   * **Its presence is the discriminator**, and that is what makes one band serve
+   * two surfaces honestly: out on the marketing web the act is «go to that address
+   * and remember it», which is a link to `/idioma/<locale>`, and inside the studio
+   * it is «write my account's language», which is a POST through the one writer.
+   *
+   * It is `/studio/cuenta` and nothing else: that page's `intent=idioma` handler
+   * is the one caller of `rememberLocale`, which is the single writer of
+   * `user."preferredLanguage"`. A band with a writer of its own would be the
+   * second writer that `test_account_language_web.py` exists to forbid, and the
+   * two would drift with no error anywhere — the only symptom being a mail in the
+   * wrong language.
+   */
+  action?: string;
+}
+
+const { current, offered, copy, action } = Astro.props;
+
+/**
+ * Both marketing buttons go through `/idioma/<locale>`, and THE ACCEPT ESPECIALLY.
+ *
+ * The first version of this band linked the accept straight at the translated
+ * address, and driving it in a browser is what caught it: pressing «Read it in
+ * English» took the reader to `/en/precios` and recorded NOTHING, so the band came
+ * back on the next page and on the next visit, asking somebody a question they had
+ * already answered. The endpoint renders the path in the chosen language itself,
+ * so the destination is identical — what changes is that the answer is kept.
+ */
+const choose = (locale: Locale) =>
+  `/idioma/${locale}?next=${encodeURIComponent(Astro.url.pathname)}`;
+---
+
+{/*
+  THE OFFER BAND (wave 81, rule A6 of the i18n dossier).
+
+  `Accept-Language` raises it and `Accept-Language` never redirects. That header
+  says how somebody configured a browser years ago, so acting on it stops a German
+  speaker in Spain from reading the Spanish page even when they want to, and it is
+  a recognised SEO mistake besides (§2.5). What it may do is OFFER — and an offer
+  needs somewhere to be put, which is what this is.
+
+  ## Where it sits, and why not at the top
+
+  Bottom left, over the page and out of the flow. Three things make that the only
+  free corner: the marketing navbar FLOATS (`fixed`, right-aligned, `z-50`), so a
+  band in flow at the top would be under it; the beta banner's height is a fixed
+  3,5 rem that `/spots` subtracts from `100svh` and the navbar offsets itself by,
+  so inserting anything above it moves two other measurements; and MapLibre's
+  attribution — which may not be covered — sits bottom RIGHT.
+
+  Out of the flow also means it shifts nothing: a band that pushed the page down
+  would move the hero of every page for a reader who has not asked for anything
+  yet.
+
+  ## Both buttons are ordinary links or ordinary forms, and it needs no JavaScript
+
+  The dismiss is not a script that hides a node: it RECORDS. Out here it writes the
+  cookie with the CURRENT language (an act, «this one»), and in the studio it
+  writes that same choice into the account — which is what stops the band coming
+  back on the next page and what makes «no thanks» mean something. A dismiss that
+  only hid the band would ask the same question on every page of the site.
+*/}
+{/* Inside the studio (`action` set) the bottom-left corner is the rail's footer
+    since #301 — the face and the theme —, so on a desktop the band stands just
+    past the rail's open width instead of covering the account row. */}
+<section
+  aria-label={copy.label}
+  class:list={[
+    'fixed bottom-4 left-4 z-40 print:hidden max-w-[min(28rem,calc(100vw-2rem))] rounded-[3px] border border-border bg-card text-card-foreground shadow-[0_10px_30px_-10px_oklch(0_0_0_/_0.35)]',
+    action && 'md:left-[17rem]',
+  ]}
+>
+  <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+    <p class="text-sm">{copy.lead}{LOCALE_NAMES[offered]}.</p>
+    {/* THE ACCEPT CARRIES A FRAME AND THE DISMISS DOES NOT (owner's report,
+        2026-09-11: «las acciones parecen texto plano»). `.btn-line` and not
+        `.btn-primary`: this band is not the reason the page exists, and a fill
+        here would call louder than whatever the reader actually came for. The
+        dismiss stays quiet, which is the level the rule leaves for cancelling. */}
+    <div class="text-meta flex flex-wrap items-center gap-3">
+      {
+        action === undefined ? (
+          <>
+            {/* `rel="nofollow"`: the canonical pointer at a translation is the
+                `hreflang` in the head, and it has not moved. */}
+            <a href={choose(offered)} rel="nofollow" class="btn-line">
+              {copy.accept}{LOCALE_NAMES[offered]}
+            </a>
+            <a href={choose(current)} rel="nofollow" class="text-muted-foreground hover:text-foreground">
+              {copy.keep}{LOCALE_NAMES[current]}
+            </a>
+          </>
+        ) : (
+          <>
+            {/* `data-astro-reload` on both: the whole document's language changes,
+                so a view transition that swapped the body would leave the `<html
+                lang>` and the chrome of the old language in place. It is also
+                what stops the ClientRouter eating the PRG redirect, which is the
+                trap of #101 that `/studio/cuenta` already writes down. */}
+            <form method="POST" action={action} data-astro-reload class="contents">
+              <input type="hidden" name="intent" value="idioma" />
+              <input type="hidden" name="locale" value={offered} />
+              {/* Where to come back to: the screen this band was raised on, and
+                  not the account page. The handler validates it against `/studio`
+                  — a redirect target that comes from a form is a redirector
+                  unless it is checked. */}
+              <input type="hidden" name="next" value={Astro.url.pathname} />
+              <button type="submit" class="btn-line">
+                {copy.accept}{LOCALE_NAMES[offered]}
+              </button>
+            </form>
+            <form method="POST" action={action} data-astro-reload class="contents">
+              <input type="hidden" name="intent" value="idioma" />
+              <input type="hidden" name="locale" value={current} />
+              <input type="hidden" name="next" value={Astro.url.pathname} />
+              <button type="submit" class="text-muted-foreground hover:text-foreground">
+                {copy.keep}{LOCALE_NAMES[current]}
+              </button>
+            </form>
+          </>
+        )
+      }
+    </div>
+  </div>
+</section>

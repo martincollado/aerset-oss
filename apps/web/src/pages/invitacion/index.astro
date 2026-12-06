@@ -1,0 +1,237 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import SignInProviders from '@/components/SignInProviders.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Access from '@/layouts/Access.astro';
+import { accountLocale } from '@/lib/account-language';
+import { devAuthBypassActive } from '@/lib/config';
+import { CONTACT_EMAIL } from '@/lib/constants';
+import { dateFormatter } from '@/lib/dates';
+import { chosenLocale, DEFAULT_LOCALE, LOCALE_COOKIE } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+import { invitableRoles, invitationsFor } from '@/lib/invitaciones';
+import { rememberActiveOrganization } from '@/lib/organizaciones';
+
+/**
+ * Where whoever holds an invitation and has not yet entered any studio lands
+ * (issue #60).
+ *
+ * ## Why this screen exists and not a 409
+ *
+ * An account created from a team invitation does NOT start its own studio
+ * (`auth.ts::getsOwnStudio`), so between the signup and the acceptance there is
+ * a while with a session and no active organization. Without this page, that
+ * while is the `409 The account has no organization yet` on every screen of the
+ * studio, which is literally the dead end `ensureOrganizationOf` exists to
+ * avoid. The middleware sends here.
+ *
+ * **The while cures itself**: the invitation expires in 48 h or is rejected, and
+ * on the next sign-in the account starts its studio like any other one.
+ *
+ * ## It accepts nothing: it enumerates and links
+ *
+ * Accepting is a POST and lives in `/invitacion/<id>`, where you can see which
+ * studio it is and with what role. Repeating the button here would be a second
+ * place to accept, and one of the two would end up without the confirmation.
+ *
+ * ## Its language is the ACCOUNT's, and that is a reclassification (issue #226)
+ *
+ * Appendix E1 filed this among the five «second round» pages — «reached only
+ * from a mail, and the mails are Spanish» — and re-measuring it on 2026-08-21
+ * showed that is not how anybody gets here: `middleware.ts` redirects an account
+ * that HAS a session and has no organization, so there is always a row of
+ * migration 0096 to read. So it reads `preferredLanguage` and hands the result
+ * to `Access.astro`, exactly as the studio does.
+ *
+ * **It never carries a prefix and it cannot**: the address is in `PLATFORM_ONLY`
+ * and the middleware decides by raw path, so `/en/invitacion` would be a page
+ * that asks for no session — which is what `test_i18n_routing_boundaries.py`
+ * exists to make impossible.
+ *
+ * The signed-out branch has no row to read, so it reads the reader's CHOICE: the
+ * `ae_lang` cookie somebody set by pressing «English» on the public web (owner
+ * decision of 2026-10-31), and Spanish when they never pressed anything. Only the
+ * cookie: a header says how a browser was configured and may only be OFFERED
+ * (rule A6), an offer needs somewhere to put it, and this screen's job in that
+ * branch is one sentence and a sign-in button. The choice only decides what is
+ * shown here; it never moves anybody.
+ */
+export const prerender = false;
+
+// Imported here and not at the top, as in `session.ts` and `salir.ts`: the
+// module opens a Postgres pool on load.
+const { auth, createPersonalOrganization, firstOrganizationOf } = await import('@/lib/auth');
+const session = await auth.api.getSession({ headers: Astro.request.headers });
+const email = session?.user.email ?? null;
+const locale = session
+  ? await accountLocale(session.user.id)
+  : (chosenLocale(Astro.cookies.get(LOCALE_COOKIE)?.value) ?? DEFAULT_LOCALE);
+const copy = copyFor(locale, 'invitations');
+
+/**
+ * THE WAY OUT OF THE DEAD END, and it needs explaining because it looks spare.
+ *
+ * An account with no organization and no live invitation is reachable: the
+ * invitation was revoked, expired or was rejected from another tab AFTER the
+ * session was born. `ensureOrganizationOf` only runs when the session is
+ * created, so until the next sign-in that person bounces between `/studio` and
+ * this screen. Here they get the button that fixes it: their own studio, which
+ * is what they would have had if they had not arrived by an invitation.
+ *
+ * It is done with a POST and not on its own — a GET that creates an organization
+ * is fired by any link scanner, and the rule is written in `salir.ts`.
+ */
+/**
+ * **Only whoever has NO studio**, and the check is not cosmetic: without it,
+ * anybody with a session who reaches this address creates a SECOND organization
+ * with one click, and there is no screen in the product to choose between the
+ * two.
+ *
+ * **MEMBERSHIP is what is asked about, and not only the active organization,
+ * since issue #184.** Since somebody can be removed from a studio there is a
+ * second way of getting here with none: whoever has just been removed has their
+ * session moved to the oldest organization left to them and to `NULL` when none
+ * is left (`afterRemoveMember`). The two questions agree nearly always and part
+ * exactly in the case that matters: whoever had TWO studios and leaves one keeps
+ * the other, so an `activeOrganizationId` empty for an instant cannot be the
+ * only reason to offer them opening a third one.
+ */
+const noStudio = !!session && !(await firstOrganizationOf(session.user.id));
+
+let failure: string | null = null;
+if (Astro.request.method === 'POST' && session && noStudio) {
+  try {
+    const orgId = await createPersonalOrganization(
+      session.user.id,
+      session.user.name || session.user.email.split('@')[0],
+    );
+    // Creating the organization is not enough: the session still points at
+    // none, and the middleware would send here again. `setActiveOrganization` is
+    // what moves it, and its headers bring the refreshed session cookie — they
+    // are forwarded just as in `salir.ts`, because losing them leaves the cookie
+    // talking about a state that no longer is.
+    const { headers } = await auth.api.setActiveOrganization({
+      body: { organizationId: orgId },
+      headers: Astro.request.headers,
+      returnHeaders: true,
+    });
+    // And it is written down, because moving the session does not survive
+    // closing it (issue #185): without this, whoever has just opened their own
+    // studio from here would land on the oldest one again next time. It makes no
+    // difference here while there is only one; the rule is that EVERY place that
+    // moves the active organization remembers it, and this is one of the three.
+    await rememberActiveOrganization(session.user.id, orgId);
+    const out = Astro.redirect('/studio', 303);
+    for (const cookie of headers.getSetCookie()) out.headers.append('set-cookie', cookie);
+    return out;
+  } catch (e) {
+    // The log line is English like every other one in this repository, and now
+    // it also has to be: a Spanish sentence inside a migrated file is exactly
+    // what `test_i18n_skeleton` sweeps for, and it cannot tell a log from copy.
+    console.error('own_studio_creation_failed_from_invitation', e);
+    failure = copy.createFailed;
+  }
+}
+
+/** Read by address and not by session: it is the same query that decides
+ *  whether the account starts its own studio, so the two cannot be parted. */
+const invitations = email ? await invitationsFor(email) : [];
+// The date is written in the account's convention too: a screen served in
+// English that prints «14 de agosto» is half a translation, and `dates.ts` has
+// taken the locale as a parameter since the first bite of the pages phase.
+const dateFmt = dateFormatter('dayMonthTime', locale);
+const roles = invitableRoles(locale);
+---
+
+<Access
+  title={copy.title}
+  description={copy.description}
+  step={copy.step}
+  headA={copy.headA}
+  headB={copy.headB}
+  locale={locale}
+>
+  {
+    !email ? (
+      <>
+        <p class="max-w-[40ch] text-sm leading-relaxed text-muted-foreground">
+          {copy.signInBefore}<strong class="text-foreground">{copy.signInStrong}</strong>{
+            copy.signInAfter
+          }
+        </p>
+        {devAuthBypassActive ? (
+          <p class="border border-border px-3.5 py-2.5 font-mono text-[14px] uppercase leading-relaxed tracking-[0.08em] text-muted-foreground">
+            {copy.bypassNotice}
+          </p>
+        ) : (
+          <SignInProviders next="/invitacion" verb={copy.signInVerb} />
+        )}
+      </>
+    ) : invitations.length > 0 ? (
+      <>
+        <p class="max-w-[40ch] text-sm leading-relaxed text-muted-foreground">
+          {copy.pendingBefore}<span class="font-mono text-foreground">{email}</span>{
+            copy.pendingAfter
+          }
+        </p>
+        <ul class="w-full space-y-px">
+          {invitations.map((inv) => (
+            <li class="border-t border-border/60 py-3 first:border-t-0">
+              <a
+                href={`/invitacion/${inv.id}`}
+                class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"
+              >
+                <span class="text-foreground underline underline-offset-4">{inv.estudio}</span>
+                <span class="font-mono text-[13px] uppercase tracking-[0.08em] text-muted-foreground">
+                  {roles.find((r) => r.value === inv.role)?.label ?? inv.role}{copy.expiresOn}{
+                    dateFmt.format(inv.caducaEl)
+                  }
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </>
+    ) : (
+      <>
+        {/* No live invitations and no studio: either it expired, or it was
+            already accepted in another tab. Nobody is accused and what happens
+            on signing in again is said, the only actionable thing. */}
+        <p class="max-w-[40ch] text-sm leading-relaxed text-muted-foreground">
+          {copy.noneBefore}<span class="font-mono text-foreground">{email}</span>{copy.noneAfter}
+        </p>
+        {noStudio ? (
+          <>
+            <p class="max-w-[40ch] text-sm leading-relaxed text-muted-foreground">
+              {copy.ownStudioLead}
+            </p>
+            {failure && (
+              <p class="border border-destructive px-3.5 py-2.5 text-[14px] leading-relaxed text-destructive">
+                {failure}
+              </p>
+            )}
+            <form method="POST">
+              <button type="submit" class="btn-access">
+                <span data-access-label>{copy.createStudio}</span>
+                <span class="ml-auto font-mono text-sm">→</span>
+              </button>
+            </form>
+          </>
+        ) : (
+          <p class="max-w-[40ch] text-sm leading-relaxed text-muted-foreground">
+            {copy.alreadyHaveBefore}<a
+              href="/studio"
+              class="text-foreground underline underline-offset-4">/studio</a
+            >{copy.alreadyHaveAfter}
+          </p>
+        )}
+        <a
+          href={`mailto:${CONTACT_EMAIL}`}
+          class={studioButtonVariants({ variant: 'row' })}
+        >
+          {copy.writeToUs}
+        </a>
+      </>
+    )
+  }
+</Access>

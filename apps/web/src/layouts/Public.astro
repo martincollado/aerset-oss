@@ -1,0 +1,158 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ThemeToggle from '@/components/ThemeToggle.astro';
+import Base from '@/layouts/Base.astro';
+import { ANALYTICS_ID } from '@/lib/config';
+import { localeFromPath, pathIn } from '@/lib/i18n';
+import { sharedFor } from '@/lib/i18n/messages';
+
+/**
+ * Chrome for the Aerset product site (marketing + pricing).
+ * Tenant portfolios use Portfolio.astro instead: a client visiting an agency's
+ * page must not see Aerset's marketing navigation.
+ *
+ * ## What actually mounts this, measured
+ *
+ * Five files and no others: the two public forms (`/lista-de-espera`,
+ * `/contacto`) and their three second rounds. It is a second, much older and
+ * much smaller chrome than `Marketing.astro`'s — three links and a footer line —
+ * and merging the two would be a redesign inside a translation diff, which is
+ * the thing appendix E3 refused to do for «cuenta de google». So it keeps its
+ * shape and joins the catalogue as its own slice.
+ *
+ * ## Why THIS shell may carry a language and `Base.astro` may not
+ *
+ * The same line the access batch drew for `Access.astro`: this shell is painted
+ * around a PUBLIC address, and a public address can carry its language inside
+ * it — that is what makes it linkable and indexable. `Base` also serves
+ * `/p/<slug>` and the studio, whose languages are the tenant's commercial
+ * decision and the person's account preference respectively, and neither of
+ * those is in a URL.
+ *
+ * The locale is read from the PATH, so the pages that have not been ported keep
+ * passing nothing and getting Spanish, exactly as before.
+ *
+ * ## The addresses are localised, and `/studio` is the one that is not
+ *
+ * `pathIn` resolves each link in the locale of the page, falling back to the
+ * Spanish page where no translation exists. It is the D4 finding again — a
+ * wordmark with a bare `href="/"` walks an English reader out of their
+ * language, and it stays invisible until a second language exists on a page
+ * that paints it. `/studio` is deliberately left bare: the studio is served in
+ * the language of the ACCOUNT (migration 0096) and a prefix there is what
+ * `test_i18n_routing_boundaries.py` exists to make impossible.
+ */
+
+interface Props {
+  title: string;
+  description?: string;
+  /**
+   * The same page in the other locales, for `<link rel="alternate" hreflang>`.
+   *
+   * It has to be emitted in `<head>`, which only a layout owns — a page cannot
+   * inject there — which is why the prop is here and not in the page. Same
+   * shape and same reason as `Marketing.astro`.
+   */
+  alternates?: readonly { locale: string; href: string; isDefault?: boolean }[];
+}
+
+const { title, description, alternates } = Astro.props;
+const path = Astro.url.pathname;
+
+/**
+ * The language of THIS document, from the address and never from the person.
+ *
+ * A page that has not been ported passes nothing and still gets `es`, because
+ * its address carries no prefix — which is the routing decision of #226 and the
+ * reason none of the twenty-odd Spanish pages had to be touched.
+ */
+const locale = localeFromPath(path);
+const t = sharedFor(locale).publicShell;
+
+const nav = [
+  { href: pathIn(locale, '/'), label: t.navProduct },
+  { href: pathIn(locale, '/precios'), label: t.navPricing },
+  // NOT localised, and the absence is the decision: see the header.
+  { href: '/studio', label: t.navSignIn },
+];
+---
+
+<Base title={title} description={description} lang={locale} alternates={alternates} analytics>
+  <header class="border-b border-border">
+    {/* The wordmark and the nav used to sit on one row with no gap: below
+        ~400px they touched and the nav ran past the edge, so every marketing
+        page scrolled sideways. They stack on a phone and share a row from sm. */}
+    <div
+      class="mx-auto flex max-w-[1200px] flex-col gap-3 px-6 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:py-5"
+    >
+      <div class="flex items-center justify-between gap-4">
+        <a
+          href={pathIn(locale, '/')}
+          class="font-mono text-lg font-medium tracking-[0.22em] whitespace-nowrap"
+        >
+          AERSET
+        </a>
+        {/* On a phone the toggle rides with the wordmark so the links get the
+            whole second row. */}
+        <span class="sm:hidden"><ThemeToggle locale={locale} /></span>
+      </div>
+      <nav
+        class="-mx-6 flex items-center gap-5 overflow-x-auto px-6 sm:mx-0 sm:gap-6 sm:overflow-visible sm:px-0 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {
+          nav.map((item) => (
+            <a
+              href={item.href}
+              class={`whitespace-nowrap font-mono text-sm uppercase transition-colors duration-[120ms] hover:text-foreground ${
+                path === item.href ? 'text-foreground' : 'text-muted-foreground'
+              }`}
+            >
+              {item.label}
+            </a>
+          ))
+        }
+        <span class="hidden sm:inline"><ThemeToggle locale={locale} /></span>
+      </nav>
+    </div>
+  </header>
+
+  <main class="flex-1">
+    <slot />
+  </main>
+
+  <footer class="border-t border-border">
+    <div
+      class="mx-auto flex max-w-[1200px] flex-col gap-3 px-6 py-8 font-mono text-sm text-muted-foreground md:flex-row md:items-center md:justify-between"
+    >
+      {/* The wordmark is identity and does not travel to a translator: only the
+          line after the em dash is copy. Same rule as the `// NN` numeral. */}
+      <span>Aerset — {t.footerTagline}</span>
+      <span>
+        <a href={pathIn(locale, '/precios')} class="hover:text-foreground">{t.footerPricing}</a>
+        <span aria-hidden="true"> · </span>
+        <a href="/studio" class="hover:text-foreground">{t.footerSignIn}</a>
+        <span aria-hidden="true"> · </span>
+        {/* Issue #216: it was a `mailto:` to the CONTACT_EMAIL constant, and
+            before that an address of ANOTHER brand inherited from the layout
+            this came out of. Now it goes to the page, for the same reason as
+            the marketing footer: a `mailto:` next to a validated form is the
+            door that skips the validation, and in THIS layout it was painted
+            right under the form. `info@` still exists and is still named
+            inside the page itself when the form cannot be painted. */}
+        <a href={pathIn(locale, '/contacto')} class="hover:text-foreground">{t.footerContact}</a>
+        {
+          ANALYTICS_ID && (
+            <>
+              <span aria-hidden="true"> · </span>
+              {/* Withdrawing the permission has to cost the same as giving
+                  it. It only appears if there is something to consent to. */}
+              <button type="button" data-abrir-cookies class="cursor-pointer uppercase hover:text-foreground">
+                {t.footerCookies}
+              </button>
+            </>
+          )
+        }
+      </span>
+    </div>
+  </footer>
+</Base>

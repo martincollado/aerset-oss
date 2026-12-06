@@ -1,0 +1,1330 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatDecimals } from '@numbers';
+import ActionButton from '@/components/ActionButton.astro';
+import ActionPanel from '@/components/ActionPanel.astro';
+import Flash from '@/components/Flash.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import { toneFor } from '@/components/spots/difficulty';
+import SpotMiniMap from '@/components/spots/SpotMiniMap.astro';
+import Studio from '@/layouts/Studio.astro';
+import { ApiError, api, upload } from '@/lib/api';
+import { formatDate } from '@/lib/dates';
+import { errorMessage, fieldValue, num, type Submitted, str, submittedValues } from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+import { decodificaPolilinea } from '@/lib/polilinea';
+
+/**
+ * A spot's full card — what an account pays for.
+ *
+ * Here is ALL of the verdict, not just the colour of the pin: which zones sit
+ * above, with which floor, which protected areas, which aerodrome and how far.
+ * And always with its date, because a classification with no date is a legal
+ * claim and this product makes none.
+ */
+interface SpotDetail {
+  id: string;
+  slug: string;
+  name: string;
+  lat: number;
+  lon: number;
+  difficulty: string;
+  verification: string;
+  description: string | null;
+  notes: string | null;
+  takeoff_lat: number | null;
+  takeoff_lon: number | null;
+  takeoff_notes: string | null;
+  environment: string[];
+  drone_types: string[];
+  obstacles: string[];
+  cautions: string[];
+  best_time: string[];
+  access_modes: string[];
+  access_minutes: number | null;
+  access_difficulty: number | null;
+  access_notes: string | null;
+  classification: Record<string, unknown>;
+  classified_at: string | null;
+  created_at: string;
+  author: string | null;
+  /** Only when that person has their public page switched on. */
+  author_handle: string | null;
+  mine: boolean;
+  rating_avg: number | null;
+  rating_count: number;
+}
+
+const { slug } = Astro.params;
+const token = Astro.locals.session.token;
+/** In what convention this person writes numbers (issue #226, migration 0096).
+ *  From the SESSION, and it goes to BOTH halves: `num()` on the way in and
+ *  `formatDecimals()` on the way out. See the header of `equipo/index.astro`. */
+const locale = Astro.locals.session.locale;
+/**
+ * And the WORDS of the card, in that same language (issue #226, phase 2).
+ *
+ * One locale for the two halves, resolved once: a screen that read the number
+ * convention from the session and its sentences from a literal would print
+ * «12,5 km» under an English heading. What is NOT here is anything the spot's
+ * author wrote, anything the API answers, and the airspace tone of
+ * `difficulty.ts` — that table is one single copy shared by four surfaces.
+ */
+const copy = copyFor(locale, 'studioSpot');
+let error: string | null = null;
+/** WHICH form failed, so only ITS panel comes back open (issue #255). */
+let failed: string | null = null;
+/**
+ * And what was TYPED in it (issue #255, wave 63).
+ *
+ * Eight intents post to this screen and three carry fields: the report, the
+ * review and the two uploads —whose FILE cannot be handed back by any server—.
+ * The two constants below split the submission by the same intent that reopens
+ * each form, so nothing is repopulated from another one's.
+ */
+let submitted: Submitted | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const intent = String(fd.get('intent') ?? '');
+  try {
+    const id = String(fd.get('id') ?? '');
+    if (intent === 'rate') {
+      await api.post(
+        `/v1/spots/${id}/rating`,
+        {
+          // It comes from a group of radios from 1 to 5, so today it cannot
+          // carry a comma; it goes through the same place as the rest so there is
+          // no second parser somebody copies onto a field that does carry one (#178).
+          rating: num(fd, 'rating', {
+            label: copy.rating.fieldName,
+            integer: true,
+            min: 1,
+            max: 5,
+            locale,
+          }),
+          comment: String(fd.get('comment') ?? '').trim() || null,
+          flew_on: String(fd.get('flew_on') ?? '') || null,
+        },
+        token,
+      );
+      return Astro.redirect(`/studio/spots/${slug}?ok=saved`);
+    }
+    if (intent === 'reclassify') {
+      // POST and NEVER a GET, even though it creates nothing: the link
+      // scanners of many mailboxes open everything that arrives, and here a
+      // robot's click calls ENAIRE, Google Geocoding —billed per call— and
+      // Open-Meteo, and charges the cost to the tenant of whoever holds the
+      // session. Same asymmetry as `/lista-de-espera` and as accepting an invite.
+      await api.post(`/v1/spots/${id}/reclassify`, {}, token);
+      return Astro.redirect(`/studio/spots/${slug}?ok=recomprobado#espacio-aereo`);
+    }
+    if (intent === 'track') {
+      const file = fd.get('file');
+      if (!(file instanceof File) || file.size === 0) {
+        throw new ApiError(400, copy.errors.pickAGpx);
+      }
+      const out = new FormData();
+      out.append('file', file, file.name);
+      await upload(`/v1/spots/${id}/tracks`, out, token);
+      return Astro.redirect(`/studio/spots/${slug}?ok=track`);
+    }
+    if (intent === 'photo') {
+      const file = fd.get('file');
+      if (!(file instanceof File) || file.size === 0) {
+        throw new ApiError(400, copy.errors.pickAnImage);
+      }
+      const out = new FormData();
+      out.append('file', file, file.name);
+      await upload(`/v1/spots/${id}/photos`, out, token);
+      return Astro.redirect(`/studio/spots/${slug}?ok=photo`);
+    }
+    if (intent === 'photo-delete') {
+      await api.del(`/v1/spots/photos/${String(fd.get('photo_id') ?? '')}`, token);
+      return Astro.redirect(`/studio/spots/${slug}?ok=saved`);
+    }
+    if (intent === 'track-delete') {
+      await api.del(`/v1/spots/tracks/${String(fd.get('track_id') ?? '')}`, token);
+      return Astro.redirect(`/studio/spots/${slug}?ok=saved`);
+    }
+    if (intent === 'spot-delete') {
+      // Withdrawing it is HARD and has no way back: the API takes the card,
+      // its photos, its route and the reviews other people left. What survives
+      // are the points already paid, and `/studio/spots`'s history says so.
+      await api.del(`/v1/spots/${id}`, token);
+      // To «Tus aportaciones» and not to the map: this URL has just stopped
+      // existing, and the page of whoever deletes is where it can be checked
+      // that their points are still there.
+      return Astro.redirect(
+        `/studio/spots?ok=deleted${str(fd, 'name') ? `&que=${encodeURIComponent(str(fd, 'name'))}` : ''}`,
+      );
+    }
+    if (intent === 'report') {
+      await api.post(
+        `/v1/spots/${id}/report`,
+        {
+          reason: String(fd.get('reason') ?? 'otro'),
+          detail: String(fd.get('detail') ?? '').trim() || null,
+        },
+        token,
+      );
+      return Astro.redirect(`/studio/spots/${slug}?ok=saved`);
+    }
+    if (intent === 'block') {
+      // The author is named by the SPOT and never by a user id: this API does
+      // not publish one, and `author_handle` is deliberately empty for anybody
+      // with their public profile switched off — who can be blocked too.
+      await api.post('/v1/spots/blocks', { spot: slug }, token);
+      // To «Comunidad» and not back here: this card has just stopped existing
+      // for this person, so returning would be a 404 one redirect later.
+      //
+      // **And the address was `/studio/mapa`, which IS a 404** — measured in
+      // wave 80 while going over the `?ok=` keys nobody reads
+      // (`borrado-dossier.md` §6.4, and this is a fifth case that list did not
+      // have). There is no route at `/studio/mapa`: «Comunidad» is
+      // `/studio/spots/mapa` and `studio-nav.ts` says so. So the whole of
+      // blocking an author —which is guideline 1.2 and the reason migration
+      // 0121 exists— ended on an error page, and `?ok=blocked` was unread for
+      // the plainest possible reason: nothing was there to read it.
+      return Astro.redirect('/studio/spots/mapa?ok=blocked');
+    }
+  } catch (e) {
+    error = errorMessage(e, locale);
+    failed = intent;
+    submitted = submittedValues(fd);
+  }
+}
+
+interface Track {
+  id: string;
+  name: string;
+  point_count: number | null;
+  distance_m: number | null;
+  size_bytes: number;
+  created_at: string;
+  mine: boolean;
+  polyline: string | null;
+}
+
+let spot: SpotDetail | null = null;
+try {
+  spot = await api.get<SpotDetail>(`/v1/spots/${slug}`, token);
+} catch {
+  return new Response(copy.notFound, { status: 404 });
+}
+
+interface Photo {
+  id: string;
+  width: number | null;
+  height: number | null;
+  caption: string | null;
+}
+
+// The photos come from the panel's public payload: it is the same data and so
+// there are no two places that can say different things about the same photo.
+let photos: Photo[] = [];
+try {
+  photos = (await api.get<{ photos: Photo[] }>(`/v1/public/spots/${slug}/panel`, token)).photos;
+} catch {
+  /* with no photos the card is still whole */
+}
+
+// The tracks go apart and not inside the card: they are files, and putting
+// them in the detail response would force reading them even if nobody looks.
+let tracks: Track[] = [];
+try {
+  tracks = await api.get<Track[]>(`/v1/spots/${spot.id}/tracks`, token);
+} catch {
+  /* with no tracks the card is still whole */
+}
+
+/**
+ * The reviews: what had been stored since day one and nobody read.
+ *
+ * `author_name` at `null` is NOT a failure — it is somebody with the public
+ * page off, and the section paints it as «Anónimo». The API sends nobody's
+ * `user_id`, so here there is no way to undo that decision, not even by
+ * accident.
+ */
+interface Review {
+  id: string;
+  rating: number;
+  comment: string | null;
+  flew_on: string | null;
+  created_at: string;
+  author_name: string | null;
+  author_handle: string | null;
+  mine: boolean;
+}
+interface Resenas {
+  total: number;
+  average: number | null;
+  distribution: { stars: number; count: number }[];
+  items: Review[];
+}
+
+/** One page of reviews, the same one the API serves. */
+const PER_PAGE = 20;
+// Paged through the URL and not with JavaScript: the card is served HTML, and
+// a list that only grows with a script stops existing for whoever arrives with
+// the tab half loaded.
+const from = Math.max(0, Number(Astro.url.searchParams.get('resenas') ?? 0) || 0);
+let resenas: Resenas = { total: 0, average: null, distribution: [], items: [] };
+try {
+  resenas = await api.get<Resenas>(
+    `/v1/spots/${spot.id}/ratings?limit=${PER_PAGE}&offset=${from}`,
+    token,
+  );
+} catch {
+  /* with no reviews the card is still whole */
+}
+const maxReparto = Math.max(1, ...resenas.distribution.map((d) => d.count));
+
+/**
+ * The slugs the database stores are NOT what gets shown.
+ *
+ * The first version painted `v.replace(/_/g, ' ')`, so the card said
+ * «estabilizado» and «puesta sol» instead of «Dron estabilizado» and «Ideal para
+ * puesta de sol». The vocabulary with the real labels is already served by the
+ * API out of `aerset_domain.spots`; using it is the difference between a card
+ * and a dump of the table.
+ */
+type Vocabulary = Record<string, Record<string, string>>;
+let vocabulary: Vocabulary = {};
+try {
+  vocabulary = await api.get<Vocabulary>(`/v1/public/spots/vocabulary?locale=${locale}`, token);
+} catch {
+  /* with no vocabulary it falls back to the slug, ugly but legible */
+}
+const labelOf = (field: string, value: string): string =>
+  vocabulary[field]?.[value] ?? value.replace(/_/g, ' ');
+
+/**
+ * The scale, the same as the form. A number with no sentence compares nothing.
+ *
+ * The NUMBER is what the API stores and it is not copy; what each rung says is,
+ * so the five sentences come from the catalogue and this table is only the
+ * mapping between the two. Written out rather than derived so that a language
+ * short of one rung does not compile.
+ */
+const ACCESS_SCALE: Record<number, { name: string; detail: string }> = {
+  1: copy.access.scale.effortless,
+  2: copy.access.scale.easy,
+  3: copy.access.scale.moderate,
+  4: copy.access.scale.demanding,
+  5: copy.access.scale.hard,
+};
+
+// The tone comes from `difficulty.ts` and no longer from a local copy: this
+// card, `/studio/volar`'s tile and the map's legend carried three tables whose
+// text had already diverged (issue #221). And the verdict arrives ALREADY
+// degraded from the API, so a `libre` stored without its three checks lands here
+// as `desconocido` — the rule lives in `aerset_domain.spots.displayable_verdict`
+// and has no mirror in TypeScript, on purpose.
+// The LOCALE travels with it since 2026-08-24: the six labels and the six
+// explanations are per language now, and a card whose every other sentence came
+// from the catalogue while the verdict stayed Spanish is the half-translation
+// `PlanNotice` already cost once.
+const tone = toneFor(spot.difficulty, locale);
+
+/**
+ * Can it be checked again? (issue #221)
+ *
+ * Only when the verdict is `desconocido`, which since this issue means BOTH
+ * things at once: the classification really failed, or it was stored without the
+ * three checks and the API degraded it on serving. One single condition for the
+ * two cases because to whoever looks they are the same: no check is on record.
+ *
+ * It is not offered over a verdict that WAS checked, and that is deliberate:
+ * #195 decided there is no refresh and this button does not reopen it — a
+ * «recomprobar» button on every card would be a refresh by hand, with its call
+ * to three third parties per press, without the accounting decision that issue
+ * left written down. What is fixed here is a gap, not a date being refreshed.
+ */
+const unchecked = spot.difficulty === 'desconocido';
+
+const razones = (spot.classification?.reasons as string[] | undefined) ?? [];
+const zonas = (spot.classification?.zones as Record<string, unknown>[] | undefined) ?? [];
+const protegidas =
+  (spot.classification?.protected_areas as Record<string, unknown>[] | undefined) ?? [];
+const aerodromo = spot.classification?.nearest_aerodrome as Record<string, unknown> | null;
+const judgementHeight = spot.classification?.judged_at_height_m as number | undefined;
+
+/**
+ * The approach route, decoded HERE and not in the browser.
+ *
+ * The polyline arrives encoded and simplified from the API — it was computed
+ * once, when the GPX was uploaded. While the card asked the static maps API for
+ * an image it travelled as it was inside `path=enc:`; since MapLibre draws the
+ * map (issue #212) it has to be translated into coordinates, and that is done on
+ * the server: what the screen needs is a geometry, and sending the encoded text
+ * down would put the decoder into the browser bundle of the only page that uses
+ * it.
+ */
+const drawnTrack = tracks.find((t) => t.polyline)?.polyline ?? null;
+const trackPoints = drawnTrack ? decodificaPolilinea(drawnTrack) : null;
+
+/** Where pressing the map leads. It is a URL, not an API: no key, no request. */
+const enMaps = `https://www.google.com/maps/search/?api=1&query=${spot.lat},${spot.lon}`;
+
+const checkedOn = spot.classified_at
+  ? formatDate(spot.classified_at, 'dayMonthYearLong', locale)
+  : null;
+
+/** Short date, the reviews' one. No time: nobody picked a place by the minute. */
+const shortDate = (iso: string) => formatDate(iso, 'dayMonthYear', locale);
+
+/**
+ * Is it asking for confirmation to withdraw it? (issue #211)
+ *
+ * It lives in the URL and not in the browser's `confirm()`, which is the rule
+ * from `DESIGN.md`: a native dialog is crossed with Enter without being read,
+ * and here what sits on the other side are OTHER people's reviews and photos. It
+ * lives in the URL and not in an island because this screen has none and is not
+ * going to open one just to paint two buttons.
+ *
+ * **The link that opens it is a GET and does nothing**, which is the half that
+ * matters: it is the same asymmetry as `/lista-de-espera/confirmar`. What
+ * deletes is the POST.
+ */
+const borrando = spot.mine && (Astro.url.searchParams.has('borrar') || failed === 'spot-delete');
+/** The other panel: reporting exists because we publish without reviewing. */
+const reportando = Astro.url.searchParams.has('reportar') || failed === 'report';
+
+/** The third panel, and the only one that is not about the SPOT but about the
+ *  person who wrote it. Same shape as the other two: the state lives in the URL
+ *  and never in a native dialog. */
+const bloqueando = !spot.mine && (Astro.url.searchParams.has('bloquear') || failed === 'block');
+
+const reportSubmitted = failed === 'report' ? submitted : null;
+const rateSubmitted = failed === 'rate' ? submitted : null;
+const here = `/studio/spots/${spot.slug}`;
+
+/**
+ * WHICH photograph and WHICH route are asking for their second press (wave 80).
+ *
+ * **The two halves of the product disagreed about the same object and this is
+ * the half that was wrong.** `SpotSheet.tsx` has asked twice for a photograph
+ * and for a GPX since wave 71 and this screen deleted both on the first press
+ * (`borrado-dossier.md` §6.2) — over community bytes that are not ours to lose:
+ * a photograph is somebody's trip and the route is the costliest contribution
+ * this product collects. The sentences are the phone's own, word for word.
+ *
+ * The state lives in the URL and never in a native `confirm()` —crossed with
+ * Enter without being read— exactly as the withdrawal panel above it, and the
+ * anchor brings the scroll back to the piece being deleted, which in a card
+ * this long is the difference between confirming what you meant and confirming
+ * the photograph underneath.
+ */
+const deletingPhoto = Astro.url.searchParams.get('borrar-foto');
+const deletingTrack = Astro.url.searchParams.get('borrar-ruta');
+---
+
+{/* `mapa` and not `spots`: this card can be anybody's spot, so it belongs to
+    Comunidad and not to «Tus aportaciones». With `spots` the row would have
+    marked a section different from the one the crumb just below names. */}
+<Studio title={spot.name} section="mapa">
+  {/* The crumb goes back to the MAP since 2026-08-07, not `/studio/spots`.
+      «Comunidad» became the map that day, and leaving the word pointing at your
+      own page would have been worse than before: this card can be anybody's
+      spot, and «going back» to your own contributions from another's spot does
+      not lead where you were. The map does — it is where you arrive from. That
+      is exactly what `section="mapa"` builds here: the second crumb IS the map. */}
+  <PageHeader
+    n="01"
+    kicker={`${spot.lat.toFixed(5)}, ${spot.lon.toFixed(5)}`}
+    title={spot.name}
+    section="mapa"
+    trail={[{ label: spot.name }]}
+    tight
+  >
+    {/* The row of actions. NONE of them is the primary one, and that is the
+        decision: what somebody does most on a spot is rate it and upload a
+        photo, and both of those live in the card itself, where the thing they
+        talk about is. Filling one of these buttons would point the eye at
+        «Retirar». */}
+    <div slot="acciones" class="flex flex-wrap items-center gap-3">
+      {/* The same URL as the map's: two copies drift apart, and this is the
+          way out for whoever cannot load the map. */}
+      <a href={enMaps} target="_blank" rel="noopener noreferrer" class="btn-line"
+        >{copy.openInMaps}<span aria-hidden="true">&nbsp;↗</span></a
+      >
+      <ActionButton panel="reportar" label={copy.report.summary} open={reportando} />
+      {/* Beside «Denunciar», because they are the two halves of the same
+          moment — one asks us to look at the spot, the other stops YOU seeing
+          its author. Never on your own card. */}
+      {!spot.mine && (
+        <ActionButton panel="bloquear" label={copy.block.summary} open={bloqueando} />
+      )}
+      {
+        spot.mine && (
+          <>
+            <a href={`/studio/spots/${spot.slug}/editar`} class="btn-line">
+              {copy.edit}
+              {/* It goes to ANOTHER screen of the product, so it carries the →.
+                  DESIGN.md, «Jerarquía de acciones» (b). */}
+              <span aria-hidden="true">→</span>
+            </a>
+            <ActionButton panel="borrar" label={copy.withdraw} open={borrando} />
+          </>
+        )
+      }
+    </div>
+  </PageHeader>
+
+  {/* Withdrawing. The button that opens this is a GET and deletes nothing; the
+      destructive one lives inside, below what it takes down — which is the
+      point, because the costly part is not yours: it is other people's reviews
+      and photos. */}
+  {
+    spot.mine && (
+      <ActionPanel
+        id="borrar"
+        n="02"
+        title={copy.removal.kicker}
+        open={borrando}
+        closeHref={here}
+      >
+        {error && failed === 'spot-delete' && (
+          <p class="mb-6 rounded-md border border-destructive/40 bg-destructive/5 p-3 font-mono text-sm text-destructive">
+        {error}
+      </p>
+        )}
+        <ul class="max-w-[70ch] space-y-1.5 text-sm text-muted-foreground">
+          <li>· {copy.removal.cardGone}</li>
+          {photos.length > 0 && (
+            <li>
+              ·{' '}
+              {photos.length === 1
+                ? `${copy.removal.photosOneBefore}${photos.length}${copy.removal.photosOneAfter}`
+                : `${copy.removal.photosManyBefore}${photos.length}${copy.removal.photosManyAfter}`}
+            </li>
+          )}
+          {tracks.length > 0 && (
+            <li>
+              ·{' '}
+              {tracks.length === 1
+                ? `${copy.removal.tracksOneBefore}${tracks.length}${copy.removal.tracksOneAfter}`
+                : `${copy.removal.tracksManyBefore}${tracks.length}${copy.removal.tracksManyAfter}`}
+            </li>
+          )}
+          {resenas.total > 0 && (
+            <li>
+              ·{' '}
+              {resenas.total === 1
+                ? `${copy.removal.ratingsOneBefore}${resenas.total}${copy.removal.ratingsOneAfter}`
+                : `${copy.removal.ratingsManyBefore}${resenas.total}${copy.removal.ratingsManyAfter}`}
+            </li>
+          )}
+          {/* And what does NOT happen, which is as much part of the decision:
+              the ledger is history and is not rewritten. */}
+          <li class="text-foreground">· {copy.removal.pointsStay}</li>
+        </ul>
+        <div class="mt-6 flex flex-wrap items-center gap-3">
+          <form method="POST">
+            <input type="hidden" name="intent" value="spot-delete" />
+            <input type="hidden" name="name" value={spot.name} />
+            <input type="hidden" name="id" value={spot.id} />
+            <button type="submit" class="btn-danger">
+              {copy.removal.confirm}
+            </button>
+          </form>
+          <a href={here} class="btn-line">{copy.cancel}</a>
+        </div>
+      </ActionPanel>
+    )
+  }
+
+  {/* Reporting exists because we publish without reviewing. Without this door,
+      that decision would be reckless instead of deliberate. */}
+  <ActionPanel
+    id="reportar"
+    n="03"
+    title={copy.report.summary}
+    open={reportando}
+    closeHref={here}
+  >
+    {/* The error goes INSIDE the panel it came from (issue #255). This screen
+        posts eight intents and only two have a panel; the rest keep their
+        message in the body, below. */}
+    {error && failed === 'report' && (
+      <p class="mb-6 rounded-md border border-destructive/40 bg-destructive/5 p-3 font-mono text-sm text-destructive">
+        {error}
+      </p>
+    )}
+    <form method="POST">
+      <input type="hidden" name="intent" value="report" />
+      <input type="hidden" name="id" value={spot.id} />
+      <label>
+        {copy.report.reasonLabel}
+        {/* The VALUES are the vocabulary the API stores and they do not
+            move; what is read is what changes language. */}
+        <select name="reason" required>
+          {
+            (
+              [
+                ['peligroso', copy.report.reasons.dangerous],
+                ['ilegal', copy.report.reasons.illegal],
+                ['inexacto', copy.report.reasons.inaccurate],
+                ['duplicado', copy.report.reasons.duplicate],
+                ['spam', copy.report.reasons.spam],
+                ['otro', copy.report.reasons.other],
+              ] as const
+            ).map(([value, label]) => (
+              <option value={value} selected={fieldValue(reportSubmitted, null, 'reason') === value}>
+                {label}
+              </option>
+            ))
+          }
+        </select>
+      </label>
+      <label>
+        {copy.report.detailLabel}
+        <textarea name="detail" rows="3" placeholder={copy.optional}
+          >{fieldValue(reportSubmitted, null, 'detail')}</textarea
+        >
+      </label>
+      <button type="submit" class="btn-line col-span-full justify-self-start">
+        {copy.report.submit}
+      </button>
+    </form>
+  </ActionPanel>
+
+  {/* Blocking is a harder action than reporting and its confirm says so: the
+      button is `btn-danger` and «Cancelar» is the plain link beside it, exactly
+      as the withdrawal panel above. What it does NOT do is announce anything —
+      that half is copy, not markup. */}
+  {
+    !spot.mine && (
+      <ActionPanel
+        id="bloquear"
+        n="04"
+        title={copy.block.summary}
+        open={bloqueando}
+        closeHref={here}
+      >
+        {error && failed === 'block' && (
+          <p class="mb-6 rounded-md border border-destructive/40 bg-destructive/5 p-3 font-mono text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        <ul class="max-w-[70ch] space-y-1.5 text-sm text-muted-foreground">
+          <li>· {copy.block.whatGoes}</li>
+          <li>· {copy.block.notTold}</li>
+          <li class="text-foreground">· {copy.block.reversible}</li>
+        </ul>
+        <div class="mt-6 flex flex-wrap items-center gap-3">
+          <form method="POST">
+            <input type="hidden" name="intent" value="block" />
+            <button type="submit" class="btn-danger">
+              {copy.block.confirm}
+            </button>
+          </form>
+          <a href={here} class="btn-line">{copy.cancel}</a>
+        </div>
+      </ActionPanel>
+    )
+  }
+
+  <Flash locale={locale} />
+  {
+    error && failed !== 'report' && failed !== 'spot-delete' && failed !== 'block' && (
+      <p class="mt-6 rounded-md border border-destructive/40 bg-destructive/5 p-3 font-mono text-sm text-destructive">
+        {error}
+      </p>
+    )
+  }
+
+  {/* The map and the verdict side by side. With the 1fr sidebar gone the map
+      would have taken the whole width — a place is not read better at 1.400 px,
+      and the verdict is what you look at WHILE looking at the map. Measured at
+      1.440, 1.024 and 375 px. */}
+  {/* ADR-058: the map and the airspace card are the grid's TWO children. They
+      used to sit inside a single wrapper, so «side by side» was one column with
+      an empty track next to it from lg up. */}
+  <div class="mt-10 grid items-start gap-10 lg:grid-cols-2">
+      {/* Where it is, before anything else. A card for a place with no image
+          of it forces opening another tab to understand what is being discussed.
+          There is still nothing to drag —the map is `interactive: false` and the
+          click is the outer link's—, but since issue #212 we draw it ourselves:
+          it was the product's last image billed per request. */}
+      <SpotMiniMap
+        lat={spot.lat}
+        lon={spot.lon}
+        name={spot.name}
+        color={tone.color}
+        track={trackPoints}
+        href={enMaps}
+        locale={locale}
+      />
+
+    <div>
+      <h2 id="espacio-aereo" class="text-meta text-muted-foreground">
+        <span>// 05&nbsp;&nbsp;</span>{copy.airspace.label}
+      </h2>
+      <div class="mt-4 rounded-lg border border-border bg-card p-6">
+        <p class="text-meta flex items-center gap-2 text-muted-foreground">
+          <span
+            aria-hidden="true"
+            class="inline-block size-2.5 rounded-full"
+            style={`background-color:${tone.color}`}></span>
+          {tone.label}
+        </p>
+        <p class="mt-3 text-sm text-muted-foreground">{tone.hint}</p>
+
+        {
+          razones.length > 0 && (
+            <ul class="mt-4 space-y-1.5 border-t border-border pt-4">
+              {razones.map((r) => (
+                <li class="text-sm text-muted-foreground">· {r}</li>
+              ))}
+            </ul>
+          )
+        }
+
+        {
+          zonas.length > 0 && (
+            <div class="mt-5 border-t border-border pt-4">
+              <p class="text-meta text-muted-foreground">{copy.airspace.zonesLabel}</p>
+              <ul class="mt-2 space-y-1">
+                {zonas.map((z) => (
+                  <li class="font-mono text-sm text-muted-foreground">
+                    {String(z.name ?? z.identifier ?? '—')}
+                    {z.lower != null &&
+                      `${copy.airspace.zoneFloorBefore}${z.lower} ${z.lower_reference ?? ''}`}
+                    {z.applies_at_height === false && copy.airspace.zoneOutOfReach}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )
+        }
+
+        {
+          protegidas.length > 0 && (
+            <div class="mt-5 border-t border-border pt-4">
+              <p class="text-meta text-muted-foreground">{copy.airspace.protectedLabel}</p>
+              <ul class="mt-2 space-y-1">
+                {protegidas.map((a) => (
+                  <li class="text-sm text-muted-foreground">{String(a.name ?? '—')}</li>
+                ))}
+              </ul>
+            </div>
+          )
+        }
+
+        {
+          aerodromo && (
+            <div class="mt-5 border-t border-border pt-4">
+              <p class="text-meta text-muted-foreground">{copy.airspace.aerodromeLabel}</p>
+              <p class="mt-2 text-sm text-muted-foreground">
+                {String(aerodromo.name ?? '—')} ·{' '}
+                {formatDecimals(Number(aerodromo.distance_km ?? 0), 1, '—', locale)} km
+              </p>
+            </div>
+          )
+        }
+
+        {/* The date is NOT a detail: a classification without it reads as a
+            present fact, and airspace changes. */}
+        <p class="text-meta mt-5 border-t border-border pt-4 text-muted-foreground">
+          {
+            checkedOn
+              ? `${copy.airspace.checkedOnBefore}${checkedOn}${judgementHeight ? `${copy.airspace.heightBefore}${judgementHeight}${copy.airspace.heightAfter}` : ''}`
+              : copy.airspace.notChecked
+          }{copy.airspace.notLegalAdvice}
+        </p>
+
+        {/* The way out of «Sin comprobar» (issue #221).
+
+            Anybody with a session can press it and not only whoever uploaded the
+            spot: the classification is the only column of this row that is not
+            its author's content —our engine computes it over a public
+            coordinate—, and leaving it in their hands leaves everybody else
+            staring for ever at a gap nobody can fill.
+
+            No `destructive` and no fill: nothing here is broken and nothing
+            stops anybody flying, there is a check that is missing. It is the
+            register of `PlanNotice`, applied to something that is not a fault. */}
+        {
+          unchecked && (
+            <form method="POST" class="mt-4 border-t border-border pt-4">
+              <input type="hidden" name="intent" value="reclassify" />
+              <input type="hidden" name="id" value={spot.id} />
+              <button type="submit" class="btn-line">
+                {copy.airspace.recheck}
+              </button>
+              <p class="text-meta mt-2 text-muted-foreground">{copy.airspace.recheckNote}</p>
+            </form>
+          )
+        }
+      </div>
+    </div>
+  </div>
+
+  {/* La ficha: what this place IS, in the words of its author's own
+      vocabulary. It was a 1fr column of five stacked cards; at full width it is
+      a grid, so «Ideal para» and «Precauciones» are read side by side instead
+      of one under the other after a scroll. */}
+  <div class="mt-12">
+    <h2 class="text-meta text-muted-foreground">
+      <span>// 06&nbsp;&nbsp;</span>{copy.sidebar.label}
+    </h2>
+    {/* ADR-058: how many cards the ficha has depends on what the author
+        filled in (up to six), so the tracks are auto-fit: few cards fill the row,
+        and 22rem makes six read as 3 + 3 rather than 4 + 2. What a partial last
+        row is left with is the author's data. */}
+    <div
+      class="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] gap-4"
+      data-allow-partial-row="the ficha's cards are what the author filled in"
+    >
+      <div class="rounded-lg border border-border bg-card p-5">
+        <dl class="space-y-2 text-sm">
+          <div class="flex justify-between gap-4">
+            <dt class="text-muted-foreground">{copy.sidebar.statusLabel}</dt>
+            <dd class="text-foreground">
+              {spot.verification === 'unverified'
+                ? copy.sidebar.unverified
+                : copy.sidebar.verified}
+            </dd>
+          </div>
+          {
+            spot.rating_count > 0 && (
+              <div class="flex justify-between gap-4">
+                <dt class="text-muted-foreground">{copy.sidebar.ratingLabel}</dt>
+                <dd class="text-foreground">
+                  {formatDecimals(spot.rating_avg, 1, '—', locale)} / 5 · {spot.rating_count}
+                </dd>
+              </div>
+            )
+          }
+          {
+            spot.author && (
+              <div class="flex justify-between gap-4">
+                <dt class="text-muted-foreground">{copy.sidebar.uploadedBy}</dt>
+                {/* A link only if that person has their page switched on.
+                    Whoever does not still appears in the signature, but cannot
+                    be followed anywhere at all. */}
+                <dd class="text-foreground">
+                  {spot.author_handle ? (
+                    <a href={`/u/${spot.author_handle}`} class="underline underline-offset-4">
+                      {spot.author}
+                    </a>
+                  ) : (
+                    spot.author
+                  )}
+                </dd>
+              </div>
+            )
+          }
+        </dl>
+      </div>
+
+      {
+        [
+          { titulo: copy.sidebar.goodFor, campo: 'drone_types', valores: spot.drone_types },
+          { titulo: copy.sidebar.environment, campo: 'environment', valores: spot.environment },
+          { titulo: copy.sidebar.obstacles, campo: 'obstacles', valores: spot.obstacles },
+          { titulo: copy.sidebar.cautions, campo: 'cautions', valores: spot.cautions },
+          { titulo: copy.sidebar.bestTime, campo: 'best_time', valores: spot.best_time },
+        ]
+          .filter((b) => b.valores.length > 0)
+          .map((bloque) => (
+            <div class="rounded-lg border border-border bg-card p-5">
+              <p class="text-meta text-muted-foreground">{bloque.titulo}</p>
+              <ul class="mt-3 space-y-1.5">
+                {bloque.valores.map((v) => (
+                  <li class="text-sm text-muted-foreground">· {labelOf(bloque.campo, v)}</li>
+                ))}
+              </ul>
+            </div>
+          ))
+      }
+    </div>
+  </div>
+
+  {/* How you get there. It is half the decision: a viewpoint 40 minutes away
+      with the backpack is not the same plan as one where you park beside it. */}
+  {
+        (spot.access_modes.length > 0 || spot.access_difficulty) && (
+          <div class="mt-10">
+            <h2 class="text-meta text-muted-foreground">
+              <span>// 07&nbsp;&nbsp;</span>{copy.access.label}
+            </h2>
+            <div class="mt-4 rounded-lg border border-border bg-card p-6">
+              {spot.access_difficulty && ACCESS_SCALE[spot.access_difficulty] && (
+                <>
+                  <p class="font-display text-xl tracking-tight">
+                    {spot.access_difficulty} · {ACCESS_SCALE[spot.access_difficulty].name}
+                  </p>
+                  <p class="mt-2 text-sm text-muted-foreground">
+                    {ACCESS_SCALE[spot.access_difficulty].detail}
+                  </p>
+                </>
+              )}
+
+              <dl class="mt-5 grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
+                {spot.access_modes.length > 0 && (
+                  <div>
+                    <dt class="text-meta text-muted-foreground">{copy.access.modesLabel}</dt>
+                    <dd class="mt-1.5 text-sm text-muted-foreground">
+                      {spot.access_modes.map((m) => labelOf('access_modes', m)).join(' · ')}
+                    </dd>
+                  </div>
+                )}
+                {spot.access_minutes != null && (
+                  <div>
+                    <dt class="text-meta text-muted-foreground">{copy.access.walkLabel}</dt>
+                    <dd class="mt-1.5 text-sm text-muted-foreground">
+                      {spot.access_minutes === 0
+                        ? copy.access.parkAtThePoint
+                        : `${spot.access_minutes} min`}
+                    </dd>
+                  </div>
+                )}
+              </dl>
+
+              {spot.access_notes && (
+                <p class="mt-4 border-t border-border pt-4 text-sm text-muted-foreground">
+                  {spot.access_notes}
+                </p>
+              )}
+            </div>
+          </div>
+        )
+      }
+
+      {/* The photos, BEFORE everything else: it is what makes somebody decide
+          to go. The first is the cover and shows at double size — whoever
+          uploads four photos has one that is THE photo, and in a uniform grid
+          none stands out. */}
+      <div class="mb-10">
+        <h2 class="text-meta text-muted-foreground">
+          <span>// 08&nbsp;&nbsp;</span>{copy.photos.label}
+        </h2>
+
+        {
+          photos.length > 0 && (
+            /* ADR-058: the first photo is the cover (2×2 of a 3-column bento).
+               ALONE it would leave a third of the row empty, so a single photo
+               takes the whole row, in a wider frame so it is not a wall. */
+            <div
+              class="mt-4 grid gap-3 sm:grid-cols-3"
+              data-allow-partial-row="a photo gallery: how many photos follow the cover is the data"
+            >
+              {photos.map((foto, i) => (
+                <figure
+                  id={`foto-${foto.id}`}
+                  class={
+                    i !== 0 ? '' : photos.length === 1 ? 'sm:col-span-full' : 'sm:col-span-2 sm:row-span-2'
+                  }
+                >
+                  <a href={`/api/spots/foto/${foto.id}`} target="_blank" rel="noopener noreferrer">
+                    <img
+                      src={`/api/spots/foto/${foto.id}`}
+                      alt={foto.caption ?? `${copy.photos.altBefore}${spot.name}`}
+                      width={foto.width ?? undefined}
+                      height={foto.height ?? undefined}
+                      loading={i === 0 ? 'eager' : 'lazy'}
+                      class={`${photos.length === 1 ? 'aspect-[21/9]' : 'aspect-[4/3]'} w-full rounded-lg border border-border bg-muted object-cover`}
+                    />
+                  </a>
+                  <figcaption class="mt-2 flex items-center justify-between gap-2">
+                    <span class="text-meta text-muted-foreground">
+                      {i === 0 ? copy.photos.cover : `${copy.photos.numberBefore}${i + 1}`}
+                    </span>
+                    {deletingPhoto === foto.id ? (
+                      /* `Cancelar` takes the slot «Borrar» was in, so the second
+                         press of whoever is in a hurry cancels. DESIGN.md. */
+                      <span class="flex flex-wrap items-center gap-2">
+                        <a href={`${here}#foto-${foto.id}`} class="btn-row">{copy.cancel}</a>
+                        <form method="POST">
+                          <input type="hidden" name="intent" value="photo-delete" />
+                          <input type="hidden" name="id" value={spot.id} />
+                          <input type="hidden" name="photo_id" value={foto.id} />
+                          <button type="submit" class="btn-row btn-row-danger">
+                            {copy.photos.removeConfirm}
+                          </button>
+                        </form>
+                      </span>
+                    ) : (
+                      <a
+                        href={`${here}?borrar-foto=${foto.id}#foto-${foto.id}`}
+                        class="btn-row btn-row-danger"
+                      >
+                        {copy.deleteAction}
+                      </a>
+                    )}
+                  </figcaption>
+                  {deletingPhoto === foto.id && (
+                    <p class="text-meta-xs mt-1 text-muted-foreground">{copy.photos.removeAsk}</p>
+                  )}
+                </figure>
+              ))}
+            </div>
+          )
+        }
+
+        <form method="POST" enctype="multipart/form-data" class="mt-4">
+          <input type="hidden" name="intent" value="photo" />
+          <input type="hidden" name="id" value={spot.id} />
+          <label
+            class="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-card px-6 py-8 text-center normal-case transition-colors hover:border-foreground/30 hover:bg-muted/40"
+          >
+            <span class="font-display text-lg tracking-tight">
+              {photos.length === 0 ? copy.photos.uploadCover : copy.photos.uploadAnother}
+            </span>
+            <span class="text-sm text-muted-foreground">
+              {copy.photos.dropHint}
+              {photos.length === 0 && copy.photos.firstPhotoPoints}
+            </span>
+            {/* The input goes hidden INSIDE the label: the native control
+                looks different in every browser and does not say it can be
+                dragged onto. The whole label is the drop zone. */}
+            <input
+              type="file"
+              name="file"
+              accept="image/jpeg,image/png,image/webp"
+              required
+              class="sr-only"
+              onchange="this.form.requestSubmit()"
+            />
+          </label>
+        </form>
+      </div>
+
+      {/* The track. Not conditioned on one existing: when there is none, the
+          gap IS the invitation, and it is the costliest contribution to make. */}
+      <div class="mt-10">
+        <h2 class="text-meta text-muted-foreground">
+          <span>// 09&nbsp;&nbsp;</span>{copy.track.label}
+        </h2>
+        <div class="mt-4 rounded-lg border border-border bg-card p-6">
+          {
+            tracks.length > 0 ? (
+              <ul class="divide-y divide-border">
+                {tracks.map((track) => (
+                  <li
+                    id={`ruta-${track.id}`}
+                    class="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                  >
+                    <div>
+                      <p class="text-sm text-foreground">{track.name}</p>
+                      {deletingTrack === track.id && (
+                        <p class="text-meta-xs mt-1 text-muted-foreground">
+                          {copy.track.removeAsk}
+                        </p>
+                      )}
+                      <p class="text-meta mt-1 text-muted-foreground">
+                        {track.distance_m != null &&
+                          (track.distance_m >= 1000
+                            ? `${formatDecimals(track.distance_m / 1000, 1, '—', locale)} km`
+                            : `${track.distance_m} m`)}
+                        {track.point_count != null &&
+                          ` · ${track.point_count}${copy.track.pointsAfter}`}
+                      </p>
+                    </div>
+                    <div class="flex items-center gap-3">
+                      <a href={`/studio/spots/track/${track.id}`} class="btn-line">
+                        {copy.track.download}
+                      </a>
+                      {track.mine &&
+                        (deletingTrack === track.id ? (
+                          /* Same order as the photograph and as the phone: the
+                             slot the pressed button was in takes `Cancelar`. */
+                          <>
+                            <a href={`${here}#ruta-${track.id}`} class="btn-row">{copy.cancel}</a>
+                            <form method="POST">
+                              <input type="hidden" name="intent" value="track-delete" />
+                              <input type="hidden" name="id" value={spot.id} />
+                              <input type="hidden" name="track_id" value={track.id} />
+                              <button type="submit" class="btn-danger">
+                                {copy.track.removeConfirm}
+                              </button>
+                            </form>
+                          </>
+                        ) : (
+                          <a
+                            href={`${here}?borrar-ruta=${track.id}#ruta-${track.id}`}
+                            class="btn-row btn-row-danger"
+                          >
+                            {copy.deleteAction}
+                          </a>
+                        ))}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p class="text-sm text-muted-foreground">{copy.track.empty}</p>
+            )
+          }
+
+          <form
+            method="POST"
+            enctype="multipart/form-data"
+            class="mt-5 border-t border-border pt-5"
+          >
+            <input type="hidden" name="intent" value="track" />
+            <input type="hidden" name="id" value={spot.id} />
+            <p class="text-sm text-muted-foreground">
+              {copy.track.uploadBefore}<strong class="font-medium text-foreground"
+                >{copy.track.uploadStrong}</strong
+              >{copy.track.uploadAfter}
+            </p>
+            {/* Saying «sube un GPX» to somebody who has never recorded one is
+                saying nothing: the format is unknown outside people who already
+                do routes. Since wave 69m the recorder is OUR OWN phone app
+                (the spot sheet there has «Grabar la ruta a pie»), so this no
+                longer sends anybody to a third party. The wordmark is not copy;
+                the prose around it is, split by position. */}
+            <p class="mt-3 text-sm text-muted-foreground">
+              {copy.track.howToBefore}<strong class="font-medium text-foreground">Aerset</strong
+              >{copy.track.howToMiddle}
+            </p>
+            {/* Same treatment as the photos: the native file control looks
+                like nothing and invites dropping nothing onto it. */}
+            <label
+              class="mt-4 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border px-6 py-7 text-center normal-case transition-colors hover:border-foreground/30 hover:bg-muted/40"
+            >
+              <span class="font-display text-lg tracking-tight">{copy.track.dropTitle}</span>
+              <span class="text-sm text-muted-foreground">{copy.track.dropHint}</span>
+              {/* `accept` is a browser suggestion, not a guarantee: anybody
+                  who wants can pick «todos los archivos». The real validation
+                  is done by the API, reading the file. */}
+              <input
+                type="file"
+                name="file"
+                accept=".gpx,application/gpx+xml"
+                required
+                class="sr-only"
+                onchange="this.form.requestSubmit()"
+              />
+            </label>
+          </form>
+        </div>
+      </div>
+
+      {
+        spot.description && (
+          <div class="mt-10">
+            <h2 class="text-meta text-muted-foreground">
+              <span>// 10&nbsp;&nbsp;</span>{copy.placeLabel}
+            </h2>
+            <p class="mt-4 max-w-[70ch] text-sm leading-relaxed text-muted-foreground">
+              {spot.description}
+            </p>
+            {spot.notes && (
+              <p class="mt-3 max-w-[70ch] text-sm text-muted-foreground">{spot.notes}</p>
+            )}
+          </div>
+        )
+      }
+
+      {/* On your own spot there is no form —nobody rates themselves— but
+          BEFORE it was not said: the screen simply showed nothing where others
+          see a form, and whoever looks at their own spots concludes the feature
+          does not exist. A rule that is not explained reads as a bug. */}
+      {
+        spot.mine && (
+          <div class="mt-10">
+            <h2 class="text-meta text-muted-foreground">
+              <span>// 11&nbsp;&nbsp;</span>{copy.rating.mineLabel}
+            </h2>
+            <p class="mt-4 rounded-lg border border-border bg-card p-6 text-sm text-muted-foreground">
+              {copy.rating.mineNotice}
+            </p>
+          </div>
+        )
+      }
+
+      {
+        !spot.mine && (
+          <div class="mt-10">
+            <h2 class="text-meta text-muted-foreground">
+              <span>// 11&nbsp;&nbsp;</span>{copy.rating.label}
+            </h2>
+            <form method="POST" class="mt-4 max-w-3xl rounded-lg border border-border bg-card p-6">
+              <input type="hidden" name="intent" value="rate" />
+              <input type="hidden" name="id" value={spot.id} />
+              <div class="grid gap-4 sm:grid-cols-2">
+                <label>
+                  {copy.rating.howWas}
+                  <select name="rating" required>
+                    {
+                      (
+                        [
+                          ['5', copy.rating.options.five],
+                          ['4', copy.rating.options.four],
+                          ['3', copy.rating.options.three],
+                          ['2', copy.rating.options.two],
+                          ['1', copy.rating.options.one],
+                        ] as const
+                      ).map(([value, label]) => (
+                        <option
+                          value={value}
+                          selected={fieldValue(rateSubmitted, null, 'rating') === value}
+                        >
+                          {label}
+                        </option>
+                      ))
+                    }
+                  </select>
+                </label>
+                <label>
+                  {copy.rating.whenLabel}
+                  <input
+                    type="date"
+                    name="flew_on"
+                    value={fieldValue(rateSubmitted, null, 'flew_on')}
+                  />
+                </label>
+              </div>
+              <label class="mt-4 block">
+                {copy.rating.commentLabel}
+                <textarea name="comment" rows="3" placeholder={copy.optional}
+                  >{fieldValue(rateSubmitted, null, 'comment')}</textarea
+                >
+              </label>
+              <button type="submit" class="btn-primary mt-5">
+                {copy.rating.submit}
+              </button>
+            </form>
+          </div>
+        )
+      }
+
+      {/* ──────────────────────────────────────────────── what they say ──
+
+          It goes AFTER the form and not before on purpose: whoever has just
+          flown comes to tell it, and reading ten reviews before finding the
+          box is friction on the only person who is contributing anything.
+
+          And it is painted also for whoever uploaded the spot, who cannot rate
+          it but cares most about what is said of it. */}
+      <div class="mt-10" id="resenas">
+        <h2 class="text-meta text-muted-foreground">
+          <span>// 12&nbsp;&nbsp;</span>{copy.reviews.label}
+        </h2>
+
+        {
+          resenas.total === 0 ? (
+            /* Honest empty state: there is none, and it says so. None of
+               «sé el primero en valorar ★★★★★» with decorative stars,
+               which is showing a score where there is not one. */
+            <div class="mt-4 rounded-lg border border-border bg-card p-6">
+              <p class="text-sm text-muted-foreground">
+                {copy.reviews.empty}
+                {!spot.mine && copy.reviews.emptyInvite}
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* The header: the average large, and the spread beside it
+                  because a 4,0 made of two fives and a three is not the same
+                  4,0 as the one made of four fours. */}
+              <div class="mt-4 grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-[auto_1fr]">
+                <div class="flex flex-col justify-center bg-card px-6 py-5">
+                  <p class="font-display text-5xl tracking-tight">
+                    {formatDecimals(resenas.average, 1, '—', locale)}
+                  </p>
+                  <p class="text-meta mt-1 text-muted-foreground">
+                    {copy.reviews.averageBefore}
+                    {resenas.total}
+                    {resenas.total === 1
+                      ? copy.reviews.averageOneAfter
+                      : copy.reviews.averageManyAfter}
+                  </p>
+                </div>
+                <div class="space-y-1.5 bg-card px-6 py-5">
+                  {resenas.distribution.map((d) => (
+                    <div class="flex items-center gap-3">
+                      <span class="w-8 shrink-0 font-mono text-xs text-muted-foreground">
+                        {d.stars}★
+                      </span>
+                      <span class="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+                        <span
+                          class="block h-full rounded-full bg-foreground/70"
+                          style={`width: ${(d.count / maxReparto) * 100}%`}
+                        />
+                      </span>
+                      <span class="w-6 shrink-0 text-right font-mono text-xs text-muted-foreground">
+                        {d.count}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Two columns from `lg`: a review is a paragraph, and a paragraph
+                  across 1.400 px is a line nobody finishes. */}
+              <ul class="mt-4 grid gap-3 lg:grid-cols-2">
+                {resenas.items.map((r) => (
+                  <li class="rounded-lg border border-border bg-card p-5">
+                    <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                      <p class="font-mono text-sm text-foreground">
+                        {'★'.repeat(r.rating)}
+                        <span class="text-muted-foreground">{'★'.repeat(5 - r.rating)}</span>
+                        <span class="sr-only"> {r.rating}{copy.reviews.srOutOfFive}</span>
+                      </p>
+                      <p class="text-meta-xs text-muted-foreground">
+                        {/* Published, not «volada»: two different dates, and
+                            confusing them ages a place that has not changed. */}
+                        {shortDate(r.created_at)}
+                        {r.flew_on && `${copy.reviews.flewOnBefore}${shortDate(r.flew_on)}`}
+                      </p>
+                    </div>
+                    {r.comment ? (
+                      <p class="mt-3 text-sm leading-relaxed whitespace-pre-line text-muted-foreground">
+                        {r.comment}
+                      </p>
+                    ) : (
+                      <p class="mt-3 text-sm text-muted-foreground">{copy.reviews.noComment}</p>
+                    )}
+                    <p class="text-meta-xs mt-3 text-muted-foreground">
+                      {/* With no public page there is no name, and that is
+                          NOT missing data: somebody chose not to appear. */}
+                      {r.author_handle && r.author_name ? (
+                        <a href={`/u/${r.author_handle}`} class="underline underline-offset-4">
+                          {r.author_name}
+                        </a>
+                      ) : (
+                        <span class="text-muted-foreground">{copy.reviews.anonymous}</span>
+                      )}
+                      {r.mine && copy.reviews.mine}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+
+              {(from > 0 || from + resenas.items.length < resenas.total) && (
+                <div class="mt-4 flex items-center justify-between gap-4">
+                  {from > 0 ? (
+                    <a
+                      href={`?resenas=${Math.max(0, from - PER_PAGE)}#resenas`}
+                      class="btn-line"
+                    >
+                      {copy.reviews.previousPage}
+                    </a>
+                  ) : (
+                    <span />
+                  )}
+                  <p class="text-meta-xs text-muted-foreground">
+                    {from + 1}–{from + resenas.items.length}
+                    {copy.reviews.rangeOf}
+                    {resenas.total}
+                  </p>
+                  {from + resenas.items.length < resenas.total ? (
+                    <a href={`?resenas=${from + PER_PAGE}#resenas`} class="btn-line">
+                      {copy.reviews.nextPage}
+                    </a>
+                  ) : (
+                    <span />
+                  )}
+                </div>
+              )}
+            </>
+          )
+        }
+      </div>
+</Studio>

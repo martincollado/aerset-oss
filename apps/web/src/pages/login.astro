@@ -1,0 +1,48 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import LoginPanel from '@/components/access/LoginPanel.astro';
+import Access from '@/layouts/Access.astro';
+import { localizedPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * `/login` — carried over to the catalogue in the third bite of the pages phase
+ * (issue #226). It stays at its address of always: Spanish carries no
+ * prefix.
+ *
+ * ## What has changed and what has NOT
+ *
+ * The copy went whole to `lib/i18n/{es,en}.ts` **without editing a word** and
+ * the markup to `components/access/LoginPanel.astro`. What this page decides has
+ * not moved a millimetre: `next` is still validated by `internalPath`
+ * (#220) and the buttons are still decided by `lib/providers.ts`, which is the
+ * only list Better Auth registers from.
+ *
+ * ## Why this page DOES go under a prefix and `/studio` does not
+ *
+ * It is public, carries no session and `zonaPrivada` does not look at it: what
+ * is behind the door belongs to the PERSON's language, and what is in front of
+ * it is an address somebody can link to. And the reason it had to be translated
+ * now is measurable: since the chrome speaks English, «Sign in» in the bar and
+ * two footer links led to this page in Spanish from EVERY English page.
+ */
+const t = copyFor('es', 'login');
+const here = '/login';
+---
+
+<Access
+  title={t.title}
+  step={t.step}
+  headA={t.headA}
+  headB={t.headB}
+  alternates={[
+    {
+      locale: 'es',
+      href: new URL(localizedPath('es', here), Astro.site ?? Astro.url).href,
+      isDefault: true,
+    },
+    { locale: 'en', href: new URL(localizedPath('en', here), Astro.site ?? Astro.url).href },
+  ]}
+>
+  <LoginPanel locale="es" />
+</Access>

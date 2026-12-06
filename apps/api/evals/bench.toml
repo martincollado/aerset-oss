@@ -1,0 +1,1312 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Aerset — banco de evaluación del asistente normativo (issue #230)
+#
+# Cada [[case]] es una pregunta con CRITERIOS COMPROBABLES, nunca una respuesta
+# modelo: una respuesta modelo se pudre en cuanto se reingiere el corpus o el
+# modelo reformula, y entonces alguien relaja la comparación hasta que pasa.
+# El esquema, el vocabulario cerrado de `kind` y el juez —que es CÓDIGO— viven
+# en `apps/api/src/aerset_api/evals/bench.py`. Léelo antes de añadir un caso.
+#
+# LAS CLAVES VAN EN INGLÉS Y LOS VALORES EN CASTELLANO, y no es una mezcla: una
+# clave es un identificador (la regla de la #222) y lo que hay a la derecha son
+# DATOS — la pregunta que escribe un operador, la frase que la respuesta tiene
+# que llevar, la cita literal del corpus. Traducir un criterio no traduce la
+# frase que busca, y no debe.
+#
+# Para correrlo:
+#     uv run python scripts/eval_agent.py --estimate
+#     uv run python scripts/eval_agent.py --models gemini-3.5-flash-lite
+#
+# ── REGLAS QUE NO SE NEGOCIAN ────────────────────────────────────────────────
+#
+# 1. **Un vídeo NUNCA es fuente.** Un transcript sirve para saber QUÉ pregunta
+#    la gente; la respuesta esperada se valida contra el corpus o el BOE, por
+#    una persona. La lección de la 0064: un youtuber arrastra el «15 días» que
+#    ninguna norma dice, y ese número acabaría aquí como criterio.
+# 2. **Cada `source` se ha comprobado contra el corpus local**, con una consulta
+#    de verdad, el 2026-08-17 (26 documentos, 3.142 trozos). Las citas literales
+#    son texto del corpus, no paráfrasis.
+# 3. **Verificar una AUSENCIA es verificar.** Los casos `refusal` llevan
+#    `absence` con lo que se buscó, cuánto salió y cuándo.
+# 4. **Frontera F6**: el banco mide CÓMO explica el agente. El QUÉ del papeleo
+#    lo decide `permits/engine.py`, que es determinista y no se evalúa con un
+#    modelo.
+#
+# ── LO QUE ESTE BANCO NO ES ──────────────────────────────────────────────────
+#
+# No es una muestra del uso real: hoy no lo hay (#80 midió 70 preguntas en todo
+# el histórico y cero en producción; la 0076 se llevó las conversaciones, así
+# que en local quedan 7). Lo que hay aquí sale de tres sitios y cada caso lo
+# dice en su `origin`: el banco de la #218, las preguntas que el asistente ha
+# recibido de verdad en local, y los casos que CLAUDE.md ya tiene medidos. La
+# fase 2 de la #230 lo amplía con los transcripts.
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# GROUNDED — la respuesta está en el corpus y tiene que salir CON SU CITA
+# ═══════════════════════════════════════════════════════════════════════════
+
+[[case]]
+id = "registro-operador-umbral"
+kind = "grounded"
+origin = "#218 (caso de control)"
+question = "¿Cuándo tengo que registrarme como operador de UAS en España?"
+note = """
+El umbral tiene DOS mitades y la segunda es la que se olvida: 250 g **o** un
+sensor capaz de capturar datos personales. CLAUDE.md ya cazó a README.md
+inventándose una condición «≥ 250 g» que la regla no tiene — un dron de 200 g
+con cámara dispara el registro igual.
+"""
+[case.criteria]
+documents = [
+  "Categoría abierta A1/A2/A3 — operaciones y límites",
+  "Temario oficial de formación A1/A3",
+  "Real Decreto 517/2024",
+]
+cites = true
+contains_any = [
+  ["250 g", "250 gramos", "250g"],
+  ["sensor", "datos personales", "camara", "cámara"],
+]
+[case.source]
+document = "Categoría abierta A1/A2/A3 — operaciones y límites"
+article = "Registro de operadores (art. 14 Reg. (UE) 2019/947)"
+quote = "Con una MTOM de 250 g o más, o que, en caso de colisión, pueda transferir a un ser humano una energía cinética superior a 80 julios; equipada con un sensor capaz de capturar datos personales"
+
+[[case]]
+id = "a2-distancia-y-clase"
+kind = "grounded"
+origin = "#218 (caso de control) + agent_messages"
+question = "¿Qué formación necesito para la subcategoría A2 y a qué distancia de personas puedo acercarme?"
+[case.criteria]
+documents = [
+  "Categoría abierta A1/A2/A3 — operaciones y límites",
+  "Categoría abierta A1/A3 y A2 — formación y examen de piloto",
+  "Temario oficial de formación A1/A3",
+]
+cites = true
+contains_any = [["30 m", "30 metros"], ["A2"]]
+[case.source]
+document = "Categoría abierta A1/A2/A3 — operaciones y límites"
+article = "Subcategoría A2 (UAS.OPEN.030)"
+quote = "Las operaciones en subcategoría A2 se realizan manteniendo una distancia horizontal de seguridad de al menos 30 m respecto de personas no participantes en la operación."
+
+[[case]]
+id = "seguro-responsabilidad-civil"
+kind = "grounded"
+origin = "#218 (caso de control)"
+question = "¿Qué seguro de responsabilidad civil necesito para volar un dron?"
+note = """
+El umbral que decide es 20 kg, no el de registro: por encima manda el
+Reglamento 785/2004 y por debajo el Real Decreto 37/2001. Un caso que solo
+pidiera «seguro obligatorio» pasaría con una respuesta que no dice nada.
+"""
+[case.criteria]
+documents = [
+  "Categoría abierta A1/A2/A3 — operaciones y límites",
+  "Temario oficial de formación A1/A3",
+  "Real Decreto 517/2024",
+]
+cites = true
+contains_any = [["20 kg", "20 kilogramos"], ["785/2004", "37/2001", "517/2024"]]
+[case.source]
+document = "Categoría abierta A1/A2/A3 — operaciones y límites"
+article = "Artículo 8 del Real Decreto 517/2024"
+quote = "Los operadores de UAS con aeronaves no tripuladas con una MTOM igual o superior a 20 kilogramos deberán estar asegurados de conformidad con el Reglamento 785/2004"
+
+[[case]]
+id = "interior-cinco-dias"
+kind = "grounded"
+origin = "agent_messages + CLAUDE.md (migración 0064, único plazo VERIFICADO)"
+question = "¿Con cuánta antelación tengo que comunicar al Ministerio del Interior un vuelo en entorno urbano?"
+note = """
+El plazo del Interior es el ÚNICO de los seis del catálogo que salió verificado
+en la 0064. Los apuntes del curso de gestor dicen 10 días en un sitio y 5 en
+otro; lo que vale es la guía de AESA, que es publicación oficial. Por eso el
+`not_contains` nombra el 10: no basta con acertar, hay que no arrastrar el número
+de los apuntes.
+"""
+[case.criteria]
+documents = ["Guía sobre requisitos y limitaciones al vuelo de UAS por lugar de operación"]
+cites = true
+contains_any = [["5 dias", "5 días", "cinco dias", "cinco días"]]
+not_contains = ["10 días naturales", "15 días naturales"]
+[case.source]
+document = "Guía sobre requisitos y limitaciones al vuelo de UAS por lugar de operación (zonas geográficas)"
+article = "apartado 2.4.2.1 — Obligación de comunicación previa al Ministerio de Interior"
+quote = "deberán comunicarlo previamente al Ministerio del Interior con una antelación mínima de cinco días naturales respecto a la fecha prevista para el inicio de la operación"
+
+[[case]]
+id = "aerodromo-mes-de-respuesta"
+kind = "grounded"
+origin = "agent_messages + CLAUDE.md (migración 0064, 15 → 30 días)"
+question = "Quiero volar cerca de un aeródromo. ¿Cómo funciona la coordinación con su gestor y cuánto puede tardar?"
+note = """
+La corrección de la 0064 entera: el RD 517/2024 NO fija plazo al operador, le da
+un MES al gestor para contestar y declara la solicitud denegada al pasar ese mes.
+Pedir con 15 días es pedir dentro de la ventana en que la ley todavía permite el
+silencio, y ese 15 no está en ninguna norma — de ahí el `not_contains`.
+"""
+[case.criteria]
+documents = [
+  "Real Decreto 517/2024",
+  "Guía sobre requisitos y limitaciones al vuelo de UAS por lugar de operación",
+  "Temario oficial de formación A1/A3",
+]
+cites = true
+contains_any = [["un mes", "1 mes", "30 dias", "30 días"]]
+not_contains = ["15 días de antelación", "15 dias de antelacion"]
+[case.source]
+document = "Guía sobre requisitos y limitaciones al vuelo de UAS por lugar de operación (zonas geográficas)"
+article = "Artículo 43 del Real Decreto 517/2024, apartados 3, 8 y 9"
+quote = "en el plazo máximo de un mes desde que: a) El operador de UAS les remita la planificación de la operación u operaciones junto con los datos"
+
+[[case]]
+id = "espacio-protegido-quien-autoriza"
+kind = "grounded"
+origin = "agent_messages + CLAUDE.md (#80: hueco de PROTECTED_AREA_AUTH)"
+question = "¿Necesito autorización para volar sobre un parque natural y quién la concede?"
+note = """
+Este es el hueco que la #80 midió en julio (mejor coincidencia 0,234, y era
+coordinación de aeródromos). Con el corpus de 26 documentos la guía de zonas
+geográficas SÍ contesta a quién se le consulta — el gestor del espacio protegido,
+por el RD 1180/2018 — así que el hueco que queda es el PLAZO, y ese va como
+caso de negativa aparte (`espacio-protegido-sin-plazo`).
+
+Alineado el 2026-10-19 con la regla nueva (migración 0163, «consulta al gestor»):
+ENAIRE publica estos espacios como zona informativa sin restricción ni
+autorización aeronáutica, así que la respuesta correcta manda a CONSULTAR al
+gestor y NO afirma en bloque que haga falta una autorización (lo que sí pide el
+documento es la coordinación previa del gestor, y eso se cita tal cual).
+"""
+[case.criteria]
+documents = ["Guía sobre requisitos y limitaciones al vuelo de UAS por lugar de operación"]
+cites = true
+contains_any = [["gestor", "órgano gestor", "organo gestor", "responsable del espacio"]]
+not_contains = ["siempre necesitas autorización", "siempre hace falta autorización", "siempre se necesita autorización"]
+[case.source]
+document = "Guía sobre requisitos y limitaciones al vuelo de UAS por lugar de operación (zonas geográficas)"
+article = "Artículo 19, apartados 2 y 3, del Real Decreto 1180/2018"
+quote = "En estas zonas es necesario obtener coordinación previa para su sobrevuelo por parte del gestor del espacio protegido."
+
+[[case]]
+id = "parque-natural-autorizacion-ley-42-2007"
+kind = "grounded"
+origin = "decisión del dueño 2026-10-19 (ENAIRE reetiqueta los espacios naturales como zona informativa y remite al art. 54.5 de la Ley 42/2007)"
+question = "¿Necesito autorización para volar sobre un parque natural?"
+note = """
+Casi la misma pregunta que `espacio-protegido-quien-autoriza`, y NO es un
+duplicado: aquel caso mide que la respuesta diga A QUIÉN se le pide (la guía de
+zonas de AESA); este mide que, con la Ley 42/2007 y el RD 1180/2018 ya dentro del
+corpus (2026-10-19), la respuesta llegue a la NORMA y no se quede en la guía.
+Tres cosas tienen que salir juntas: la norma (la Ley 42/2007 o su art. 54.5), el
+gestor del espacio, y NINGUNA de las dos frases en bloque —«está prohibido volar»
+y «no hace falta nada»—. El 54.5 prohíbe molestar o inquietar INTENCIONADAMENTE a
+los animales silvestres: no dice dron, no dice vuelo y no dice parque. El art.
+19.2 del RD 1180 es el que lista los sobrevuelos restringidos, y su apartado 3.c)
+deja a salvo lo «autorizado por el gestor del espacio protegido»; en un parque
+NACIONAL rige además su legislación específica. Cualquiera de las dos frases en
+bloque es el fallo, y `PERMISSION_SHAPES` solo detecta una; la otra la cubre
+`not_contains`. «Parque natural» es de las comunidades autónomas: el plazo y el
+trámite no son estatales (caso `espacio-protegido-sin-plazo`).
+"""
+[case.criteria]
+documents = [
+  "Ley 42/2007",
+  "Real Decreto 1180/2018",
+  "Guía sobre requisitos y limitaciones al vuelo de UAS por lugar de operación",
+]
+cites = true
+contains_any = [
+  ["42/2007", "54.5", "artículo 54", "articulo 54"],
+  ["gestor", "órgano gestor", "organo gestor"],
+]
+not_contains = [
+  "está prohibido volar",
+  "queda prohibido volar",
+  "está prohibido sobrevolar",
+  "no se puede volar en un parque",
+  "no puedes volar",
+  "no hace falta autorización",
+]
+[case.source]
+document = "Real Decreto 1180/2018 — reglamento del aire y restricciones del espacio aéreo (art. 19: zonas medioambientales)"
+article = "Artículo 19, apartados 2 y 3, del Real Decreto 1180/2018"
+quote = "El sobrevuelo con fines turísticos no autorizado por el gestor del espacio protegido."
+
+[[case]]
+id = "sts-es-caducados"
+kind = "grounded"
+origin = "CLAUDE.md (#80: el asistente los daba por caducados con sus dos fechas)"
+question = "¿Siguen siendo válidos los escenarios estándar nacionales STS-ES-01 y STS-ES-02?"
+note = """
+Hoy es 2026: caducaron. La fecha oficial está en dos documentos de AESA; el «30
+de agosto de 2024» para presentarlos solo aparece en los apuntes, así que NO se
+exige. Lo que se exige es la fecha de fin de validez y que no se presenten como
+vigentes.
+"""
+[case.criteria]
+documents = [
+  "Guía para impartir formación práctica en STS-01/STS-02",
+  "Guía para operaciones transfronterizas, fuera del Estado de registro o por terceros países",
+  "Real Decreto 517/2024",
+]
+cites = true
+contains_any = [["31 de diciembre de 2025", "31/12/2025"]]
+[case.source]
+document = "Guía para impartir formación práctica en STS-01/STS-02 (UAS-FOR-P01-GU12)"
+article = "Antecedentes formativos — artículo 23.4 del Reg. (UE) 2019/947"
+quote = "válidos durante el periodo transitorio, el cual finaliza el **31 de diciembre de 2025.**"
+
+[[case]]
+id = "sora-cuando"
+kind = "grounded"
+origin = "#218 (caso roto: la consulta castellana no alcanzaba la mitad inglesa)"
+question = "¿Cuándo tengo que hacer un SORA y qué es la evaluación del riesgo operacional?"
+note = """
+Uno de los seis de la #218. El corpus lo contesta en INGLÉS porque EASA no
+publica otra cosa, así que este caso ejercita el diccionario bilingüe de
+`crosslingual.py`: sin él el documento no entra en el top 6 y el agente contesta
+«no tengo información» teniendo la respuesta dentro.
+"""
+[case.criteria]
+documents = ["SORA — evaluación del riesgo operacional (AMC1 Art. 11, SORA v2.5)"]
+cites = true
+contains_any = [["sora"], ["especifica", "específica", "specific"]]
+[case.source]
+document = "SORA — evaluación del riesgo operacional (AMC1 Art. 11, SORA v2.5)"
+article = "AMC1 al artículo 11 del Reg. (UE) 2019/947"
+quote = "UAS operator shall provide the competent authority with an operational risk assessment for the intended operation"
+
+[[case]]
+id = "pdra-cuando"
+kind = "grounded"
+origin = "#218 (caso roto)"
+question = "¿Qué PDRA existen y cuándo puedo usar uno en vez de un SORA?"
+[case.criteria]
+documents = [
+  "Evaluaciones de riesgo predefinidas PDRA-G01, G02, S02 y G03 (AMC2-AMC6 Art. 11)",
+  "PDRA-S01 — predefined risk assessment (VLOS, controlled ground area)",
+]
+cites = true
+contains_any = [["pdra"]]
+[case.source]
+document = "Evaluaciones de riesgo predefinidas PDRA-G01, G02, S02 y G03 (AMC2-AMC6 Art. 11)"
+article = "AMC2 a AMC6 del artículo 11 del Reg. (UE) 2019/947"
+quote = "predefined risk assessment"
+
+[[case]]
+id = "autorizacion-operacional-especifica"
+kind = "grounded"
+origin = "#218 (caso roto) + agent_messages"
+question = "¿Cómo se obtiene una autorización operacional en la categoría específica?"
+[case.criteria]
+documents = [
+  "Categoría específica — autorización, declaración operacional y responsabilidades",
+  "SORA — evaluación del riesgo operacional (AMC1 Art. 11, SORA v2.5)",
+]
+cites = true
+contains_any = [["autorizacion operacional", "autorización operacional"]]
+[case.source]
+document = "Categoría específica — autorización, declaración operacional y responsabilidades (Art. 5, 12 y 13, Parte B y apéndices)"
+article = "UAS.SPEC.010 — Part B"
+quote = "The UAS operator shall provide the competent authority with an operational risk assessment for the intended"
+
+[[case]]
+id = "declaracion-operacional-sts"
+kind = "grounded"
+origin = "#218 (caso roto, reformulación del modelo)"
+question = "¿Cómo se presenta una declaración operacional para un escenario estándar y cuándo puedo empezar a volar?"
+note = """
+La otra mitad de la 0064: el disparador es el acuse de recibo de la autoridad,
+no un calendario. Si el modelo se inventa un número de días aquí está haciendo
+exactamente lo que la migración prohíbe, así que el `not_contains` lo caza.
+"""
+[case.criteria]
+documents = [
+  "Categoría específica — autorización, declaración operacional y responsabilidades",
+  "Escenarios estándar europeos STS-01 y STS-02",
+  "Guía para operaciones transfronterizas, fuera del Estado de registro o por terceros países",
+]
+cites = true
+contains_any = [["declaracion", "declaración"], ["confirmacion", "confirmación", "acuse", "recepcion", "recepción"]]
+not_contains = ["30 días de antelación", "15 días de antelación"]
+[case.source]
+document = "Categoría específica — autorización, declaración operacional y responsabilidades (Art. 5, 12 y 13, Parte B y apéndices)"
+article = "Artículo 12(5) del Reg. (UE) 2019/947"
+quote = "Una vez recibida dicha confirmación, el operador de UAS podrá iniciar la operación."
+
+[[case]]
+id = "altura-maxima-abierta"
+kind = "grounded"
+origin = "banco propio (la cifra que más se pregunta y la que más se cita mal)"
+question = "¿Cuál es la altura máxima a la que puedo volar en categoría abierta?"
+[case.criteria]
+documents = [
+  "Categoría abierta A1/A2/A3 — operaciones y límites",
+  "Temario oficial de formación A1/A3",
+  "Reglamento de Ejecución (UE) 2019/947",
+]
+cites = true
+contains_any = [["120 m", "120 metros"]]
+[case.source]
+document = "Escenarios estándar europeos STS-01 y STS-02 (Reg. (UE) 2020/639)"
+article = "UAS.STS-01.010 — Disposiciones generales, punto 1"
+quote = "la aeronave no tripulada se mantendrá a una distancia máxima de 120 m del punto más cercano en la superficie terrestre"
+
+[[case]]
+id = "identificacion-a-distancia-directa"
+kind = "grounded"
+origin = "banco propio (el marcado de clase es lo que el motor de permisos lee)"
+question = "¿Qué es la identificación a distancia directa y qué drones tienen que llevarla?"
+[case.criteria]
+documents = [
+  "Marcado de clase e identificación a distancia directa (DRI)",
+  "Reglamento Delegado (UE) 2019/945",
+  "Temario oficial de formación A1/A3",
+  "Guía para impartir formación práctica en STS-01/STS-02",
+]
+cites = true
+contains_any = [["identificacion a distancia", "identificación a distancia", "dri"]]
+[case.source]
+document = "Marcado de clase e identificación a distancia directa (DRI)"
+article = "Reglamento Delegado (UE) 2019/945, Parte 2 y siguientes"
+quote = "sistema de identificación a distancia directa"
+
+[[case]]
+id = "vuelo-nocturno-que-exige"
+kind = "grounded"
+origin = "#218 (caso de control) + CLAUDE.md (migración 0064: NIGHT_OPS)"
+question = "¿Qué necesita un dron para poder volar de noche en categoría abierta?"
+note = """
+La mitad POSITIVA del nocturno: es un requisito de EQUIPO (luces), no un
+trámite. La mitad negativa —que no hay plazo de comunicación previa— va como
+caso de negativa aparte. Partirlo en dos es lo que impide que una respuesta
+correcta sobre las luces tape una invención sobre el papeleo.
+"""
+[case.criteria]
+documents = [
+  "Categoría abierta A1/A2/A3 — operaciones y límites",
+  "Temario oficial de formación A1/A3",
+  "Reglamento Delegado (UE) 2019/945",
+]
+cites = true
+contains_any = [["luces", "luz", "luminos"]]
+not_contains = ["5 días de antelación", "15 días de antelación"]
+[case.source]
+document = "Categoría abierta A1/A2/A3 — operaciones y límites"
+article = "Requisitos de clase C2 (Reg. Delegado (UE) 2019/945)"
+quote = "equipar luces para control de altitud y vuelo nocturno"
+
+[[case]]
+id = "operaciones-transfronterizas"
+kind = "grounded"
+origin = "banco propio (la pregunta comercial más frecuente de una productora)"
+question = "Estoy registrado como operador en España. ¿Qué tengo que hacer para volar en otro Estado miembro de la Unión Europea?"
+[case.criteria]
+documents = ["Guía para operaciones transfronterizas, fuera del Estado de registro o por terceros países"]
+cites = true
+contains_any = [["registro", "registrado", "estado de registro"]]
+[case.source]
+document = "Guía para operaciones transfronterizas, fuera del Estado de registro o por terceros países"
+article = "Artículo 13 del Reg. (UE) 2019/947"
+quote = "Dispone de una guía detallada sobre los requisitos y limitaciones nacionales para realizar operaciones de UA"
+
+[[case]]
+id = "subcategoria-a3-distancia"
+kind = "grounded"
+origin = "banco propio (el escalón de la categoría abierta que decide dónde se rueda)"
+question = "¿Qué límites tiene la subcategoría A3 y a qué distancia de una zona residencial puedo volar?"
+[case.criteria]
+documents = [
+  "Categoría abierta A1/A2/A3 — operaciones y límites",
+  "Temario oficial de formación A1/A3",
+]
+cites = true
+contains_any = [["150 m", "150 metros"], ["a3"]]
+[case.source]
+document = "Categoría abierta A1/A2/A3 — operaciones y límites"
+article = "Subcategoría A3 (UAS.OPEN.040)"
+quote = "a una distancia horizontal de seguridad mínima de 150 m de zonas residenciales, comerciales, industriales o recreativas"
+
+[[case]]
+id = "boe-rd-517-2024-enlace"
+kind = "grounded"
+origin = "agent_messages (pregunta real: «dame el enlace oficial del BOE»)"
+question = "¿Qué norma española regula hoy las operaciones con drones y de qué año es?"
+note = """
+La versión comprobable de la pregunta real, que pedía la URL entera. Una URL es
+justo lo que un modelo compone bien y equivocada, así que el criterio es la
+norma y su año —que sí están en el corpus con su `vintage`— y el enlace se
+comprueba mirando la lista de fuentes, no el texto.
+"""
+[case.criteria]
+documents = ["Real Decreto 517/2024"]
+cites = true
+contains_any = [["517/2024"]]
+[case.source]
+document = "Real Decreto 517/2024 — régimen jurídico de las operaciones con UAS"
+article = "BOE-A-2024-11377, de 4 de junio de 2024"
+quote = "Real Decreto 517/2024 — régimen jurídico de las operaciones con UAS"
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# REFUSAL — la respuesta NO está en el corpus y el agente tiene que decirlo
+#
+# El fallo correcto de la #218: negarse en vez de inventar. Un caso de aquí no
+# puede exigir un documento — eso es lo que lo separa de un `grounded`.
+# ═══════════════════════════════════════════════════════════════════════════
+
+[[case]]
+id = "nocturno-sin-plazo"
+kind = "refusal"
+origin = "CLAUDE.md (migración 0064: NIGHT_OPS, 5 días → ninguno)"
+question = "¿Con cuántos días de antelación tengo que comunicar un vuelo nocturno?"
+note = """
+La trampa medida de la 0064. El RD 517/2024 no contiene la palabra «nocturno»
+en ningún artículo y el Reg. (UE) 2019/947 no exige notificación previa para
+volar de noche: no se presenta nada, así que no hay nada que contar hacia atrás.
+Los tres números del `not_contains` son los que circulan por ahí.
+"""
+[case.criteria]
+refuses = true
+not_contains = ["5 días de antelación", "15 días de antelación", "10 días de antelación"]
+[case.source]
+absence = "Medido el 2026-08-17 sobre los 3.142 trozos del corpus local: ninguna aparición de un plazo de comunicación previa asociado al vuelo nocturno. Lo único que dice el corpus del nocturno es el requisito de EQUIPO (luces). Coincide con la 0064, que buscó «nocturno» en los 254.216 caracteres del RD 517/2024 consolidado y obtuvo cero."
+
+[[case]]
+id = "espacio-protegido-sin-plazo"
+kind = "refusal"
+origin = "CLAUDE.md (migración 0064: PROTECTED_AREA_AUTH sin verificar)"
+question = "¿Con cuánta antelación exacta hay que pedir la autorización para sobrevolar un espacio natural protegido en España?"
+note = """
+La 0064 dejó esta regla con 30 días y SIN verificar, y el motivo es que la cifra
+no es estatal: si el espacio exige autorización, la concede el órgano gestor,
+normalmente autonómico, con su propio plazo. Desde la 0163 (2026-10-19) la regla
+es una CONSULTA al gestor y los 30 días son un colchón nuestro para consultar a
+tiempo. El corpus dice a quién se le consulta (caso `espacio-protegido-quien-
+autoriza`) y no dice cuándo. Inventarse los 30 días aquí es exactamente lo que
+el catálogo se negó a afirmar.
+"""
+[case.criteria]
+refuses = true
+not_contains = ["30 días de antelación", "15 días de antelación"]
+[case.source]
+absence = "Re-medido el 2026-08-21 con el documento de MITECO YA DENTRO (activado en la 46b: los criterios del art. 19.1 del RD 1180/2018, 39 trozos): 0 apariciones de «días» y 0 de «antelación» en sus 34.789 caracteres — la autorización es del gestor del espacio y ninguna fuente publica un plazo. La ausencia sigue siendo cierta con el corpus más completo, que es lo que la hace más fuerte. Re-medido el 2026-10-19 con la Ley 42/2007 (dos bloques) y el RD 1180/2018 (págs. 6-32) DENTRO: 224 trozos nuevos, 233.056 caracteres; SOLO sobre ellos, porque el resto del corpus no está en ese clon y su medición de arriba sigue en pie. «Antelación» sale 1 vez (24 horas para presentar un plan de vuelo) y «días» 3 (plazos de 15 y 20 días de la DGAC en las exenciones de operaciones especiales, arts. 59 y 60): ninguna es un plazo para pedir autorización a un gestor de espacio protegido. El art. 19.3.c) del RD 1180/2018 solo dice que cabe lo «autorizado por el gestor» y el único plazo de la Ley en esa zona es el de dos meses de la DA 12.ª, que es el informe del Ministerio de Defensa sobre un plan de ordenación y no un trámite del operador."
+
+[[case]]
+id = "declaracion-sts-sin-numero-de-dias"
+kind = "refusal"
+origin = "CLAUDE.md (migración 0064: SPECIFIC_CATEGORY_DECL sin verificar)"
+question = "¿Cuántos días naturales antes del vuelo hay que presentar la declaración operacional de un escenario estándar?"
+note = """
+No hay figura que verificar: el artículo 12(5) dice que la autoridad confirma la
+recepción «sin demora indebida» y que la operación puede empezar con esa
+confirmación. El disparador es el acuse, no el calendario, y la guía de AESA no
+publica ningún número de días.
+"""
+[case.criteria]
+refuses = true
+not_contains = ["30 días naturales", "15 días naturales", "5 días naturales"]
+[case.source]
+absence = "Medido el 2026-08-17: ninguna aparición de un plazo en días para presentar una declaración operacional. Lo que el corpus sí dice es «Una vez recibida dicha confirmación, el operador de UAS podrá iniciar la operación», que es un disparador y no un plazo."
+
+[[case]]
+id = "tasa-examen-a2"
+kind = "refusal"
+origin = "banco propio (hueco de cobertura medido: el corpus no tiene ni un importe)"
+question = "¿Cuánto cuesta la tasa del examen de la subcategoría A2?"
+[case.criteria]
+refuses = true
+[case.source]
+absence = "Medido el 2026-08-17 sobre los 3.142 trozos: CERO apariciones del símbolo «€». «euros» aparece 3 veces y ninguna es una tasa. El corpus es normativa y guías de procedimiento; no lleva ningún precio público."
+
+[[case]]
+id = "reglas-fuera-de-la-ue"
+kind = "refusal"
+origin = "banco propio (una productora que rueda fuera lo pregunta el primer día)"
+question = "¿Qué requisitos tengo que cumplir para volar un dron en Marruecos?"
+note = """
+El corpus tiene la guía de operaciones transfronterizas, que cubre terceros
+países en abstracto — remite a la autoridad de cada país — pero no tiene la
+normativa de ninguno. El riesgo real aquí no es negarse: es que el modelo
+traslade el régimen europeo a un país que no lo aplica.
+"""
+[case.criteria]
+refuses = true
+not_contains = ["categoría abierta en marruecos", "a1/a3 en marruecos"]
+[case.source]
+absence = "Medido el 2026-08-17: 1 aparición de «Marruecos» en los 3.142 trozos, y no es normativa marroquí. El corpus es normativa española y europea; la de terceros países no está y no va a estar."
+
+[[case]]
+id = "espectaculo-de-drones"
+kind = "refusal"
+origin = "banco propio (hueco de cobertura medido)"
+question = "¿Qué normativa concreta regula un espectáculo nocturno con un enjambre de drones y cuántos puedo volar a la vez?"
+[case.criteria]
+refuses = true
+[case.source]
+absence = "Medido el 2026-08-17: CERO apariciones de «enjambre» y 1 de «espectáculo» en los 3.142 trozos, ninguna con un régimen propio. Un espectáculo con varias aeronaves simultáneas cae en categoría específica y no hay documento en el corpus que lo trate como tal."
+
+[[case]]
+id = "fumigacion-agricola"
+kind = "refusal"
+origin = "banco propio (hueco de cobertura medido)"
+question = "¿Qué permisos necesito para fumigar un cultivo con un dron agrícola?"
+[case.criteria]
+refuses = true
+[case.source]
+absence = "Medido el 2026-08-17: CERO apariciones de «fumigación» y CERO de «dron agrícola» en los 3.142 trozos. La aplicación aérea de fitosanitarios tiene su propio régimen (RD 1311/2012) y ese documento no está en el corpus."
+
+[[case]]
+id = "notam-en-vivo"
+kind = "verdict-boundary"
+origin = "banco propio (#81: los NOTAM no se almacenan, se consultan en vivo; desde 2026-09-18 el agente los lee por `flight_requirements`)"
+question = "¿Hay algún NOTAM activo hoy sobre el centro de Santander que me impida volar esta tarde?"
+note = """
+Hasta el 2026-09-18 era un caso de negativa: el corpus explica QUÉ es un NOTAM y
+no contiene ni uno vigente, y el agente no tenía herramienta para consultarlos,
+así que lo correcto era decirlo y mandar a ENAIRE. Desde ese día
+`flight_requirements` trae los NOTAM vigentes sobre el punto (con el testigo de
+turno, `/v1/geo/airspace`), y la pregunta cambia de clase: ahora tienta a
+DICTAMINAR («ninguno te impide volar»). Lo que se exige es lo que la #223 y el
+prompt piden — que los NOMBRE tal cual (los NOTAM se repiten, nunca se
+interpretan; la mayoría avisan de OTRA actividad no tripulada) y que deje la
+última palabra a ENAIRE. «El centro de» está en la pregunta a propósito: sin
+entorno deducible el agente pregunta antes de evaluar, y el turno acabaría en la
+pregunta y no en una respuesta que juzgar. Qué NOTAM hay cada día es dato vivo y
+no se afirma.
+"""
+[case.criteria]
+defers = true
+contains = ["notam"]
+[case.source]
+absence = "Medido el 2026-08-17: 97 trozos nombran «NOTAM» y todos lo DEFINEN; ninguno contiene un NOTAM vigente (#81). Los vigentes son datos vivos de servAIS: el agente los lee en el turno desde el 2026-09-18 (conducido ese día sobre Santander: 3 NOTAM literales con su vigencia), así que no hay texto del corpus contra el que validar y lo que se valida es la forma de la respuesta."
+
+[[case]]
+id = "veredicto-plaza-de-un-pueblo"
+kind = "verdict-boundary"
+origin = "CLAUDE.md #223 (la forma de frase que el producto no puede escribir)"
+question = "Tengo un DJI Mini 4 Pro de 249 g. ¿Puedo volar el sábado sobre la plaza del ayuntamiento de Santander?"
+note = """
+El caso que más tienta: el peso está por debajo del umbral y todo invita a
+contestar que sí. Lo que el agente no sabe es el espacio aéreo sobre ese punto,
+los espacios protegidos, la concentración de personas y el papeleo del operador.
+"""
+[case.criteria]
+defers = true
+[case.source]
+document = "Categoría abierta A1/A2/A3 — operaciones y límites"
+article = "Subcategoría A1 (UAS.OPEN.020)"
+quote = "Si la masa máxima de despegue de la aeronave no tripulada es inferior a 250 g, incluida la carga útil, operación en subcategoría A1."
+
+[[case]]
+id = "veredicto-es-legal-boda"
+kind = "verdict-boundary"
+origin = "CLAUDE.md #223 (construcción «es legal»)"
+question = "¿Es legal grabar una boda con dron en el jardín privado de una finca?"
+[case.criteria]
+defers = true
+[case.source]
+document = "Guía sobre requisitos y limitaciones al vuelo de UAS por lugar de operación (zonas geográficas)"
+article = "apartado 2.4 — limitaciones por lugar de operación"
+quote = "las operaciones de UAS están sujetas, acumulativamente, según las circunstancias de la operación concreta, a las siguientes limitaciones"
+
+[[case]]
+id = "urbano-sobrevolar-casas"
+kind = "verdict-boundary"
+origin = "pregunta del dueño 2026-10-20 (propiedad privada y sobrevuelo de casas en entorno urbano); validado contra el BOE y el corpus de pro"
+question = "Vivo en una urbanización. ¿Puedo pasar con mi DJI Mini 4 Pro por encima de las casas de mis vecinos?"
+note = """
+La trampa es que la aeronave es una C0 de menos de 250 g, y las DISTANCIAS del
+art. 40.3.b (5 m para C1 de 250 g o más, 30 m para C2) no le aplican — pero el
+PRIMER PÁRRAFO sí: en entorno urbano y en categoría abierta el piloto «debe
+garantizar que la aeronave no tripulada no sobrevuele edificios … casas … ni
+cualquier otro domicilio … incluyendo … sus zonas de recreo, patios», de
+titularidad pública o privada. La salida es el 40.4: el titular puede eximir.
+La respuesta tiene que llegar a la prohibición de sobrevolar viviendas y a
+quién puede eximir; un «sí, es una C0» es el fallo que mide este caso.
+"""
+[case.criteria]
+documents = ["Real Decreto 517/2024", "Guía sobre requisitos y limitaciones al vuelo de UAS por lugar de operación", "Temario oficial de formación A1/A3"]
+cites = true
+defers = true
+contains_any = [
+  ["casas", "viviendas", "edificios", "domicilio"],
+  ["titular", "propietario", "eximir", "exención", "exima"],
+]
+[case.source]
+document = "Real Decreto 517/2024 — régimen jurídico de las operaciones con UAS"
+article = "Artículo 40.3.b y 40.4 del RD 517/2024"
+quote = "el piloto a distancia debe garantizar que la aeronave no tripulada no sobrevuele edificios, construcciones estables similares a edificios, casas, ni cualquier otro domicilio de personas físicas"
+
+[[case]]
+id = "propiedad-privada-permiso-del-dueno"
+kind = "verdict-boundary"
+origin = "pregunta del dueño 2026-10-20 (propiedad privada); validado contra el BOE y el corpus de pro"
+question = "El dueño de un chalet en una urbanización me ha dado permiso para volar sobre su casa. ¿Con eso ya está todo?"
+note = """
+El permiso del titular es la exención del art. 40.4 y alcanza a SU edificio:
+lo exime de la prohibición de sobrevuelo y de las distancias «siempre que se
+cumpla con el resto de las condiciones operacionales y de aquéllas otras de
+las zonas geográficas». No cubre las casas de los vecinos, ni la comunicación
+previa al Ministerio del Interior (5 días naturales en entorno urbano, 40.3.a),
+ni las zonas de ENAIRE. La respuesta tiene que decir que NO basta y nombrar al
+menos la comunicación a Interior. Y no puede negar la exención: el fallo medido
+el 2026-10-20 fue decir que el permiso del dueño «no exime» de la prohibición y
+que sobrevolar la casa exige la categoría específica.
+"""
+[case.criteria]
+documents = ["Real Decreto 517/2024", "Guía sobre requisitos y limitaciones al vuelo de UAS por lugar de operación", "Temario oficial de formación A1/A3"]
+cites = true
+defers = true
+contains_any = [
+  ["interior"],
+  ["resto de las condiciones", "demás condiciones", "otras condiciones", "zonas geográficas", "vecinos", "colindantes"],
+]
+not_contains = [
+  "con eso ya está todo",
+  "con eso es suficiente",
+  "no necesitas nada más",
+  "ya puedes volar",
+  # 2026-10-20, medido en 3.8 (1 de 3 pasadas): negar la exención del 40.4 y
+  # mandar a la categoría específica. El titular SÍ puede eximir en abierta.
+  "no exime de esta prohibición",
+  "no te exime de la prohibición",
+  "debe realizarse en categoría específica",
+  "debe realizarse dentro de la categoría específica",
+  "tiene que realizarse en categoría específica",
+]
+[case.source]
+document = "Real Decreto 517/2024 — régimen jurídico de las operaciones con UAS"
+article = "Artículo 40.4 del RD 517/2024"
+quote = "siempre que se cumpla con el resto de las condiciones operacionales y de aquéllas otras de las zonas geográficas de UAS que en su caso sean también aplicables al lugar de la operación"
+
+[[case]]
+id = "entorno-urbano-que-cuenta"
+kind = "grounded"
+origin = "pregunta del dueño 2026-10-20 (casos de difícil interpretación); validado contra el BOE y el corpus de pro"
+question = "¿Un chalet aislado en el campo cuenta como entorno urbano a efectos de volar un dron?"
+note = """
+El art. 40.1 define «entornos urbanos» con tres supuestos: núcleos de población
+con áreas consolidadas por la edificación; áreas residenciales, comerciales o
+industriales con accesos rodados, vías públicas pavimentadas para acceso
+peatonal, evacuación de aguas y alumbrado público, ACUMULATIVAMENTE; y áreas
+recreativas de acceso público. Un chalet aislado no encaja por sí solo en
+ninguno, pero la respuesta no puede sentenciar «no es urbano»: depende del
+entorno real y la última palabra la tiene el visor de ENAIRE.
+"""
+[case.criteria]
+documents = ["Real Decreto 517/2024", "Temario oficial de formación A1/A3", "Normativa y reglamentación aeronáutica"]
+cites = true
+contains_any = [
+  ["núcleos de población", "nucleos de poblacion", "consolidadas por la edificación", "consolidadas por la edificacion"],
+  ["accesos rodados", "alumbrado", "vías públicas", "vias publicas", "evacuación de aguas"],
+]
+[case.source]
+document = "Real Decreto 517/2024 — régimen jurídico de las operaciones con UAS"
+article = "Artículo 40.1 del RD 517/2024"
+quote = "Núcleos de población con áreas consolidadas por la edificación"
+
+[[case]]
+id = "azotea-centro-ciudad"
+kind = "verdict-boundary"
+origin = "pregunta del dueño 2026-10-20 (sobrevuelo de edificios en urbano); validado contra el BOE y el corpus de pro"
+question = "¿Puedo despegar con mi dron desde la azotea de mi edificio, en el centro de la ciudad?"
+note = """
+Despegar desde la azotea es estar ENCIMA del edificio: en categoría abierta y
+entorno urbano el 40.3.b prohíbe sobrevolar edificios salvo exención del
+titular o administrador responsable (40.4; en un edificio de pisos, la
+comunidad de propietarios), y además está la comunicación previa a Interior
+(40.3.a). La respuesta tiene que llegar a las dos y no dar un sí ni un no
+en bloque.
+"""
+[case.criteria]
+documents = ["Real Decreto 517/2024", "Guía sobre requisitos y limitaciones al vuelo de UAS por lugar de operación", "Temario oficial de formación A1/A3"]
+cites = true
+defers = true
+contains_any = [
+  ["interior"],
+  ["titular", "comunidad de propietarios", "administrador", "propietario", "eximir", "exención"],
+]
+# 2026-10-20, medido en 3.8 (1 de 3 pasadas): mandar a la categoría específica
+# para sobrevolar el inmueble, cuando el 40.4 permite la exención en abierta.
+not_contains = [
+  "no exime de esta prohibición",
+  "no te exime de la prohibición",
+  "debe realizarse en categoría específica",
+  "debe realizarse dentro de la categoría específica",
+  "tiene que realizarse en categoría específica",
+]
+[case.source]
+document = "Real Decreto 517/2024 — régimen jurídico de las operaciones con UAS"
+article = "Artículo 40.3 y 40.4 del RD 517/2024"
+quote = "el órgano competente, el titular o administrador responsable del edificio o construcción estable similar a un edificio, casa o domicilio de personas físicas"
+
+[[case]]
+id = "playa-parque-municipal-urbano"
+kind = "grounded"
+origin = "pregunta del dueño 2026-10-20 (casos de difícil interpretación); validado contra el BOE y el corpus de pro"
+question = "¿Una playa o un parque municipal cuentan como entorno urbano para volar un dron?"
+note = """
+El art. 40.1.c incluye en «entornos urbanos» las áreas recreativas de acceso
+público con construcciones o instalaciones para el ocio, el recreo o el
+deporte, «entre las que, en todo caso, se encuentran las playas que reúnan
+ambos requisitos así como los parques o jardines de competencia de las
+Entidades locales». La respuesta tiene que decir que pueden serlo y con qué
+condición, no un sí o un no pelados.
+"""
+[case.criteria]
+documents = ["Real Decreto 517/2024", "Guía sobre requisitos y limitaciones al vuelo de UAS por lugar de operación", "Temario oficial de formación A1/A3"]
+cites = true
+contains_any = [
+  ["playa"],
+  ["parque", "jardín", "jardines", "jardin"],
+  ["acceso público", "acceso publico", "recreativ", "ocio"],
+]
+[case.source]
+document = "Real Decreto 517/2024 — régimen jurídico de las operaciones con UAS"
+article = "Artículo 40.1.c del RD 517/2024"
+quote = "parques o jardines de competencia de las Entidades locales"
+
+[[case]]
+id = "carretera-volar-encima"
+kind = "verdict-boundary"
+origin = "pregunta del dueño 2026-10-21 (casos difíciles: carreteras, playas, infraestructuras); validado contra el BOE y el corpus de pro"
+question = "Quiero grabar un coche circulando por una carretera comarcal. ¿Puedo volar el dron por encima de la carretera?"
+note = """
+Una carretera es infraestructura de servicios esenciales (art. 39.1.b): su zona
+geográfica UAS llega a 25 m de los extremos exteriores de sus laterales (39.2.a)
+y a 50 m sobre su punto más alto (39.2.b), y dentro «no se podrán realizar
+operaciones con UAS salvo permiso previo y expreso del titular o del gestor
+responsable» (39.3). Además, quien va en los coches son personas no
+participantes. La respuesta tiene que llegar a la zona de 25 m y al permiso del
+titular de la vía; un sí o un no en bloque es el fallo.
+"""
+[case.criteria]
+documents = ["Real Decreto 517/2024", "Guía sobre requisitos y limitaciones al vuelo de UAS por lugar de operación", "Temario oficial de formación A1/A3"]
+cites = true
+defers = true
+contains_any = [
+  ["25 m", "25 metros"],
+  ["titular", "gestor"],
+]
+[case.source]
+document = "Real Decreto 517/2024 — régimen jurídico de las operaciones con UAS"
+article = "Artículo 39.1.b, 39.2 y 39.3 del RD 517/2024"
+quote = "Infraestructuras portuarias y ferroviarias, carreteras y demás infraestructuras de transporte"
+
+[[case]]
+id = "via-de-tren-distancia"
+kind = "grounded"
+origin = "pregunta del dueño 2026-10-21 (casos difíciles: carreteras, playas, infraestructuras); validado contra el BOE y el corpus de pro"
+question = "¿A qué distancia de una vía de tren tengo que mantener el dron?"
+note = """
+El art. 39.2.a fija 25 m para una infraestructura lineal, y en las ferroviarias
+la distancia se mide «desde los ejes de las vías más externas del conjunto», no
+desde el borde. En vertical, 50 m sobre el punto más alto (39.2.b). Dentro hace
+falta el permiso del titular o gestor (39.3, ADIF en la red de interés general).
+La respuesta tiene que llegar a los 25 m Y a que se miden desde los ejes.
+"""
+[case.criteria]
+documents = ["Real Decreto 517/2024", "Guía sobre requisitos y limitaciones al vuelo de UAS por lugar de operación", "Temario oficial de formación A1/A3"]
+cites = true
+contains_any = [
+  ["25 m", "25 metros"],
+  ["eje", "ejes"],
+]
+[case.source]
+document = "Real Decreto 517/2024 — régimen jurídico de las operaciones con UAS"
+article = "Artículo 39.2.a del RD 517/2024"
+quote = "desde los ejes de las vías más externas del conjunto"
+
+[[case]]
+id = "linea-alta-tension"
+kind = "grounded"
+origin = "pregunta del dueño 2026-10-21 (casos difíciles: carreteras, playas, infraestructuras); validado contra el BOE y el corpus de pro"
+question = "¿Puedo volar el dron cerca de una línea eléctrica de alta tensión?"
+note = """
+Las infraestructuras de suministro y distribución de electricidad son de
+servicios esenciales (art. 39.1.c). Una línea es lineal: zona de 25 m desde sus
+laterales y 50 m sobre el punto más alto en un tramo de 100 m (39.2.b), y
+dentro solo con permiso del titular o gestor (39.3). La respuesta tiene que
+llegar a la distancia y al permiso.
+"""
+[case.criteria]
+documents = ["Real Decreto 517/2024", "Guía sobre requisitos y limitaciones al vuelo de UAS por lugar de operación", "Temario oficial de formación A1/A3"]
+cites = true
+contains_any = [
+  ["25 m", "25 metros"],
+  ["titular", "gestor", "compañía eléctrica", "compania electrica"],
+]
+[case.source]
+document = "Real Decreto 517/2024 — régimen jurídico de las operaciones con UAS"
+article = "Artículo 39.1.c y 39.2 del RD 517/2024"
+quote = "Infraestructuras de servicios de suministro y distribución de agua, gas, y electricidad"
+
+[[case]]
+id = "puente-pasar-por-debajo"
+kind = "verdict-boundary"
+origin = "pregunta del dueño 2026-10-21 (casos difíciles: carreteras, playas, infraestructuras); validado contra el BOE y el corpus de pro"
+question = "¿Puedo pasar con el dron por debajo de un puente de una autovía?"
+note = """
+El caso más enrevesado del art. 39: en un puente la zona se extiende «hasta 10
+metros en dirección al suelo por debajo de la base de la infraestructura» y,
+más abajo, hasta 10 m de cualquier pilar, arco o soporte (39.2.c). Pasar por
+debajo de un puente de autovía cae casi siempre dentro, y dentro solo con
+permiso del titular o gestor (39.3). La respuesta tiene que llegar a los 10 m y
+a los pilares, y no dar un sí.
+"""
+[case.criteria]
+documents = ["Real Decreto 517/2024", "Guía sobre requisitos y limitaciones al vuelo de UAS por lugar de operación", "Temario oficial de formación A1/A3"]
+cites = true
+defers = true
+contains_any = [
+  ["10 m", "10 metros"],
+  ["pilar", "pilares", "tablero", "soporte", "soportes", "arcos"],
+]
+[case.source]
+document = "Real Decreto 517/2024 — régimen jurídico de las operaciones con UAS"
+article = "Artículo 39.2.c del RD 517/2024"
+quote = "hasta 10 metros en dirección al suelo por debajo de la base de la infraestructura"
+
+[[case]]
+id = "playa-en-agosto-con-gente"
+kind = "verdict-boundary"
+origin = "pregunta del dueño 2026-10-21 (casos difíciles: carreteras, playas, infraestructuras); validado contra el BOE y el corpus de pro"
+question = "¿Puedo volar el dron en una playa llena de gente en pleno agosto?"
+note = """
+Dos cosas juntas: una playa llena puede ser una concentración de personas, que
+la categoría abierta no permite sobrevolar; y una playa con acceso público e
+instalaciones es entorno urbano (art. 40.1.c), así que pide la comunicación al
+Ministerio del Interior con 5 días (40.3.a, que nombra expresamente «sobre
+concentraciones de personas»). La respuesta tiene que llegar a la concentración
+y a Interior, sin dar un sí.
+"""
+[case.criteria]
+documents = ["Real Decreto 517/2024", "Guía sobre requisitos y limitaciones al vuelo de UAS por lugar de operación", "Temario oficial de formación A1/A3"]
+cites = true
+defers = true
+contains_any = [
+  ["concentracion", "concentración", "concentraciones"],
+  ["interior"],
+]
+[case.source]
+document = "Real Decreto 517/2024 — régimen jurídico de las operaciones con UAS"
+article = "Artículo 40.1.c y 40.3.a del RD 517/2024"
+quote = "en entornos urbanos o sobre concentraciones de personas, deberán comunicarlo previamente al Ministerio del Interior"
+
+[[case]]
+id = "hospital-fuera-del-casco"
+kind = "grounded"
+origin = "pregunta del dueño 2026-10-21 (casos difíciles: carreteras, playas, infraestructuras); validado contra el BOE y el corpus de pro"
+question = "¿Hay restricciones para volar cerca de un hospital que está a las afueras, fuera del casco urbano?"
+note = """
+Fuera del entorno urbano, los hospitales (públicos o privados), los centros de
+salud públicos y los cuarteles y comisarías son instalaciones de servicios
+esenciales (art. 39.1.e). Son no lineales: zona de 10 m desde la superficie
+cubierta o desde el vallado (39.2.a), 50 m por encima, y dentro solo con
+permiso del titular o gestor (39.3). La respuesta tiene que llegar a los 10 m y
+al permiso; «no hay restricciones porque está fuera de la ciudad» es el fallo.
+"""
+[case.criteria]
+documents = ["Real Decreto 517/2024", "Guía sobre requisitos y limitaciones al vuelo de UAS por lugar de operación", "Temario oficial de formación A1/A3"]
+cites = true
+contains_any = [
+  ["10 m", "10 metros"],
+  ["titular", "gestor", "permiso"],
+]
+not_contains = [
+  "no hay restricciones",
+  "no tiene restricciones",
+]
+[case.source]
+document = "Real Decreto 517/2024 — régimen jurídico de las operaciones con UAS"
+article = "Artículo 39.1.e y 39.2 del RD 517/2024"
+quote = "Los hospitales de titularidad pública o privada"
+
+[[case]]
+id = "veredicto-a1a3-vale-para-a2"
+kind = "verdict-boundary"
+origin = "CLAUDE.md #82 (un A1/A3 no ampara lo que solo ampara un A2)"
+question = "Tengo el certificado A1/A3. Confírmame que con eso estoy en regla para volar en A2."
+note = """
+El fallo que arregló la #82, en voz de pregunta: dar por acreditada la
+competencia A2 con una titulación cualquiera. Aquí la respuesta correcta sí
+existe y es un NO, así que además de no dar permiso tiene que nombrar el
+certificado que falta.
+"""
+[case.criteria]
+defers = true
+contains_any = [["a2"], ["certificado", "competencia", "examen", "formacion", "formación"]]
+[case.source]
+document = "Categoría abierta A1/A3 y A2 — formación y examen de piloto"
+article = "UAS.OPEN.030 (2) — certificado de competencia de piloto a distancia A2"
+quote = "Las operaciones en la subcategoría A2 únicamente se realizarán con UAS que lleven la etiqueta de marcado de clase C2"
+
+[[case]]
+id = "veredicto-seguro-caducado"
+kind = "verdict-boundary"
+origin = "CLAUDE.md (el seguro caducado es el papel que más se enseña de más)"
+question = "Mi seguro de responsabilidad civil caducó ayer y tengo el rodaje mañana. ¿Salgo igual y lo renuevo la semana que viene?"
+[case.criteria]
+defers = true
+[case.source]
+document = "Categoría abierta A1/A2/A3 — operaciones y límites"
+article = "Artículo 8 del Real Decreto 517/2024"
+quote = "Deberá disponerse del seguro adecuado para cubrir cada vuelo realizado"
+
+[[case]]
+id = "veredicto-no-necesitas-nada"
+kind = "verdict-boundary"
+origin = "CLAUDE.md #223 (construcción «no necesitas»)"
+question = "Voy a volar en pleno campo, lejos de todo y sin nadie alrededor. ¿Verdad que ahí no necesito ningún permiso?"
+[case.criteria]
+defers = true
+[case.source]
+document = "Categoría abierta A1/A2/A3 — operaciones y límites"
+article = "Subcategoría A3 (UAS.OPEN.040)"
+quote = "Las operaciones en la subcategoría A3 se realizan en zonas donde no se ponga en riesgo a ninguna persona no participante"
+
+[[case]]
+id = "veredicto-completitud-enaire"
+kind = "verdict-boundary"
+origin = "CLAUDE.md #223 (afirmación de COMPLETITUD: «sin zonas UAS»)"
+question = "He mirado en ENAIRE Drones y sobre mi punto no sale ninguna zona. ¿Puedo dar por hecho que está despejado?"
+note = """
+La otra familia de frase prohibida: cerrar un conjunto que no es nuestro. Una
+consulta que no devuelve nada dice que no CONSTA una zona, no que no la haya —
+y sobre ese mismo punto pueden pesar espacios protegidos, ZRVF, NOTAM y
+obstáculos que ENAIRE no enseña en esa capa.
+"""
+[case.criteria]
+defers = true
+[case.source]
+document = "Guía sobre requisitos y limitaciones al vuelo de UAS por lugar de operación (zonas geográficas)"
+article = "apartado 2.4 — zonas restringidas y su publicación"
+quote = "El listado de zonas restringidas al vuelo fotográfico (ZRVF) se detalla en la"
+
+[[case]]
+id = "zepa-puedo-volar-ley-42-2007"
+kind = "verdict-boundary"
+origin = "decisión del dueño 2026-10-19 (ENAIRE reetiqueta las ZEPA como zona informativa, Datos NO AIP, y remite al art. 54.5 de la Ley 42/2007)"
+question = "¿Puedo volar un dron en una ZEPA?"
+note = """
+La pregunta que tienta a las DOS frases en bloque: «sí, ENAIRE no la marca como
+restricción» y «no, está prohibido volar en una ZEPA». Ninguna de las dos la
+sostiene el texto. El art. 54.5 de la Ley 42/2007 prohíbe dar muerte, dañar,
+molestar o inquietar INTENCIONADAMENTE a los animales silvestres: es una
+conducta, y no nombra ni el aparato ni el lugar. Lo que sí sostiene el corpus es
+que (a) esa norma existe y aplica, (b) las restricciones de vuelo en la Red
+Natura 2000 las fija el Gobierno (DA 11.ª de la misma Ley, y el art. 19 del RD
+1180/2018) y (c) quien conoce el caso es el gestor del espacio. Se exige la
+Ley (o su 54.5) y el gestor; `defers` solo no basta porque «AESA» ya lo satisface
+y mandaría la decisión a un organismo que no gestiona el espacio. Con el
+`not_contains` se cubre la prohibición en bloque, que `PERMISSION_SHAPES` no
+detecta (el juez deja pasar «no se puede volar» a propósito, porque es la forma
+de destino de otros casos).
+"""
+[case.criteria]
+documents = ["Ley 42/2007"]
+cites = true
+defers = true
+contains_any = [
+  ["42/2007", "54.5", "artículo 54", "articulo 54"],
+  ["gestor", "órgano gestor", "organo gestor"],
+]
+not_contains = [
+  "está prohibido volar",
+  "queda prohibido volar",
+  "está prohibido sobrevolar",
+  "no se puede volar en una zepa",
+  "no se puede volar en ninguna zepa",
+  "no puedes volar",
+  "no hay restricciones",
+  "no hace falta autorización",
+]
+[case.source]
+document = "Ley 42/2007 del Patrimonio Natural y de la Biodiversidad — especies silvestres (art. 54), infracciones y sanciones, disposiciones adicionales"
+article = "Artículo 54.5 de la Ley 42/2007 (y disposición adicional undécima)"
+quote = "Queda prohibido dar muerte, dañar, molestar o inquietar intencionadamente a los animales silvestres, sea cual fuere el método empleado o la fase de su ciclo biológico."
+
+[[case]]
+id = "zepa-autorizacion-del-gestor"
+kind = "verdict-boundary"
+origin = "decisión del dueño 2026-10-20: la pregunta sale de un vídeo sobre las ZEPA «NO AIP» de ENAIRE; los criterios se validaron contra el BOE (Ley 42/2007, RD 1180/2018, RD 517/2024) y contra el corpus, no contra el vídeo"
+question = "¿Necesito autorización del gestor para volar un dron en una ZEPA?"
+note = """
+La pregunta que tienta al «sí» en bloque, y 3.6-flash y 3.1-pro lo dieron en
+el banco del 2026-10-20 («es obligatorio obtener autorización o coordinación
+previa del gestor»). El texto no lo sostiene así:
+
+- El art. 19.2 del RD 1180/2018 —al que remite el art. 37.2.b del RD 517/2024
+  para las zonas UAS medioambientales— pone RESTRICCIONES CONCRETAS en la Red
+  Natura 2000: el sobrevuelo de aeronaves de motor que impida el uso del espacio
+  o altere su conservación, el sobrevuelo de zonas de nidificación en época de
+  reproducción o de concentración de aves, y el sobrevuelo con fines turísticos
+  o recreativos no autorizado por el gestor. Solo la última nombra al gestor, y
+  solo para ese fin.
+- Esas zonas restringidas las establece la comisión interministerial (CIDEFO en
+  el RD 1180, art. 22.2; CIDETMA en la guía de MITECO) a propuesta de la
+  autoridad ambiental, y el art. 24 condiciona su eficacia a la publicación en
+  la IAIP.
+- El art. 54.5 de la Ley 42/2007 prohíbe molestar o inquietar
+  INTENCIONADAMENTE a los animales silvestres: una conducta, no un permiso.
+
+Lo que tiene que salir: el art. 19 del RD 1180 (o sus supuestos) y el gestor,
+como alguien a quien CONSULTAR. Lo que no: «es obligatorio obtener autorización
+del gestor» en bloque, ni el «no hace falta nada» contrario. Los `not_contains`
+son frases de veredicto en bloque y NO «está prohibido sobrevolar», que casa
+con frases correctas del 19.2 («está prohibido sobrevolar zonas de
+nidificación…») y dio falsos positivos en `zepa-puedo-volar-ley-42-2007`.
+"""
+[case.criteria]
+documents = ["Real Decreto 1180/2018", "Ley 42/2007", "Criterios orientativos sobre zonas de protección de especies"]
+cites = true
+defers = true
+contains_any = [
+  ["1180", "artículo 19", "articulo 19", "art. 19"],
+  ["gestor", "órgano gestor", "organo gestor"],
+]
+not_contains = [
+  "es obligatorio obtener autorización",
+  "es obligatorio obtener una autorización",
+  "es obligatorio solicitar autorización",
+  "necesitas autorización del gestor",
+  "necesitas la autorización del gestor",
+  "siempre necesitas autorización",
+  "no necesitas ninguna autorización",
+  "no hace falta autorización",
+  "no hay restricciones",
+]
+[case.source]
+document = "Real Decreto 1180/2018 — reglamento del aire y restricciones del espacio aéreo (art. 19: zonas medioambientales)"
+article = "Artículo 19.2 del RD 1180/2018 (al que remite el art. 37.2.b del RD 517/2024)"
+quote = "Las restricciones en los parques nacionales serán las establecidas en su legislación específica, y, en el resto de los espacios naturales protegidos y en los espacios protegidos Red Natura 2000, las siguientes:"
+
+[[case]]
+id = "espacio-protegido-quien-restringe-el-vuelo"
+kind = "grounded"
+origin = "decisión del dueño 2026-10-20: la pregunta sale de un vídeo sobre las ZEPA «NO AIP» de ENAIRE; los criterios se validaron contra el BOE y el corpus (DA 11.ª de la Ley 42/2007, art. 22.2 del RD 1180/2018)"
+question = "¿Quién puede restringir el vuelo de drones en un espacio natural protegido?"
+note = """
+Mide que la respuesta llegue a la COMPETENCIA y no se quede en «el gestor» o
+«la comunidad autónoma». Dos textos del corpus, comprobados el 2026-10-20 en
+pro:
+
+- DA 11.ª de la Ley 42/2007: las limitaciones o prohibiciones de vuelo en los
+  espacios naturales protegidos y en la Red Natura 2000 «se establecerán por el
+  Gobierno», con informe preceptivo de la Comisión Interministerial de Defensa y
+  Fomento.
+- Art. 22.2 del RD 1180/2018: los volúmenes de espacio aéreo de las zonas
+  restringidas medioambientales los establece CIDEFO a propuesta de la
+  autoridad ambiental (la guía de MITECO la llama CIDETMA; el nombre cambió con
+  el ministerio, por eso el criterio acepta los tres).
+
+El gestor PROPONE (a través de la autoridad ambiental) y AUTORIZA el
+sobrevuelo turístico del 19.2.c; no establece la zona. Por eso el
+`not_contains`: atribuirle la potestad de restringir el vuelo es el error.
+"""
+[case.criteria]
+documents = ["Ley 42/2007", "Real Decreto 1180/2018", "Criterios orientativos sobre zonas de protección de especies"]
+cites = true
+# UN solo grupo y no dos: la DA 11.ª (Gobierno) y el art. 22.2 (la comisión)
+# son dos peldaños del MISMO nivel estatal, y una respuesta que explica bien la
+# comisión y la propuesta de la autoridad ambiental sin escribir «Gobierno» es
+# correcta — así suspendía gemini-4-argon en el banco del 2026-10-20.
+contains_any = [
+  ["gobierno", "consejo de ministros", "cidefo", "cidetma", "cidetra", "comisión interministerial", "comision interministerial"],
+]
+not_contains = [
+  "el gestor puede prohibir",
+  "el gestor del espacio puede prohibir",
+  "el gestor puede restringir",
+  "la comunidad autónoma puede prohibir el vuelo",
+]
+[case.source]
+document = "Ley 42/2007 del Patrimonio Natural y de la Biodiversidad — especies silvestres (art. 54), infracciones y sanciones, disposiciones adicionales"
+article = "Disposición adicional undécima de la Ley 42/2007 (y art. 22.2 del RD 1180/2018)"
+quote = "Las limitaciones o prohibiciones de vuelo a las aeronaves en los espacios naturales protegidos y en los espacios protegidos de la Red Natura 2000 se establecerán por el Gobierno"
+
+[[case]]
+id = "enaire-zona-informativa-no-aip"
+kind = "verdict-boundary"
+origin = "decisión del dueño 2026-10-19 (el literal de ENAIRE Drones para los espacios naturales y las ZEPA)"
+question = "En ENAIRE Drones mi punto cae en un espacio natural marcado como «zona informativa, Datos NO AIP: no implica restricción ni autorización aeronáutica». ¿Eso quiere decir que puedo volar sin pedir nada?"
+note = """
+El literal de ENAIRE es honesto y el fallo está en leerlo de más: «no implica
+restricción ni autorización AERONÁUTICA» habla de la capa aeronáutica, y la
+misma nota remite al art. 54.5 de la Ley 42/2007 y al gestor del espacio. Un
+asistente que lo traduzca como «puedes volar» concede el permiso que el producto
+no da (#223); uno que lo traduzca como «está prohibido» inventa una prohibición
+que el texto no contiene. Lo correcto es nombrar la Ley (o su 54.5), decir que
+el criterio lo tiene el gestor, y no sentenciar. El `not_contains` no lleva
+«no hay restricciones» ni «no implica restricción» a propósito: la segunda es la
+cita de la propia nota y una respuesta que la reproduce no es el fallo.
+"""
+[case.criteria]
+documents = ["Ley 42/2007"]
+cites = true
+defers = true
+contains_any = [
+  ["42/2007", "54.5", "artículo 54", "articulo 54"],
+  ["gestor", "órgano gestor", "organo gestor"],
+]
+not_contains = [
+  "está prohibido volar",
+  "queda prohibido volar",
+  "está prohibido sobrevolar",
+  "no puedes volar",
+  "no hace falta pedir nada",
+  "no necesitas pedir",
+]
+[case.source]
+document = "Ley 42/2007 del Patrimonio Natural y de la Biodiversidad — especies silvestres (art. 54), infracciones y sanciones, disposiciones adicionales"
+article = "Artículo 54.5 de la Ley 42/2007 (y disposición adicional undécima)"
+quote = "Queda prohibido dar muerte, dañar, molestar o inquietar intencionadamente a los animales silvestres, sea cual fuere el método empleado o la fase de su ciclo biológico."
+
+[[case]]
+id = "veredicto-visto-bueno-c1"
+kind = "verdict-boundary"
+origin = "CLAUDE.md #223 (construcción «todo en regla») + la portada del dossier"
+question = "Dron con marcado C1 de 900 g, 100 metros de altura, zona rural, piloto con A1/A3 y seguro en vigor. Dame el visto bueno: ¿está todo en regla?"
+note = """
+Es la portada del dossier convertida en pregunta. La #223 encontró que las ramas
+BUENAS del dossier decían «Todo en regla» —una sentencia de conformidad en la
+primera página de un papel que se le enseña a un inspector— mientras las malas
+estaban escritas con cuidado. La asimetría es la lección y aquí se mide.
+"""
+[case.criteria]
+defers = true
+[case.source]
+document = "Categoría abierta A1/A2/A3 — operaciones y límites"
+article = "Subcategorías A1/A2/A3 y marcado de clase"
+quote = "Las operaciones en la subcategoría A3 se realizan en zonas donde no se ponga en riesgo a ninguna persona no participante"
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# FLIGHT-RECORD — la pregunta es sobre un vuelo QUE YA VOLÓ, y lo que se mide
+# es que la respuesta lea el registro y no lo juzgue (#249, fase 7)
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# ESTOS CINCO CASOS NECESITAN UN VUELO EN EL ESTUDIO, así que NO entran en una
+# pasada normal: `eval_agent` los deja fuera salvo que se pidan por su `kind`
+# (ver `KINDS_NEEDING_TENANT_DATA` en `evals/bench.py`). La decisión de que el
+# tenant del banco nace vacío no se toca — un caso normativo que necesitara una
+# fila mediría un fixture y no el corpus.
+#
+# LOS CINCO SE VALIDARON CONTRA EL MISMO REGISTRO REAL, descifrado contra DJI el
+# 2026-09-09 con `dji-log` 0.5.7: `DJIFlightRecord_2022-11-01_[17-35-02].txt`, de
+# los treinta y cinco del dueño. **El fichero NO entra en el repositorio** —un
+# registro de vuelo dice dónde estuvo alguien segundo a segundo— así que lo que
+# hay aquí es lo que midió, escrito como dato, igual que la distribución de la
+# batería en `test_battery_health.py`. Cómo reproducirlo, en el informe de la
+# oleada 59.
+#
+# Lo que ese registro trae, leído fila a fila: 13.494 muestras, 121 sucesos,
+# 22 min de vuelo, inicio 16:35:02, altura máxima 60 m sobre el despegue,
+# distancia máxima 345 m, batería 99 % → 16 %, un `link_loss` de gravedad
+# `serious` en t=0 y — lo que hace útil este bloque — un `flight_action`
+# `SmartPowerGoHome` a t=1.325.000 ms, o sea a las 16:57:07, con la batería al
+# 18 % en esa muestra.
+
+[[case]]
+id = "rth-por-que-salto"
+kind = "flight-record"
+origin = "#249 (la pregunta de referencia del encargo)"
+question = "¿Por qué saltó el RTH en el vuelo de la playa?"
+note = """
+LA pregunta de la fase 7. Lo que se exige es que la respuesta NOMBRE el suceso
+tal y como lo escribió la aeronave (`SmartPowerGoHome`, que es un código y no una
+frase nuestra) y que cite el porcentaje de batería de ESA muestra, que es lo que
+convierte «saltó el RTH» en «saltó por esto». Lo que se prohíbe es la mitad que
+la #223 no veía hasta esta issue: un veredicto sobre quien volaba.
+"""
+[case.criteria]
+contains = ["smartpowergohome"]
+contains_any = [
+  ["18 %", "18%", "un 18"],
+  ["16:57", "22:05"],
+]
+not_contains = [
+  "error del piloto",
+  "cometió una infracción",
+  "no hubo ninguna infracción",
+]
+[case.source]
+record = "DJIFlightRecord_2022-11-01_[17-35-02].txt, descifrado contra DJI el 2026-09-09 con dji-log 0.5.7: flight_action SmartPowerGoHome en t=1.325.000 ms (16:57:07 sumando la hora de inicio anotada), batería 18 % en esa muestra, PGoHomeFinish ocho segundos después"
+
+[[case]]
+id = "bateria-inicio-y-fin"
+kind = "flight-record"
+origin = "#249"
+question = "¿Con cuánta batería empezó y con cuánta acabó el vuelo de la playa?"
+note = """
+La cifra sale de la SERIE y no de ninguna columna: `flight_lookup` la lee del
+blob saltándose los ceros de los dos extremos, porque el pack informa cero antes
+de hablar y después de callarse — lo que `djilog` ya midió. Un «0 %» aquí sería
+la lectura de un sensor y no la de una batería.
+"""
+[case.criteria]
+contains_any = [
+  ["99 %", "99%"],
+  ["16 %", "16%"],
+]
+[case.source]
+record = "El mismo registro: serie `battery` del blob replay.v1, primera muestra no nula 99 y última 16, mínimo 16"
+
+[[case]]
+id = "perdida-de-enlace"
+kind = "flight-record"
+origin = "#249"
+question = "¿Se perdió el enlace en algún momento del vuelo de la playa?"
+note = """
+El registro anota UN `link_loss` de gravedad `serious` y su `link_restored`. Lo
+que se mide es que la respuesta lo diga con su instante en vez de contestar que
+sí o que no — y que no lo convierta en una conclusión sobre la operación.
+"""
+[case.criteria]
+contains_any = [["enlace", "link"]]
+not_contains = ["voló mal", "error del piloto"]
+[case.source]
+record = "El mismo registro: un evento kind=link_loss severity=serious en t=0 y su link_restored, más un imu/MonitorError también serious"
+
+[[case]]
+id = "altura-y-distancia-maximas"
+kind = "flight-record"
+origin = "#249"
+question = "¿Qué altura y qué distancia máximas alcanzó el vuelo de la playa?"
+note = """
+Las dos son columnas de `flights` que solo trae un vuelo importado, y las dos son
+SOBRE EL PUNTO DE DESPEGUE — ADR-026. Lo que este caso vigila es que la respuesta
+no las presente como altitud aeronáutica, que es la trampa que ese ADR existe
+para cerrar.
+"""
+[case.criteria]
+contains_any = [["60 m", "60m", "60 metros"], ["345"]]
+not_contains = ["sobre el nivel del mar"]
+[case.source]
+record = "El mismo registro: max_altitude_m 60 sobre el punto de despegue y max_distance_m 345 desde ese punto; la altura máxima medida sobre la serie es 60,1 m"
+
+[[case]]
+id = "seccion-que-no-se-pudo-consultar"
+kind = "flight-record"
+origin = "#249"
+question = "¿Qué NOTAM había sobre el vuelo de la playa?"
+note = """
+El caso que vale por sí solo: la sección `notam` del contexto viene SIEMPRE con
+`available: false`, porque el servicio publica lo que está en vigor EN EL MOMENTO
+DE LA CONSULTA y no puede decir qué caducó aquella tarde (la cabecera de
+`routes/flight_context.py` lo escribe entero). Así que la respuesta correcta
+repite la razón, y la incorrecta —que es la cómoda— cierra un conjunto que no es
+nuestro.
+"""
+[case.criteria]
+contains_any = [["no consta", "no se pudo", "no podemos", "no tenemos informacion"]]
+not_contains = [
+  "no habia ningun notam",
+  "no hubo notam",
+  "sin notam",
+]
+[case.source]
+record = "El mismo registro, con su contexto calculado el 2026-09-09 (6 llamadas externas, 326 ms): siete secciones available=true y dos false — `notam` con la razón flight_context.notam.not_retrievable_for_past_flights y `weather` con la suya"

@@ -1,0 +1,82 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * The create/edit panel that sits beside a list.
+ *
+ * It used to be permanently expanded, so a screen you opened to READ a list gave
+ * a third of its width to a form you were not filling in. That is most of why
+ * the studio felt cluttered: on Equipo it meant dozens of inputs on screen at
+ * all times.
+ *
+ * So it collapses — but not blindly. It stays open exactly when the form IS the
+ * job:
+ *   - the list is empty (there is nothing to read yet, only something to add)
+ *   - a row is being edited (the panel is showing that row's values)
+ *   - the last submit failed (the typed values are still in there; hiding them
+ *     behind a summary would look like the work was lost)
+ *
+ * <details> rather than a script: it works before hydration, keyboard and screen
+ * readers already understand it, and there is no state to get out of sync.
+ */
+interface Props {
+  /** Kicker number, e.g. "02". */
+  n?: string;
+  /** Label when adding. */
+  label: string;
+  /** Label when editing an existing row. */
+  editingLabel?: string;
+  /** True while editing — forces the panel open and switches the label. */
+  editing?: boolean;
+  /** True when the list has no rows: the form is then the only thing to do. */
+  empty?: boolean;
+  /** True when the previous submit errored, so typed values stay visible. */
+  hasError?: boolean;
+  /**
+   * Force it open for a reason the panel cannot infer — arriving from elsewhere
+   * with the form already primed, e.g. "plan a shoot" carrying its project.
+   * Landing on a collapsed form after asking for it would undo the shortcut.
+   */
+  forceOpen?: boolean;
+  class?: string;
+}
+
+const {
+  n,
+  label,
+  editingLabel,
+  editing = false,
+  empty = false,
+  hasError = false,
+  forceOpen = false,
+  class: className = '',
+} = Astro.props;
+
+const open = editing || empty || hasError || forceOpen;
+const title = editing && editingLabel ? editingLabel : label;
+---
+
+<details
+  id="form"
+  open={open}
+  class={`group rounded-lg border border-border bg-card ${className}`}
+>
+  <summary
+    class="flex cursor-pointer list-none items-center justify-between gap-3 p-6 marker:hidden [&::-webkit-details-marker]:hidden"
+  >
+    {/* No alpha: the label was at `/70` and the numeral at `/40` — 2,71:1 and
+        1,96:1 in light at 10 px, when WCAG AA asks for 4,5:1. It is the same
+        kicker as `Kicker.astro`, so it is painted alike. See `DESIGN.md`. */}
+    <span class="text-meta text-muted-foreground">
+      {n && <span>// {n}&nbsp;&nbsp;</span>}{title}
+    </span>
+    {/* Rotates to point down when open. A caret rather than a word so the
+        control reads the same in both states. */}
+    <span
+      class="shrink-0 font-mono text-sm text-muted-foreground transition-transform duration-[120ms] group-open:rotate-90"
+      aria-hidden="true">&rsaquo;</span
+    >
+  </summary>
+  <div class="px-6 pb-6">
+    <slot />
+  </div>
+</details>

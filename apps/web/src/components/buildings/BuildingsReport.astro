@@ -1,0 +1,482 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * The body of `/studio/rodajes/[id]/edificios` (#280): what the Catastro
+ * answered, laid out. The waiting is `BuildingsIsland.astro`'s — the server
+ * island that asks for it and hands the answer here (issue #297).
+ *
+ * ## What it may and may not say
+ *
+ * - **It never says «no hay edificios».** `available: false` is printed with the
+ *   API's reason, each of which says «no significa que no haya edificios»; the
+ *   only empty answer that is printed as empty is the covered box with no
+ *   footprint, and even that one is «no consta ningún edificio», with the radius.
+ * - **It never says a flight may be made.** It names the article, the distance
+ *   it sets for each aircraft and the way out of apartado 4.
+ * - **The article is printed as the API serves it, in Spanish**, in every
+ *   language: a legal text is not interface (the frontier rule). A reader of
+ *   another language is told so once, above the quotes.
+ * - **The Catastro's gap is said out loud**: it draws footprints, and the
+ *   «patios y zonas de recreo» the article also protects are not in the layer.
+ *
+ * ## Two sections more since #286, appended so no numeral moves
+ *
+ * - Section 06, **A3's 150 m**: an ESTIMATE from the Catastro's use codes, said as
+ *   such every time, with what it cannot see (parks and beaches without a
+ *   building) and the literal UAS.OPEN.040 as the API serves it.
+ * - Section 07, **the infrastructure zones ENAIRE publishes**, and in the same card,
+ *   whatever came back, what ENAIRE does NOT publish: «en nuestras fuentes no
+ *   constan las infraestructuras críticas…». An empty list is «no consta», never
+ *   «no hay».
+ */
+import { formatDecimals, formatNumber } from '@numbers';
+import BuildingsMap from '@/components/buildings/BuildingsMap.astro';
+import Kicker from '@/components/Kicker.astro';
+import type { ShootBuildings } from '@/lib/api';
+import { formatDate } from '@/lib/dates';
+import { copyFor } from '@/lib/i18n/messages';
+
+interface Props {
+  id: string;
+  data: ShootBuildings;
+  locale: 'es' | 'en';
+}
+
+const { id, data, locale } = Astro.props;
+const copy = copyFor(locale, 'studioBuildings');
+
+const TILE = 'border border-border bg-card p-4 sm:p-5';
+const metres = (value: number | null) => formatDecimals(value, 1, '—', locale);
+const reasonText = data.reason
+  ? (copy.reasons[data.reason as keyof typeof copy.reasons] ?? data.reason)
+  : null;
+const environmentName = copy.environments[data.environment] ?? data.environment.toLowerCase();
+const a3 = data.a3;
+const infra = data.infrastructure;
+const a3Reason = a3.reason
+  ? (copy.a3Reasons[a3.reason as keyof typeof copy.a3Reasons] ?? a3.reason)
+  : null;
+const infraReason = infra.reason
+  ? (copy.infraReasons[infra.reason as keyof typeof copy.infraReasons] ?? infra.reason)
+  : null;
+/** «hasta 92,1 m AGL», the published ceiling with its own unit and reference. */
+const ceiling = (upper: number | null, uom: string | null, reference: string | null) =>
+  upper == null
+    ? '—'
+    : `${copy.infraUpTo} ${formatNumber(upper, locale)} ${(uom ?? 'M').toLowerCase()} ${reference ?? ''}`.trim();
+---
+
+<p class="mt-6 max-w-[70ch] text-sm text-muted-foreground">
+  {copy.leadBefore}{' '}
+  <span class="font-mono text-foreground">{data.radius_m}</span>{' '}
+  {copy.leadAfter}{' '}
+  <strong class="text-foreground">{copy.advisory}</strong>
+</p>
+
+<div class="mt-8 grid gap-4 lg:grid-cols-5">
+  {/* // 02 · The aircraft. First, because it is what the operator came to know:
+      which distance applies to what they fly. It does not depend on the
+      Catastro, so it is printed in every branch. */}
+  <section class={`${TILE} lg:col-span-2`}>
+    <Kicker n="02" label={copy.aircraftLabel} />
+    <p class="mt-4 text-sm text-muted-foreground">
+      {
+        data.scope === 'urban' ? (
+          copy.scopeUrban
+        ) : (
+          <>
+            {copy.scopeNotUrbanBefore} <span class="font-mono text-foreground">{environmentName}</span>
+            {copy.scopeNotUrbanAfter}
+          </>
+        )
+      }
+    </p>
+    <p class="mt-3 text-sm text-muted-foreground">{copy.overflight}</p>
+
+    {
+      data.aircraft.length === 0 ? (
+        <p class="mt-5 border-l-2 border-border pl-3 text-sm text-muted-foreground">
+          {copy.noAircraft}{' '}
+          <a href={`/studio/rodajes/${id}`} class="text-foreground underline">
+            {copy.noAircraftLinkLabel}
+          </a>
+        </p>
+      ) : (
+        <ul class="mt-5 divide-y divide-border">
+          {data.aircraft.map((a) => (
+            <li class="py-3">
+              <p class="font-mono text-sm text-foreground">{a.name}</p>
+              <p class="mt-1 font-mono text-xs uppercase text-muted-foreground">
+                {a.eas_class && a.eas_class !== 'LEGACY'
+                  ? `${a.eas_class} · ${a.marking_confirmed ? copy.confirmed : copy.unconfirmed}`
+                  : copy.unmarked}
+                {' · '}
+                {a.weight_g != null ? `${a.weight_g} g` : copy.noWeight}
+              </p>
+              <p class="mt-3 text-meta text-muted-foreground">{copy.distanceLabel}</p>
+              <p class="mt-1 font-mono text-2xl text-foreground">
+                {a.distance_m != null ? `${a.distance_m} m` : copy.noDistance}
+              </p>
+              {a.reducible_to_m != null && (
+                <p class="mt-1 text-sm text-muted-foreground">
+                  {copy.reducibleBefore} <span class="font-mono text-foreground">{a.reducible_to_m}</span>{' '}
+                  {copy.reducibleAfter}
+                </p>
+              )}
+              <p class="mt-2 text-sm text-muted-foreground">
+                {copy.readings[a.rule as keyof typeof copy.readings] ?? a.rule}
+              </p>
+              {a.if_confirmed_m != null && (
+                <p class="mt-1 text-sm text-muted-foreground">
+                  {copy.ifConfirmedBefore} <span class="font-mono text-foreground">{a.if_confirmed_m}</span>{' '}
+                  {copy.ifConfirmedAfter}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )
+    }
+  </section>
+
+  {/* // 03 · The buildings. The map and the list read against each other, so
+      they share a card; the counts sit above them because they are what the
+      aircraft's distance is compared with. */}
+  <section class={`${TILE} lg:col-span-3`}>
+    <Kicker n="03" label={copy.mapLabel} />
+    {
+      !data.available ? (
+        <div class="mt-4 border-l-2 border-border pl-3 text-sm text-muted-foreground">
+          <p>{reasonText}</p>
+          {data.reason === 'no_coordinates' && (
+            <a href="/studio/localizaciones" class="btn-line mt-3 inline-block">
+              {copy.noCoordinatesLinkLabel}
+              <span aria-hidden="true">→</span>
+            </a>
+          )}
+        </div>
+      ) : (
+        <>
+          <dl class="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
+            <div>
+              <dt class="text-meta text-muted-foreground">
+                {copy.countTotalBefore} {data.radius_m} {copy.countTotalAfter}
+              </dt>
+              <dd class="mt-1 font-mono text-2xl text-foreground">{data.total}</dd>
+            </div>
+            <div>
+              <dt class="text-meta text-muted-foreground">{copy.countWithin30}</dt>
+              <dd class="mt-1 font-mono text-2xl text-foreground">{data.within_30m}</dd>
+            </div>
+            <div>
+              <dt class="text-meta text-muted-foreground">{copy.countWithin5}</dt>
+              <dd class="mt-1 font-mono text-2xl text-foreground">{data.within_5m}</dd>
+            </div>
+            <div>
+              <dt class="text-meta text-muted-foreground">{copy.nearest}</dt>
+              <dd class="mt-1 font-mono text-2xl text-foreground">
+                {data.nearest_m != null ? `${metres(data.nearest_m)} m` : '—'}
+              </dd>
+            </div>
+          </dl>
+          {data.point_inside_building && (
+            <p class="mt-4 border-l-2 border-destructive pl-3 text-sm text-destructive">{copy.insideBuilding}</p>
+          )}
+          {data.total === 0 && (
+            <p class="mt-4 text-sm text-muted-foreground">
+              {copy.noneBefore} <span class="font-mono text-foreground">{data.radius_m}</span> {copy.noneAfter}
+            </p>
+          )}
+          <div class="mt-5">
+            <BuildingsMap data={data} locale={locale} />
+          </div>
+          {/* The legend names every line in words: red and amber are the pair
+              that separates worst under deuteranopia (DESIGN.md), so colour is
+              never the only signal — the rings are also dashed. */}
+          <ul class="mt-3 flex flex-wrap gap-x-5 gap-y-1 font-mono text-xs text-muted-foreground">
+            <li><span aria-hidden="true" class="text-foreground">●</span> {copy.legendPoint}</li>
+            <li><span aria-hidden="true" class="text-foreground">▢</span> {copy.legendBuilding}</li>
+            <li><span aria-hidden="true" class="text-destructive">- -</span> {copy.legend5}</li>
+            <li><span aria-hidden="true" class="text-warn">- -</span> {copy.legend30}</li>
+            <li><span aria-hidden="true">···</span> {copy.legendRadius} · {data.radius_m} m</li>
+            <li><span aria-hidden="true">– –</span> {copy.legend150}</li>
+            {a3.buildings.length > 0 && (
+              <li><span aria-hidden="true" class="text-foreground">▫</span> {copy.legendWideBuilding}</li>
+            )}
+            {infra.zones.length > 0 && (
+              <li><span aria-hidden="true" class="text-warn">▨</span> {copy.legendInfra}</li>
+            )}
+          </ul>
+          {data.buildings.length > 0 && (
+            <table class="table-stack mt-5 w-full text-sm">
+              <thead>
+                <tr>
+                  <th class="text-left">{copy.tableReference}</th>
+                  <th class="text-left">{copy.tableUse}</th>
+                  <th class="text-right">{copy.tableDistance}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.buildings.map((b) => (
+                  <tr>
+                    <td data-label={copy.tableReference} class="font-mono">{b.reference}</td>
+                    <td data-label={copy.tableUse}>
+                      {(b.current_use && copy.uses[b.current_use]) ?? copy.unknownUse}
+                      {b.condition === 'ruin' && ` · ${copy.ruin}`}
+                    </td>
+                    <td data-label={copy.tableDistance} class="text-right font-mono">
+                      {metres(b.distance_m)} m
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </>
+      )
+    }
+    <p class="mt-5 text-sm text-muted-foreground">{copy.footprintGap}</p>
+    {/* The attribution the licence asks for, with the licence and the date of
+        the read, travelling with ITS datum. */}
+    <p class="mt-4 text-meta-2xs text-muted-foreground">
+      {data.attribution} · {copy.licence}{' '}
+      <a href={data.licence_url} target="_blank" rel="noopener" class="underline">{data.licence}</a>
+      {data.consulted_at && ` · ${copy.consulted} ${formatDate(data.consulted_at, 'dayMonthYear', locale)}`}
+    </p>
+  </section>
+</div>
+
+{/* // 04 · The article, word for word. Full width: it is long, and cutting it
+    into a column would make the reader scroll inside the norm. */}
+<section class={`${TILE} mt-4`}>
+  <Kicker n="04" label={copy.lawLabel} />
+  {locale !== 'es' && <p class="mt-3 text-sm text-muted-foreground">{copy.quotedAsPublished}</p>}
+  <div class="mt-4 space-y-4">
+    {
+      data.quotes.map((q) => (
+        <figure class="border-l-2 border-border pl-4">
+          <figcaption class="text-meta text-muted-foreground">{q.reference}</figcaption>
+          <blockquote lang="es" class="mt-2 max-w-[80ch] text-sm text-foreground">
+            {q.text}
+          </blockquote>
+        </figure>
+      ))
+    }
+  </div>
+  {
+    data.quotes[0] && (
+      <p class="mt-5 text-meta-2xs text-muted-foreground">
+        {data.quotes[0].vintage} · {copy.reviewed} {formatDate(data.quotes[0].reviewed_at, 'dayMonthYear', locale)}
+      </p>
+    )
+  }
+  {
+    data.quotes[0] && (
+      <a href={data.quotes[0].source_url} target="_blank" rel="noopener" class="btn-line mt-4 inline-block">
+        {copy.sourceLink}
+        <span aria-hidden="true">↗</span>
+      </a>
+    )
+  }
+</section>
+
+{/* // 05 · The way out that the article itself writes: apartado 4. */}
+<section class={`${TILE} mt-4`}>
+  <Kicker n="05" label={copy.exemptionLabel} />
+  <p class="mt-4 max-w-[80ch] text-sm text-muted-foreground">{copy.exemptionBody}</p>
+  <a href={`/studio/rodajes/${id}/operaciones`} class="btn-line mt-4 inline-block">
+    {copy.backToOperations}
+    <span aria-hidden="true">→</span>
+  </a>
+</section>
+
+{/* // 06 · A3's 150 m (#286). An ESTIMATE from the Catastro's use codes, and
+    the card says so every time; the literal UAS.OPEN.040 closes it. */}
+<section class={`${TILE} mt-4`} data-a3>
+  <Kicker n="06" label={copy.a3Label} />
+  <p class="mt-4 max-w-[80ch] text-sm text-muted-foreground">{copy.a3Lead}</p>
+  {
+    data.aircraft.length > 0 && (
+      <ul class="mt-4 divide-y divide-border">
+        {data.aircraft.map((a) => (
+          <li class="py-3">
+            <p class="font-mono text-sm text-foreground">{a.name}</p>
+            <p class="mt-1 text-sm text-muted-foreground">
+              {copy.a3Readings[a.a3_rule as keyof typeof copy.a3Readings] ?? a.a3_rule}
+            </p>
+            {a.subcategories.length > 0 && (
+              <p class="mt-1 font-mono text-xs uppercase text-muted-foreground">
+                {copy.a3SubcategoriesLabel} · {a.subcategories.join(' · ')}
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+    )
+  }
+  {a3Reason && <p class="mt-4 border-l-2 border-border pl-3 text-sm text-muted-foreground">{a3Reason}</p>}
+  {
+    a3.available && (
+      <>
+        <dl class="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3">
+          <div>
+            <dt class="text-meta text-muted-foreground">{copy.a3NearestLabel}</dt>
+            <dd class="mt-1 font-mono text-2xl text-foreground">
+              {a3.nearest_m != null ? `${metres(a3.nearest_m)} m` : '—'}
+            </dd>
+            {a3.nearest_use && (
+              <dd class="mt-1 text-sm text-muted-foreground">{copy.a3Uses[a3.nearest_use] ?? a3.nearest_use}</dd>
+            )}
+          </div>
+          <div>
+            <dt class="text-meta text-muted-foreground">{copy.a3SearchedBefore}</dt>
+            <dd class="mt-1 font-mono text-2xl text-foreground">{a3.searched_m ?? '—'} m</dd>
+            <dd class="mt-1 text-sm text-muted-foreground">{copy.a3SearchedAfter}</dd>
+          </div>
+        </dl>
+        {a3.settled && a3.nearest_m == null && a3.reason !== 'not_applicable' && (
+          <p class="mt-4 text-sm text-muted-foreground">
+            {copy.a3NoneBefore} <span class="font-mono text-foreground">{a3.distance_m}</span> {copy.a3NoneAfter}
+          </p>
+        )}
+        {a3.uses.length > 0 && (
+          <div class="mt-4">
+            <p class="text-meta text-muted-foreground">{copy.a3UsesLabel}</p>
+            <ul class="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-foreground">
+              {a3.uses.map((u) => (
+                <li>
+                  {copy.a3Uses[u.use] ?? u.use} <span class="font-mono">{u.count}</span>
+                  {!u.counted && <span class="text-muted-foreground"> · {copy.a3NotCounted}</span>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </>
+    )
+  }
+  <p class="mt-5 max-w-[80ch] text-sm text-muted-foreground">{copy.a3Estimate}</p>
+  <p class="mt-2 max-w-[80ch] text-sm text-muted-foreground">{copy.a3RecreationalGap}</p>
+  {locale !== 'es' && <p class="mt-4 text-sm text-muted-foreground">{copy.quotedAsPublished}</p>}
+  <div class="mt-4 space-y-4">
+    {
+      a3.quotes.map((q) => (
+        <figure class="border-l-2 border-border pl-4">
+          <figcaption class="text-meta text-muted-foreground">{q.reference}</figcaption>
+          <blockquote lang="es" class="mt-2 max-w-[80ch] text-sm text-foreground">
+            {q.text}
+          </blockquote>
+        </figure>
+      ))
+    }
+  </div>
+  {
+    a3.quotes[0] && (
+      <p class="mt-5 text-meta-2xs text-muted-foreground">
+        {a3.quotes[0].vintage} · {copy.reviewed} {formatDate(a3.quotes[0].reviewed_at, 'dayMonthYear', locale)}
+      </p>
+    )
+  }
+  {
+    a3.quotes[0] && (
+      <a href={a3.quotes[0].source_url} target="_blank" rel="noopener" class="btn-line mt-4 inline-block">
+        {copy.sourceLink}
+        <span aria-hidden="true">↗</span>
+      </a>
+    )
+  }
+</section>
+
+{/* // 07 · The infrastructure zones ENAIRE publishes (#286). What ENAIRE does
+    NOT publish is said in the same card whatever came back. */}
+<section class={`${TILE} mt-4`} data-infrastructure>
+  <Kicker n="07" label={copy.infraLabel} />
+  <p class="mt-4 max-w-[80ch] text-sm text-muted-foreground">
+    {copy.infraLeadBefore} <span class="font-mono text-foreground">{infra.radius_m}</span> {copy.infraLeadAfter}
+  </p>
+  <p class="mt-2 max-w-[80ch] text-sm text-muted-foreground">
+    {copy.infraDistancesLinear} <span class="font-mono text-foreground">{infra.linear_m}</span>{' '}
+    {copy.infraDistancesNonLinear} <span class="font-mono text-foreground">{infra.non_linear_m}</span>{' '}
+    {copy.infraDistancesAbove} <span class="font-mono text-foreground">{infra.above_the_top_m}</span>{' '}
+    {copy.infraDistancesAfter}
+  </p>
+  {
+    !infra.available ? (
+      <p class="mt-4 border-l-2 border-border pl-3 text-sm text-muted-foreground">{infraReason}</p>
+    ) : infra.zones.length === 0 ? (
+      <p class="mt-4 text-sm text-muted-foreground">
+        {copy.infraNoneBefore} <span class="font-mono text-foreground">{infra.radius_m}</span> {copy.infraNoneAfter}
+      </p>
+    ) : (
+      <table class="table-stack mt-5 w-full text-sm">
+        <thead>
+          <tr>
+            <th class="text-left">{copy.infraTableZone}</th>
+            <th class="text-left">{copy.infraTableKind}</th>
+            <th class="text-left">{copy.infraTableCeiling}</th>
+            <th class="text-right">{copy.infraTableDistance}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {infra.zones.map((z) => (
+            <tr>
+              <td data-label={copy.infraTableZone}>
+                <span class="font-mono">{z.name ?? z.holder ?? z.identifier ?? '—'}</span>
+                <span class="block text-xs text-muted-foreground">
+                  {copy.infraFamilies[z.family] ?? z.family}
+                  {z.updated && ` · ${copy.infraUpdated} ${formatDate(`${z.updated}T12:00:00Z`, 'dayMonthYear', locale, 'UTC')}`}
+                </span>
+                {z.site_url && (
+                  <a href={z.site_url} target="_blank" rel="noopener" class="text-xs underline">
+                    {copy.infraSiteLink} ↗
+                  </a>
+                )}
+              </td>
+              <td data-label={copy.infraTableKind}>{(z.kind && copy.infraKinds[z.kind]) ?? z.kind ?? '—'}</td>
+              <td data-label={copy.infraTableCeiling} class="font-mono">
+                {ceiling(z.upper, z.uom, z.upper_reference)}
+              </td>
+              <td data-label={copy.infraTableDistance} class="text-right font-mono">
+                {z.contains_point ? (
+                  <span class="text-warn">{copy.infraInside}</span>
+                ) : (
+                  `${metres(z.distance_m)} m`
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    )
+  }
+  <p class="mt-5 max-w-[80ch] border-l-2 border-foreground pl-3 text-sm text-foreground">{copy.infraGap}</p>
+  <p class="mt-4 text-meta-2xs text-muted-foreground">
+    {infra.attribution}
+    {infra.consulted_at && ` · ${copy.consulted} ${formatDate(infra.consulted_at, 'dayMonthYear', locale)}`}
+  </p>
+  <a href={infra.viewer_url} target="_blank" rel="noopener" class="btn-line mt-4 inline-block">
+    {copy.infraViewerLink}
+    <span aria-hidden="true">↗</span>
+  </a>
+  <p class="mt-6 text-meta text-muted-foreground">{copy.infraLawLabel}</p>
+  {locale !== 'es' && <p class="mt-2 text-sm text-muted-foreground">{copy.quotedAsPublished}</p>}
+  <div class="mt-4 space-y-4">
+    {
+      infra.quotes.map((q) => (
+        <figure class="border-l-2 border-border pl-4">
+          <figcaption class="text-meta text-muted-foreground">{q.reference}</figcaption>
+          <blockquote lang="es" class="mt-2 max-w-[80ch] text-sm text-foreground">
+            {q.text}
+          </blockquote>
+        </figure>
+      ))
+    }
+  </div>
+  {
+    infra.quotes[0] && (
+      <p class="mt-5 text-meta-2xs text-muted-foreground">
+        {infra.quotes[0].vintage} · {copy.reviewed} {formatDate(infra.quotes[0].reviewed_at, 'dayMonthYear', locale)}
+      </p>
+    )
+  }
+</section>

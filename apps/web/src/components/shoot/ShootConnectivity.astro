@@ -1,0 +1,215 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Mobile coverage at the pilot's point — the shoot's section, phase 1 (issue #305).
+ *
+ * From the study #291 (`docs/decisiones/cobertura-movil-dossier.md` §9). Three
+ * things and no third-party data:
+ *
+ * 1. **A link to the ministry's «Mapa de Servicios de Banda Ancha Móvil»,
+ *    centred on the take-off point** (the address and the facts to cite it come
+ *    from the API, `Shoot.mobile_coverage_map`; the centring was measured in a browser,
+ *    see `aerset_domain/mobile_coverage.py`). Linked and never embedded: its
+ *    layers declare no reuse licence. The coordinates are printed too, because
+ *    the day the ministry republishes the app the link falls back to the
+ *    national view.
+ * 2. **What the crew needs a network FOR**, and the reminder that goes with it.
+ * 3. **After the shoot, the pilot's private note** on the coverage there was.
+ *
+ * ## Why here and not in the traffic light (#278)
+ *
+ * The traffic light composes layers our sources can AFFIRM, and a layer with
+ * no data is `UNKNOWN`, which keeps the global state from ever being clean. A
+ * coverage row would be `UNKNOWN` on every shoot for as long as phase 2 is not
+ * allowed — i.e. it would make «nothing flagged» unreachable, which is the
+ * dossier's §7.4 warning written as a bug. Coverage is INFORMATIONAL and never a
+ * gate, so it lives next to the other things about the place (light,
+ * satellites) and is never a condition of anything.
+ *
+ * ## Why the form is an `ActionPanel` and not open on the page
+ *
+ * `test_no_side_forms.py`: a form somebody fills in lives in a panel that opens
+ * from its button. The panel sits right under this section so it unfolds where
+ * it was asked for; it carries no numeral of its own because it is part of this
+ * one. The POST is the page's (`intent=connectivity`, PRG), like every panel.
+ */
+import ActionButton from '@/components/ActionButton.astro';
+import ActionPanel from '@/components/ActionPanel.astro';
+import Kicker from '@/components/Kicker.astro';
+import Notice from '@/components/Notice.astro';
+import ConnectivityReminder from '@/components/shoot/ConnectivityReminder.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import type { Shoot } from '@/lib/api';
+import { formatDate } from '@/lib/dates';
+import { fieldCheckedIn, fieldValue, type Submitted } from '@/lib/forms';
+import type { Locale } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+import { CONNECTIVITY_NEEDS, COVERAGE_OBSERVED, NOTE_MAX_CHARS } from '@/lib/mobile-coverage';
+
+interface Props {
+  shoot: Shoot;
+  locale: Locale;
+  numeral: string;
+  /** The panel is open: asked for by its address, or its POST came back. */
+  open: boolean;
+  /** The error of THIS form's POST, printed inside its panel. */
+  error: string | null;
+  /** What was typed, so a failed POST does not lose it. */
+  submitted: Submitted | null;
+}
+
+const { shoot, locale, numeral, open, error, submitted } = Astro.props;
+const copy = copyFor(locale, 'studioShoot').connectivity;
+const notSaved = copyFor(locale, 'studioShoot').notSavedKicker;
+const map = shoot.mobile_coverage_map;
+const stored = new Set<string>(shoot.connectivity_needs);
+const observedNow = fieldValue(submitted, shoot, 'mobile_coverage_observed');
+const noteNow = submitted
+  ? fieldValue(submitted, null, 'note')
+  : (shoot.mobile_coverage_note ?? '');
+// A calendar date: printed in UTC so an ISO `YYYY-MM-DD` cannot slip a day.
+const asOf = formatDate(map.data_as_of, 'dayMonthYear', locale, 'UTC');
+// Coordinates are read with a comma and PAINTED with a point (CLAUDE.md, «Los
+// decimales a la española»): whoever copies them into a search box needs the
+// form every map accepts.
+const coords =
+  shoot.location_lat != null && shoot.location_lon != null
+    ? `${shoot.location_lat.toFixed(5)}, ${shoot.location_lon.toFixed(5)}`
+    : null;
+---
+
+<section id="cobertura" class="border-border bg-card scroll-mt-24 rounded-lg border p-6">
+  <div class="flex flex-wrap items-start justify-between gap-4">
+    <div class="min-w-0">
+      <Kicker n={numeral} label={copy.kicker} />
+      <p class="mt-2 max-w-3xl text-sm text-muted-foreground">{copy.lead}</p>
+    </div>
+    <ActionButton panel="conectividad" label={copy.action} open={open} class="shrink-0" />
+  </div>
+
+  {
+    shoot.connectivity_needs.length > 0 ? (
+      <ConnectivityReminder shoot={shoot} locale={locale} class="mt-5" />
+    ) : (
+      <p class="mt-5 text-sm text-muted-foreground">{copy.needsNone}</p>
+    )
+  }
+
+  {/* The map: one action per page of the app (5G is its default), grouped in
+      one row — DESIGN.md (d). */}
+  <div class="mt-5 flex flex-wrap gap-2">
+    {
+      map.links.map((link) => (
+        <a
+          href={link.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          class={studioButtonVariants({ variant: 'outline' })}
+        >
+          {copy.openMap} {link.technology} <span aria-hidden="true">↗</span>
+        </a>
+      ))
+    }
+  </div>
+
+  {
+    coords ? (
+      <p class="mt-4 text-sm text-muted-foreground">
+        <span class="text-meta">{copy.coordsLabel}</span>{' '}
+        <span class="whitespace-nowrap font-mono text-foreground select-all">{coords}</span>
+        <span class="block mt-1">{copy.coordsNote}</span>
+      </p>
+    ) : (
+      <p class="mt-4 text-sm text-muted-foreground">{copy.noCoords}</p>
+    )
+  }
+
+  <p class="mt-4 max-w-3xl text-sm text-muted-foreground">{copy.honesty}</p>
+  {/* The CITATION: inline, underlined, naming the document — not an action
+      (DESIGN.md, «Cómo se distingue una CITA de una ACCIÓN»). */}
+  <p class="mt-2 text-meta-xs text-muted-foreground">
+    {copy.sourceLabel}:{' '}
+    <a
+      href={map.source_page}
+      target="_blank"
+      rel="noopener noreferrer"
+      class="underline underline-offset-4"
+    >
+      {map.name}
+    </a>{' '}
+    · {map.publisher} · {copy.asOfBefore}{asOf}
+  </p>
+
+  {/* After the shoot: the pilot's word, private to the studio. */}
+  <div class="mt-6 border-t border-border pt-4">
+    <p class="text-meta text-muted-foreground">{copy.reportLabel}</p>
+    {
+      shoot.mobile_coverage_observed || shoot.mobile_coverage_note ? (
+        <p class="mt-2 text-sm text-foreground">
+          {shoot.mobile_coverage_observed && copy.observed[shoot.mobile_coverage_observed]}
+          {shoot.mobile_coverage_observed && shoot.mobile_coverage_note && ' · '}
+          {shoot.mobile_coverage_note && (
+            <span class="text-muted-foreground">{shoot.mobile_coverage_note}</span>
+          )}
+        </p>
+      ) : (
+        <p class="mt-2 text-sm text-muted-foreground">{copy.reportNone}</p>
+      )
+    }
+    <p class="mt-2 text-meta-xs text-muted-foreground">{copy.reportPrivate}</p>
+  </div>
+</section>
+
+<ActionPanel
+  id="conectividad"
+  title={copy.panelTitle}
+  open={open}
+  closeHref={`/studio/rodajes/${shoot.id}/sitio#cobertura`}
+>
+  {error && <Notice class="mb-6" tone="critical" kicker={notSaved} title={error} />}
+  <form method="POST">
+    <input type="hidden" name="intent" value="connectivity" />
+    <fieldset class="col-span-full">
+      <Kicker as="legend" label={copy.needsLegend} />
+      <p class="mt-1 text-sm text-muted-foreground">{copy.needsHelp}</p>
+      <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {
+          CONNECTIVITY_NEEDS.map((need) => (
+            <label class="flex items-start gap-3 normal-case tracking-normal">
+              <input
+                type="checkbox"
+                name="needs"
+                value={need}
+                checked={fieldCheckedIn(submitted, 'needs', need, stored.has(need))}
+                class="mt-1 accent-[var(--ring)]"
+                style="width:auto"
+              />
+              <span class="text-sm text-foreground">{copy.needs[need]}</span>
+            </label>
+          ))
+        }
+      </div>
+    </fieldset>
+    <div>
+      <label for="mobile_coverage_observed">{copy.observedLegend}</label>
+      <select id="mobile_coverage_observed" name="mobile_coverage_observed">
+        <option value="" selected={observedNow === ''}>{copy.observedUnset}</option>
+        {
+          COVERAGE_OBSERVED.map((value) => (
+            <option value={value} selected={observedNow === value}>
+              {copy.observed[value]}
+            </option>
+          ))
+        }
+      </select>
+    </div>
+    <div class="col-span-full">
+      <label for="mobile_coverage_note">{copy.noteLabel}</label>
+      <textarea id="mobile_coverage_note" name="note" rows="3" maxlength={NOTE_MAX_CHARS}>{noteNow}</textarea>
+      <p class="mt-1 text-meta-xs text-muted-foreground">{copy.noteHelp}</p>
+    </div>
+    <button type="submit" class={`${studioButtonVariants()} col-span-full justify-self-start`}>
+      {copy.save}
+    </button>
+  </form>
+</ActionPanel>

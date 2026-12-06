@@ -1,0 +1,833 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ActionButton from '@/components/ActionButton.astro';
+import ActionPanel from '@/components/ActionPanel.astro';
+import EmptyState from '@/components/EmptyState.astro';
+import Flash from '@/components/Flash.astro';
+import Notice from '@/components/Notice.astro';
+import {
+  type Annex,
+  type Occurrence,
+  type OccurrenceAttachments,
+  type OccurrenceVocabulary,
+  readAnnex,
+  readAttachments,
+  readOccurrence,
+  readVocabulary,
+  restrictedProjection,
+  termLabel,
+} from '@/components/occurrences/model';
+import PageHeader from '@/components/PageHeader.astro';
+import SectionHeader from '@/components/SectionHeader.astro';
+import Studio from '@/layouts/Studio.astro';
+import {
+  api,
+  assignOccurrenceHandler,
+  getAnnexVi,
+  getOccurrence,
+  getOccurrenceVocabulary,
+  listOccurrenceAttachments,
+  type Member,
+  moveOccurrence,
+  updateOccurrence,
+} from '@/lib/api';
+import { formatDate } from '@/lib/dates';
+import {
+  errorMessage,
+  fieldValue,
+  keepCurrentOption,
+  optStr,
+  type Submitted,
+  str,
+  submittedValues,
+} from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * ONE REPORT (issue #239, F1 and F2): what it says, who moves it, and what it
+ * carries with it.
+ *
+ * ## The screen paints the PROJECTION IT WAS SERVED
+ *
+ * It never works out from a role of its own who may read what. What arrives is
+ * either the whole report or the short one — no private account and no author —
+ * and this page paints exactly that, saying which of the two it is. The frontier
+ * lives in the API's policy, where a frontier belongs; the sentence lives here,
+ * because a reader who cannot see the protection does not believe in it.
+ *
+ * The form is only offered where the whole report arrived: writing into a field
+ * whose value you were not served would be a save that silently blanks it.
+ *
+ * ## THE BUTTONS COME FROM THE API AND NOT FROM A COPY OF ITS STATE MACHINE
+ *
+ * `available_acts` says what THIS reader may do to THIS report right now, out of
+ * `TRANSITIONS` in the domain. A second reading of that table in TypeScript is
+ * the `/modelos` rule applied to a state machine, and its cost is a button that
+ * 422s — on the one surface where being told «no» about your own report is the
+ * thing the whole feature exists to avoid. An empty list paints no buttons and
+ * one of two sentences, because «ya está cerrado» and «esto lo mueve otra
+ * persona» send somebody to two different places.
+ *
+ * ## The linked flight shows a DATE and a PLACE and nothing else
+ *
+ * Decision 2 of #239. `flights.pilot_name` is read by the whole studio, so a
+ * report that linked to the flight's card would undo its own de-identification
+ * one click away. What is painted is what the API's projection carries, and the
+ * note beside it says the rest stays with the author and the handler.
+ *
+ * ## It rules on nothing (#223)
+ *
+ * No sentence here says whether this had to be notified, and none says anything
+ * about how the flight was flown. The status is what a person set; the class is
+ * what a person chose; the heading of Annex VI is printed with the act it comes
+ * from and the day somebody read it, never as our own words.
+ */
+
+const token = Astro.locals.session.token;
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'occurrence');
+const { id } = Astro.params;
+const here = `/studio/incidencias/${id}`;
+
+let error: string | null = null;
+/** Which panel the failed POST came from, so the error is painted inside it and
+ *  the panel comes back open holding what was typed (issue #255). */
+let failedPanel: 'editar' | 'flujo' | 'asignar' | null = null;
+let submitted: Submitted | null = null;
+
+/**
+ * Four intents on this screen and every one of them is its own act.
+ *
+ * `corregir` is a correction; `mover` is a step of the handler's procedure that
+ * decides who may edit and rings a bell; `asignar` freezes on the row who is
+ * carrying it. They are separate on the wire for the reason `PUT …/handler`
+ * exists beside `PATCH`, and they are separate here so a failure comes back in
+ * the panel it came from.
+ */
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const intent = str(fd, 'intent');
+  try {
+    if (intent === 'mover') {
+      await moveOccurrence(
+        String(id),
+        { act: str(fd, 'act'), conclusion: optStr(fd, 'conclusion') },
+        token,
+      );
+      return Astro.redirect(`${here}?ok=updated`, 303);
+    }
+    if (intent === 'asignar') {
+      await assignOccurrenceHandler(String(id), optStr(fd, 'handler_user_id'), token);
+      return Astro.redirect(`${here}?ok=saved`, 303);
+    }
+    await updateOccurrence(
+      String(id),
+      {
+        occurred_at: optStr(fd, 'occurred_at'),
+        place: optStr(fd, 'place'),
+        title: optStr(fd, 'title'),
+        section: optStr(fd, 'section'),
+        occurrence_code: optStr(fd, 'occurrence_code'),
+        occurrence_class: optStr(fd, 'occurrence_class'),
+        flight_phase: optStr(fd, 'flight_phase'),
+        narrative_public: optStr(fd, 'narrative_public'),
+        narrative_private: optStr(fd, 'narrative_private'),
+      },
+      token,
+    );
+    return Astro.redirect(`${here}?ok=updated`, 303);
+  } catch (e) {
+    error = errorMessage(e, locale);
+    failedPanel = intent === 'mover' ? 'flujo' : intent === 'asignar' ? 'asignar' : 'editar';
+    submitted = submittedValues(fd);
+  }
+}
+
+let row: Occurrence | null = null;
+try {
+  row = readOccurrence(await getOccurrence(String(id), token));
+} catch {
+  row = null;
+}
+if (!row) Astro.response.status = 404;
+
+/**
+ * Three reads that degrade on their own.
+ *
+ * The attachments answer an ENVELOPE and not a list, so «this build cannot keep
+ * files yet» and «this report has none» are two states the section paints
+ * differently — a 501 for the first would make every ficha render an error the
+ * reader can do nothing about.
+ */
+const [rawVocabulary, rawAttachments, rawAnnex, members] = await Promise.all([
+  getOccurrenceVocabulary(token).catch(() => null),
+  row ? listOccurrenceAttachments(String(id), token).catch(() => null) : Promise.resolve(null),
+  row?.occurrence_code ? getAnnexVi(token).catch(() => null) : Promise.resolve(null),
+  api.get<Member[]>('/v1/tenant/members', token).catch(() => null),
+]);
+
+const vocabulary: OccurrenceVocabulary = readVocabulary(rawVocabulary);
+const attachments: OccurrenceAttachments | null = readAttachments(rawAttachments);
+const annex: Annex | null = readAnnex(rawAnnex);
+
+/** The short projection — no private account, no author. See the header. */
+const restricted = row ? restrictedProjection(row) : true;
+
+const dash = copy.unknownValue;
+
+/** The value a `datetime-local` input takes: the ISO instant without its zone.
+ *  The API answers a `timestamptz` and takes one back, so what is cut here is
+ *  put back by the browser — never a second parsing of a clock. */
+const occurredForInput = row?.occurred_at ? row.occurred_at.slice(0, 16) : '';
+
+function whenText(value: string | null): string {
+  return value ? formatDate(value, 'dayMonthTime', locale) : dash;
+}
+
+/** The linked flight, as the projection carries it: date and place. */
+const flightText = row
+  ? [
+      row.flight_date ? formatDate(`${row.flight_date}T00:00:00`, 'dayMonthYear', locale) : null,
+      row.flight_place,
+    ]
+      .filter((part): part is string => Boolean(part))
+      .join(' · ')
+  : '';
+
+/** The heading's own sentence and where it comes from. The API serves the text
+ *  on the row; the provenance rides on the annex, and without it the sentence
+ *  is not printed at all — a normative text without its act is this product
+ *  publishing somebody else's words as its own. */
+const annexEntry = row?.occurrence_code
+  ? (annex?.entries.find((entry) => entry.code === row?.occurrence_code) ?? null)
+  : null;
+
+/** The three counts in one line, or the sentence that says there were none. It
+ *  concludes NOTHING: article 3(2) names two of these as switches of the duty
+ *  and this prints what a person typed. */
+const injuries = row?.identified
+  ? [
+      row.injuries_fatal ? `${row.injuries_fatal}` : null,
+      row.injuries_serious ? `${row.injuries_serious}` : null,
+      row.injuries_minor ? `${row.injuries_minor}` : null,
+    ].some(Boolean)
+    ? `${row.injuries_fatal ?? 0} / ${row.injuries_serious ?? 0} / ${row.injuries_minor ?? 0}`
+    : copy.detail.injuriesNone
+  : null;
+
+const editing = Astro.url.searchParams.has('editar') || failedPanel === 'editar';
+const flowOpen = Astro.url.searchParams.has('flujo') || failedPanel === 'flujo';
+const assignOpen = Astro.url.searchParams.has('asignar') || failedPanel === 'asignar';
+
+/** What this reader may do, in the table's own order. `CLOSE` is the one that
+ *  needs a sentence with it, so the panel paints its box only when it is here. */
+const acts = row?.available_acts ?? [];
+const canClose = acts.includes('CLOSE');
+const closed = row?.status === 'CLOSED';
+
+/** The timeline, oldest first, as the API serves it (migration 0117). Empty for
+ *  a colleague and for a report nobody has moved, and the screen tells the two
+ *  apart with the sentence beside the section rather than with a blank. */
+const timeline = row?.transitions ?? [];
+
+/** The act, in the PAST. A history that reused the button labels would read as
+ *  a set of things one may still do to a report that is already closed. An act
+ *  the table does not know is printed as it arrived: it is a stored value, and
+ *  the honest thing is to show it rather than to hide the row. */
+const actLabel = (act: string): string =>
+  act === 'SUBMIT'
+    ? copy.detail.timelineSubmitted
+    : act === 'TAKE'
+      ? copy.detail.timelineTaken
+      : act === 'CLOSE'
+        ? copy.detail.timelineClosed
+        : act;
+---
+
+<Studio title={copy.detail.heading} section="incidencias">
+  {
+    !row ? (
+      <>
+        <PageHeader n="01" kicker={copy.detail.kicker} title={copy.detail.heading} />
+        <div class="mt-10 max-w-[60ch]">
+          <EmptyState title={copy.detail.notFoundTitle} description={copy.detail.notFoundBody}>
+            <a href="/studio/incidencias" class="btn-row">{copy.detail.back}</a>
+          </EmptyState>
+        </div>
+      </>
+    ) : (
+      <>
+        <PageHeader
+          n="01"
+          kicker={copy.detail.kicker}
+          title={copy.detail.heading}
+          section="incidencias"
+          trail={[{ label: copy.detail.heading }]}
+          tight
+        >
+          <div slot="acciones" class="flex flex-wrap items-center gap-3">
+            {/* The paper is offered to EVERYBODY, and that is decision 1's
+                second sentence: article 16(2) asks for the de-identified half to
+                circulate, so hiding the document from a colleague would break
+                the half of the article that wants it read. What they get says on
+                its cover that it is a de-identified copy. */}
+            <a href={`${here}/parte.pdf`} class="btn-line">{copy.exports.pdf}</a>
+            {acts.length > 0 && (
+              <ActionButton panel="flujo" label={copy.flow.heading} open={flowOpen} primary />
+            )}
+            {!restricted && (
+              <ActionButton panel="asignar" label={copy.flow.assignHeading} open={assignOpen} />
+            )}
+            {/* Offered only where the WHOLE report arrived: a form over fields
+                this reader was not served would save a blank over what somebody
+                wrote. */}
+            {!restricted && (
+              <ActionButton panel="editar" label={copy.detail.editHeading} open={editing} />
+            )}
+          </div>
+        </PageHeader>
+
+        {acts.length > 0 && (
+          <ActionPanel
+            id="flujo"
+            n="02"
+            title={copy.flow.heading}
+            open={flowOpen}
+            closeHref={here}
+          >
+            {failedPanel === 'flujo' && error && (
+              <p class="mb-6 border border-destructive p-3 font-mono text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            <p class="max-w-[60ch] text-sm text-muted-foreground">{copy.flow.lead}</p>
+            <form method="POST" class="mt-6">
+              <input type="hidden" name="intent" value="mover" />
+              {canClose && (
+                <div class="col-span-full max-w-[70ch]">
+                  <label for="conclusion">{copy.flow.conclusionLabel}</label>
+                  <textarea
+                    id="conclusion"
+                    name="conclusion"
+                    rows="4"
+                    set:text={fieldValue(submitted, null, 'conclusion', '')}
+                  />
+                  <p class="mt-1 text-meta-xs text-muted-foreground">
+                    {copy.flow.conclusionHelp}
+                  </p>
+                </div>
+              )}
+              <div class="col-span-full flex flex-wrap items-start gap-6">
+                {acts.map((act) => (
+                  <div class="flex flex-col gap-1">
+                    <button
+                      type="submit"
+                      name="act"
+                      value={act}
+                      class={act === 'CLOSE' ? 'btn-line' : 'btn-primary'}
+                    >
+                      {act === 'SUBMIT'
+                        ? copy.flow.SUBMIT
+                        : act === 'TAKE'
+                          ? copy.flow.TAKE
+                          : copy.flow.CLOSE}
+                    </button>
+                    <span class="max-w-[34ch] text-meta-xs text-muted-foreground">
+                      {act === 'SUBMIT'
+                        ? copy.flow.submitHelp
+                        : act === 'TAKE'
+                          ? copy.flow.takeHelp
+                          : copy.flow.closeHelp}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </form>
+          </ActionPanel>
+        )}
+
+        {!restricted && (
+          <ActionPanel
+            id="asignar"
+            n="03"
+            title={copy.flow.assignHeading}
+            open={assignOpen}
+            closeHref={here}
+          >
+            {failedPanel === 'asignar' && error && (
+              <p class="mb-6 border border-destructive p-3 font-mono text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            <p class="max-w-[60ch] text-sm text-muted-foreground">{copy.flow.assignLead}</p>
+            {members === null ? (
+              <p class="mt-4 text-sm text-muted-foreground">{copy.flow.assignUnavailable}</p>
+            ) : (
+              <form method="POST" class="mt-6">
+                <input type="hidden" name="intent" value="asignar" />
+                <div>
+                  <label for="handler_user_id">{copy.flow.assignLabel}</label>
+                  <select id="handler_user_id" name="handler_user_id">
+                    <option value="">{copy.flow.assignNobody}</option>
+                    {/* A handler who has left the studio is still the handler
+                        until somebody changes it: kept as an option so saving
+                        does not unassign them in passing (2026-10-02 sweep). */}
+                    {keepCurrentOption(
+                      members.map((member) => [member.user_id, member.name || member.email] as const),
+                      row.handler_user_id,
+                      row.handler_user_id ?? '',
+                    ).map(([value, label]) => (
+                      <option
+                        value={value}
+                        selected={
+                          fieldValue(
+                            submitted,
+                            null,
+                            'handler_user_id',
+                            row.handler_user_id ?? '',
+                          ) === value
+                        }
+                      >
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                  <p class="mt-1 text-meta-xs text-muted-foreground">{copy.flow.assignHelp}</p>
+                </div>
+                <div class="col-span-full">
+                  <button type="submit" class="btn-primary">{copy.flow.assignSubmit}</button>
+                </div>
+              </form>
+            )}
+          </ActionPanel>
+        )}
+
+        {!restricted && (
+          <ActionPanel
+            id="editar"
+            n="04"
+            title={copy.detail.editHeading}
+            open={editing}
+            closeHref={here}
+          >
+            {/* The error goes INSIDE the panel it came from (issue #255): the
+                panel reopens holding the account somebody typed, and the reason
+                it did belongs with it. */}
+            {failedPanel === 'editar' && error && (
+              <p class="mb-6 border border-destructive p-3 font-mono text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            {/* No grid of its own: the panel lays its forms out in two columns
+                from `md` and three from `xl`. What a field says about itself is
+                only how many of them it takes. */}
+            <form method="POST">
+              <input type="hidden" name="intent" value="corregir" />
+              <div>
+                <label for="occurred_at">{copy.form.dateLabel}</label>
+                {/* `datetime-local` and NOT two fields: the wire carries one
+                    instant, and splitting it here would mean this screen
+                    deciding how a date and a clock become one — which is the
+                    one thing the API does not want done twice. */}
+                <input
+                  id="occurred_at"
+                  name="occurred_at"
+                  type="datetime-local"
+                  value={fieldValue(submitted, null, 'occurred_at', occurredForInput)}
+                />
+              </div>
+              <div>
+                <label for="place">{copy.form.placeLabel}</label>
+                <input
+                  id="place"
+                  name="place"
+                  maxlength="200"
+                  value={fieldValue(submitted, null, 'place', row.place ?? '')}
+                />
+              </div>
+              <div>
+                <label for="title">{copy.form.titleLabel}</label>
+                <input
+                  id="title"
+                  name="title"
+                  maxlength="200"
+                  value={fieldValue(submitted, null, 'title', row.title ?? '')}
+                />
+                <p class="mt-1 text-meta-xs text-muted-foreground">{copy.form.titleHelp}</p>
+              </div>
+              {/* The three vocabulary selects always carry the report's CURRENT
+                  value: with the vocabulary unread they had no option at all,
+                  and the PATCH sent `null` — a 500 on the NOT NULL two, a
+                  silent wipe of the phase (2026-10-02 sweep). */}
+              <div>
+                <label for="section">{copy.form.sectionLabel}</label>
+                <select id="section" name="section">
+                  {keepCurrentOption(
+                      (vocabulary.section ?? []).map((term) => [term.value, term.label] as const),
+                      row.section,
+                      row.section ?? '',
+                    ).map(([value, label]) => (
+                    <option
+                      value={value}
+                      selected={
+                        fieldValue(submitted, null, 'section', row.section ?? '') === value
+                      }
+                    >
+                      {label}
+                    </option>
+                  ))}
+                </select>
+                <p class="mt-1 text-meta-xs text-muted-foreground">{copy.form.sectionHelp}</p>
+              </div>
+              <div>
+                <label for="occurrence_code">{copy.form.categoryLabel}</label>
+                {/* A plain field and not the combobox: 74 headings are a search
+                    and this panel is a correction. The full list with its
+                    provenance lives on the writing screen, which is where
+                    somebody picks one. */}
+                <input
+                  id="occurrence_code"
+                  name="occurrence_code"
+                  maxlength="12"
+                  value={fieldValue(submitted, null, 'occurrence_code', row.occurrence_code ?? '')}
+                />
+                <p class="mt-1 text-meta-xs text-muted-foreground">{copy.form.categoryHelp}</p>
+              </div>
+              <div>
+                <label for="occurrence_class">{copy.form.classLabel}</label>
+                <select id="occurrence_class" name="occurrence_class">
+                  {keepCurrentOption(
+                      (vocabulary.occurrence_class ?? []).map((term) => [term.value, term.label] as const),
+                      row.occurrence_class,
+                      row.occurrence_class ?? '',
+                    ).map(([value, label]) => (
+                    <option
+                      value={value}
+                      selected={
+                        fieldValue(
+                          submitted,
+                          null,
+                          'occurrence_class',
+                          row.occurrence_class ?? '',
+                        ) === value
+                      }
+                    >
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label for="flight_phase">{copy.form.phaseLabel}</label>
+                <select id="flight_phase" name="flight_phase">
+                  <option value="">{dash}</option>
+                  {keepCurrentOption(
+                      (vocabulary.flight_phase ?? []).map((term) => [term.value, term.label] as const),
+                      row.flight_phase,
+                      row.flight_phase ?? '',
+                    ).map(([value, label]) => (
+                    <option
+                      value={value}
+                      selected={
+                        fieldValue(submitted, null, 'flight_phase', row.flight_phase ?? '') ===
+                        value
+                      }
+                    >
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {/* The two accounts take the row and cap at 70 characters: prose
+                  is not read better at 1.300 px. */}
+              <div class="col-span-full max-w-[70ch]">
+                <label for="narrative_public">{copy.sharedNarrativeLabel}</label>
+                <textarea
+                  id="narrative_public"
+                  name="narrative_public"
+                  rows="6"
+                  set:text={fieldValue(
+                    submitted,
+                    null,
+                    'narrative_public',
+                    row.narrative_public ?? '',
+                  )}
+                />
+                <p class="mt-1 text-meta-xs text-muted-foreground">{copy.sharedNarrativeHelp}</p>
+              </div>
+              <div class="col-span-full max-w-[70ch]">
+                <label for="narrative_private">{copy.privateNarrativeLabel}</label>
+                <textarea
+                  id="narrative_private"
+                  name="narrative_private"
+                  rows="6"
+                  set:text={fieldValue(
+                    submitted,
+                    null,
+                    'narrative_private',
+                    row.narrative_private ?? '',
+                  )}
+                />
+                <p class="mt-1 text-meta-xs text-muted-foreground">{copy.privateNarrativeHelp}</p>
+              </div>
+              <button type="submit" class="btn-primary col-span-full justify-self-start">
+                {copy.detail.save}
+              </button>
+            </form>
+          </ActionPanel>
+        )}
+
+        <Flash locale={locale} />
+
+        {failedPanel === null && error && (
+          <p class="mt-6 border border-destructive p-3 font-mono text-sm text-destructive">
+            {error}
+          </p>
+        )}
+
+        {/* What is on this page, and what is not. */}
+        {restricted && <Notice class="mt-6" tone="info" title={copy.privateHidden} />}
+        {/* Why there are no buttons. Two sentences, because they send somebody
+            to two different places. */}
+        {acts.length === 0 && (
+          <Notice
+            class="mt-6"
+            tone="info"
+            title={closed ? copy.flow.closedNote : copy.flow.notYoursNote}
+          />
+        )}
+
+        <div class="mt-8 flex flex-wrap gap-x-8 gap-y-3">
+          <div class="flex flex-col">
+            <span class="text-meta text-muted-foreground">{copy.columns.date}</span>
+            <span class="font-mono text-sm text-foreground">{whenText(row.occurred_at)}</span>
+          </div>
+          <div class="flex flex-col">
+            <span class="text-meta text-muted-foreground">{copy.columns.place}</span>
+            <span class="text-sm text-foreground">{row.place ?? dash}</span>
+          </div>
+          <div class="flex flex-col">
+            <span class="text-meta text-muted-foreground">{copy.columns.kind}</span>
+            <span class="text-sm text-foreground">
+              {row.section_label ?? termLabel(vocabulary.section, row.section) ?? dash}
+            </span>
+          </div>
+          <div class="flex flex-col">
+            <span class="text-meta text-muted-foreground">{copy.columns.occurrenceClass}</span>
+            <span class="text-sm text-foreground">
+              {termLabel(vocabulary.occurrence_class, row.occurrence_class) ?? dash}
+            </span>
+          </div>
+          <div class="flex flex-col">
+            <span class="text-meta text-muted-foreground">{copy.columns.phase}</span>
+            <span class="text-sm text-foreground">
+              {termLabel(vocabulary.flight_phase, row.flight_phase) ?? dash}
+            </span>
+          </div>
+          <div class="flex flex-col">
+            <span class="text-meta text-muted-foreground">{copy.detail.statusLabel}</span>
+            <span class="text-sm text-foreground">
+              {termLabel(vocabulary.status, row.status) ?? dash}
+            </span>
+          </div>
+          {!restricted && (
+            <div class="flex flex-col">
+              <span class="text-meta text-muted-foreground">{copy.detail.writtenByLabel}</span>
+              <span class="text-sm text-foreground">
+                {members?.find((member) => member.user_id === row.created_by)?.name ??
+                  members?.find((member) => member.user_id === row.created_by)?.email ??
+                  copy.detail.writtenByUnknown}
+              </span>
+            </div>
+          )}
+          {row.updated_at && (
+            <div class="flex flex-col">
+              <span class="text-meta text-muted-foreground">{copy.detail.updatedLabel}</span>
+              <span class="font-mono text-sm text-foreground">
+                {formatDate(row.updated_at, 'dayMonthTime', locale)}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* The two accounts side by side and the linked flight next to them.
+            The 360 px column is gone, but neither narrative wants the whole
+            width: prose reads at 70 characters, not at 1.400 px. */}
+        <div class="mt-12 grid items-start gap-10 lg:grid-cols-3">
+          <section>
+            <SectionHeader n="05" label={copy.sharedNarrativeLabel} />
+            <p class="mt-4 max-w-[70ch] whitespace-pre-line text-sm text-foreground">
+              {row.narrative_public ?? copy.sharedNarrativeEmpty}
+            </p>
+          </section>
+
+          <section>
+            <SectionHeader n="06" label={copy.privateNarrativeLabel} />
+            <p class="mt-4 max-w-[70ch] whitespace-pre-line text-sm text-foreground">
+              {restricted ? copy.privateHidden : (row.narrative_private ?? dash)}
+            </p>
+            {!restricted && (
+              <>
+                <p class="mt-6 text-meta text-muted-foreground">{copy.detail.followUpLabel}</p>
+                <p class="mt-2 max-w-[70ch] whitespace-pre-line text-sm text-foreground">
+                  {row.follow_up ?? copy.detail.followUpEmpty}
+                </p>
+              </>
+            )}
+          </section>
+
+          <section>
+            <SectionHeader n="07" label={copy.detail.flightHeading} />
+            <div class="border-border bg-card mt-4 rounded-lg border p-5">
+              <p class="text-sm text-foreground">{flightText || dash}</p>
+              {!restricted && row.pilot_name && (
+                <p class="mt-2 text-sm text-foreground">{row.pilot_name}</p>
+              )}
+              <p class="mt-3 text-meta-xs text-muted-foreground">{copy.detail.flightNote}</p>
+              {row.flight_id && (
+                <a
+                  href={`/studio/vuelos/${row.flight_id}/reproducir`}
+                  class="btn-row mt-4 inline-flex"
+                  >{copy.detail.openFlight}</a
+                >
+              )}
+            </div>
+            <div class="mt-6">
+              <Notice tone="warn" title={copy.filedNote} />
+            </div>
+          </section>
+        </div>
+
+        {/* The official sentence, WITH its provenance. The two never travel
+            apart: printing 74 normative sentences without saying which act they
+            come from, when it was read and that four were removed would be this
+            product presenting a pruned official list as the official one. */}
+        {row.occurrence_code_text && (
+          <section class="mt-12">
+            <SectionHeader n="08" label={copy.detail.headingHeading} />
+            <div class="border-border bg-card mt-4 max-w-[80ch] rounded-lg border p-5">
+              <p class="text-meta text-muted-foreground">{row.occurrence_code}</p>
+              <p class="mt-2 text-sm text-foreground">«{row.occurrence_code_text}»</p>
+              {annexEntry?.subsection_label && (
+                <p class="mt-2 text-meta-xs text-muted-foreground">
+                  {annexEntry.subsection} · {annexEntry.subsection_label}
+                </p>
+              )}
+              {annex && (
+                <p class="mt-4 font-mono text-meta-xs uppercase text-muted-foreground">
+                  {annex.vintage} · {copy.detail.headingSource}
+                  {annex.reviewed_at}
+                </p>
+              )}
+              {annex?.source_url && (
+                <p class="mt-1 break-all font-mono text-meta-xs text-muted-foreground">
+                  {annex.source_url}
+                </p>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* The rest of the report: only what the author and the handler were
+            served, so the whole section is absent on a de-identified copy rather
+            than painted as a row of dashes — a gap invites the reader to
+            conclude nobody typed anything, which is a different fact. */}
+        {!restricted && (
+          <section class="mt-12">
+            <SectionHeader n="09" label={copy.detail.detailHeading} />
+            <div class="mt-4 flex flex-wrap gap-x-8 gap-y-3">
+              <div class="flex flex-col">
+                <span class="text-meta text-muted-foreground">{copy.detail.positionLabel}</span>
+                <span class="font-mono text-sm text-foreground">
+                  {row.lat !== null && row.lon !== null
+                    ? `${row.lat.toFixed(5)}, ${row.lon.toFixed(5)}`
+                    : dash}
+                </span>
+              </div>
+              <div class="flex flex-col">
+                <span class="text-meta text-muted-foreground">{copy.detail.injuriesLabel}</span>
+                <span class="text-sm text-foreground">{injuries ?? dash}</span>
+              </div>
+              <div class="flex flex-col">
+                <span class="text-meta text-muted-foreground">
+                  {copy.detail.otherAircraftLabel}
+                </span>
+                <span class="text-sm text-foreground">
+                  {row.other_aircraft_involved === null
+                    ? dash
+                    : row.other_aircraft_involved
+                      ? copy.detail.yes
+                      : copy.detail.no}
+                </span>
+              </div>
+              <div class="flex flex-col">
+                <span class="text-meta text-muted-foreground">{copy.detail.reportedLabel}</span>
+                <span class="text-sm text-foreground">
+                  {termLabel(vocabulary.reported_to_authority, row.reported_to_authority) ?? dash}
+                </span>
+              </div>
+            </div>
+          </section>
+        )}
+
+        <section class="mt-12">
+          <SectionHeader n="10" label={copy.attachments.heading} />
+          <p class="mt-4 max-w-[70ch] text-sm text-muted-foreground">{copy.attachments.lead}</p>
+          {attachments === null || !attachments.available ? (
+            <div class="mt-4">
+              {/* Not an error: the table has not shipped yet, and there is
+                  nothing the reader can do about it. It says what is true and
+                  stops. */}
+              <Notice tone="info" title={copy.attachments.unavailable} />
+            </div>
+          ) : attachments.items.length === 0 ? (
+            <p class="mt-4 text-sm text-muted-foreground">{copy.attachments.empty}</p>
+          ) : (
+            <ul class="mt-4 max-w-[70ch] space-y-2">
+              {attachments.items.map((item) => (
+                <li class="flex flex-wrap items-baseline justify-between gap-2 border-b border-border pb-2">
+                  <span class="text-sm text-foreground">{item.filename}</span>
+                  <span class="font-mono text-meta-xs text-muted-foreground">
+                    {Math.max(1, Math.round(item.size_bytes / 1024))} KB
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {!restricted && (
+          <section class="mt-12">
+            <SectionHeader n="11" label={copy.detail.timelineHeading} />
+            <p class="mt-4 max-w-[70ch] text-sm text-muted-foreground">
+              {copy.detail.timelineLead}
+            </p>
+            {timeline.length === 0 ? (
+              <p class="mt-4 text-sm text-muted-foreground">{copy.detail.timelineEmpty}</p>
+            ) : (
+              <ul class="mt-4 max-w-[70ch] space-y-2">
+                {timeline.map((entry) => (
+                  <li class="flex flex-wrap items-baseline justify-between gap-2 border-b border-border pb-2">
+                    <span class="text-sm text-foreground">
+                      {actLabel(entry.act)}{' '}
+                      <span class="text-muted-foreground">
+                        {entry.actor_name ?? copy.detail.timelineUnknownActor}
+                      </span>
+                    </span>
+                    <span class="font-mono text-meta-xs text-muted-foreground">
+                      {entry.at ? formatDate(entry.at, 'dayMonthTime', locale) : '—'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+
+        <p class="mt-10 max-w-[70ch] text-meta-xs text-muted-foreground">
+          {restricted ? copy.exports.restrictedHint : copy.exports.pdfHint}
+        </p>
+      </>
+    )
+  }
+</Studio>

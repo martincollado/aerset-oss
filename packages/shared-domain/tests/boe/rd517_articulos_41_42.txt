@@ -1,0 +1,87 @@
+# RD 517/2024, artículos 41 y 42 — texto consolidado de boe.es (BOE-A-2024-11377)
+# Leído el 2026-10-19 con curl de https://www.boe.es/buscar/act.php?id=BOE-A-2024-11377
+# («Última actualización publicada el 11/07/2025»). Texto HTML a plano; ninguna palabra
+# se ha tocado. Lo lee apps/api/tests/test_verified_lead_times.py.
+Artículo 41. Zonas geográficas de UAS generales por razón de la seguridad operacional en el entorno de los aeródromos o helipuertos, civiles o militares.
+
+1. Son zonas geográficas de UAS por razón de la seguridad operacional en el entorno de los aeródromos o helipuertos, civiles o militares, las siguientes:
+
+a) En aeródromos civiles de uso público y aeródromos militares de cualquier tipo, cuando en ambos casos no sean helipuertos:
+
+1.º Hasta los 45 metros de altura medidos desde el Punto de Referencia de Aeródromo (ARP): un área de 6 kilómetros de longitud medida desde los extremos de pista en sentido de prolongación del eje de pista hacia fuera y una anchura de 5 kilómetros a ambos lados medida desde el eje de pista. En todo caso el límite inferior de este volumen será el nivel de la superficie.
+
+2.º Por encima de los 45 metros y hasta 900 metros de altura, ambas medidas desde el Punto de Referencia de Aeródromo (ARP): un área de 10 kilómetros de longitud medida desde los extremos de la pista en sentido de la prolongación de su eje hacia fuera y una anchura de 7,5 kilómetros a ambos lados medidos desde el eje de la pista.
+
+
+ 
+
+
+b) En helipuertos civiles de uso público y helipuertos militares de cualquier tipo:
+
+1.º Hasta los 90 metros de altura, medida desde el Punto de Referencia del Helipuerto (HRP): un área de 2,5 kilómetros de longitud medida desde los extremos del área de aproximación final y de despegue (en adelante FATO, por sus siglas en inglés de «Final Approach and Takeoff Area») en sentido de prolongación del eje de la FATO hacia fuera y una anchura de 2,5 kilómetros a ambos lados medida desde el eje de la FATO. En todo caso el límite inferior de este volumen será el nivel de la superficie.
+
+2.º Por encima de los 90 metros y hasta los 900 metros de altura, ambos medidos desde el Punto de Referencia del Helipuerto (HRP): un área, medida desde la FATO, de 3,3 kilómetros de longitud, en sentido de prolongación del eje de la FATO hacia fuera y una anchura de 3,3 kilómetros desde ambos lados del eje de la FATO.
+
+
+ 
+
+
+c) En aeródromos civiles de uso restringido que no sean helipuertos:
+
+1.º Hasta los 45 metros de altura, medidos desde el Punto de Referencia de Aeródromo (ARP): un área de 3 kilómetros de longitud medida desde los extremos de pista en sentido de la prolongación del eje de pista hacia fuera y una anchura de 3 kilómetros a ambos lados medida desde el eje de pista. En todo caso el límite inferior de este volumen será el nivel de la superficie.
+
+2.º Por encima de los 45 metros y hasta los 900 metros de altura, medidos desde el Punto de Referencia de Aeródromo (ARP): un área, medida desde los extremos de la pista, de 5 kilómetros de longitud en sentido de la prolongación del eje de pista hacia fuera y una anchura de 4,5 kilómetros a ambos lados medidos desde el eje de la pista.
+
+
+ 
+
+
+d) En helipuertos civiles de uso restringido:
+
+1.º Hasta los 90 metros de altura, medidos desde el Punto de Referencia de Helipuerto (HRP): un área circular de 2,5 kilómetros de radio desde el centro de la FATO. En aquellos helipuertos restringidos con FATO tipo pista de aterrizaje de más de 100 metros de longitud, la distancia anterior se considerará medida desde cada extremo de la FATO. En todo caso el límite inferior de este volumen será el nivel de la superficie.
+
+2.º Por encima de los 90 metros y hasta los 450 metros de altura, ambos medidos desde el Punto de Referencia de Helipuerto (HRP): un área circular de 3,3 kilómetros de radio desde el centro de la FATO. En aquellos helipuertos restringidos con FATO tipo pista de aterrizaje de más de 100 metros de longitud, la distancia anterior se considerará medida desde cada extremo de la FATO.
+
+
+ 
+
+
+2. En las zonas geográficas de UAS generales por razón de la seguridad operacional en el entorno de los aeródromos o helipuertos civiles o militares está prohibida la operación de UAS, sin perjuicio de las excepciones recogidas en el artículo 44.
+
+3. No obstante lo previsto en el apartado 2, a través de los procedimientos operativos de coordinación entre el operador de UAS y el gestor del aeródromo o helipuerto y, si lo hubiera, con el proveedor ATS correspondiente, previstos en el artículo 43, podrá contemplarse la realización de operaciones UAS en estas zonas, en cuyo caso éstas deberán ajustarse a lo previsto en los procedimientos de coordinación.
+
+4. Aquellos aeródromos y helipuertos que, conforme a la normativa aplicable, operen como aeródromos de uso público o restringido según períodos de tiempo, tendrán asociadas las zonas geográficas correspondientes a los aeródromos o helipuertos de uso público, según sea el caso, cualquiera que sea el uso de la infraestructura, siéndoles de aplicación las limitaciones y condiciones para la operación de UAS recogidas en los apartados 2 y 3.
+
+
+ 
+
+ Subir
+
+ 
+ 
+ [Bloque 58: #a4-4]
+
+Artículo 42. Zonas geográficas de UAS generales por razón de la seguridad operacional en espacio aéreo controlado y en zonas de información de vuelo (FIZ).
+
+1. Los volúmenes de espacio aéreo controlado y de las zonas de información de vuelo (en adelante, «FIZ», por sus siglas en inglés de «Flight Information Zone»), son zonas geográficas de UAS generales de seguridad operacional en dichos espacios.
+
+2. En estas zonas está prohibida la operación de UAS, salvo que se realice con sujeción a las siguientes reglas:
+
+a) Las operaciones se realicen con UAS dentro del alcance visual del piloto («VLOS» por sus siglas en inglés de «Visual Line Of Sight»), a una altura máxima de 60 metros y fuera de las zonas geográficas de UAS generales por razón de la seguridad operacional en el entorno de los aeródromos o helipuertos, civiles o militares, establecidas en el artículo 41, o particulares creadas con esta finalidad al amparo de lo previsto en la sección 3.ª de este capítulo o en la disposición transitoria tercera, sobre verificación de la protección de las servidumbres aeronáuticas y superficies limitadoras de obstáculos y procedimientos de vuelo en las zonas geográficas de UAS generales por razón de la seguridad operacional en el entorno de los aeródromos y helipuertos civiles; o bien
+
+b) El operador de UAS garantice la seguridad de la operación mediante el procedimiento operativo para la coordinación establecido con el proveedor ATS designado en el espacio aéreo de que se trate, de conformidad con el artículo 43, y la operación se ajuste a lo establecido a través de dicho procedimiento operativo.
+
+3. Las operaciones previstas en la letra a) del apartado 2, están exentas de la presentación de un plan de vuelo (FPL) y de la previa autorización del control de tránsito aéreo o comunicación al personal de información de vuelo de aeródromo («AFIS», por sus siglas en inglés de «Aerodrome Flight Information Service»).
+
+En las operaciones previstas en la letra b) del apartado 2, deberá presentarse plan de vuelo salvo que el proveedor ATS no lo considere necesario en el procedimiento operativo para la coordinación.
+
+En el primer contacto con las dependencias de los servicios de tránsito aéreo los indicativos de llamada de los UAS deberán incluir las palabras «No tripulado» o «Unmanned» y en el plan de vuelo, cuando se requiera su presentación, se hará constar expresamente que se trata de un «sistema de aeronave no tripulada (UAS)».
+
+
+ 
+
+ Subir
+
+ 
+ 
+ [Bloque 59: #a4-5]

@@ -1,0 +1,436 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatDecimals } from '@numbers';
+import EmptyState from '@/components/EmptyState.astro';
+import Flash from '@/components/Flash.astro';
+import Notice from '@/components/Notice.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import PlanNotice from '@/components/PlanNotice.astro';
+import SectionHeader from '@/components/SectionHeader.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import { api, type Equipment, type Tenant } from '@/lib/api';
+import { cerrada } from '@/lib/capacidades';
+import {
+  EQUIPMENT_PARAM,
+  equipmentLink,
+  isEquipmentId,
+  shortLink,
+  shortQrSvg,
+} from '@/lib/equipment-qr';
+import { labelIn } from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+import {
+  DISTANCE_TO_WIDTH,
+  groupBySide,
+  LABEL_FORMATS,
+  LABEL_QR_LEVEL,
+  type LabelPlan,
+  MIN_MODULE_MM,
+  planLabel,
+  QUIET_ZONE_MODULES,
+} from '@/lib/label-size';
+import { qrSvg } from '@/lib/qr';
+import { cn } from '@/lib/utils';
+
+/**
+ * The printable QR labels of the inventory (issue #281), SIZED (issue #371).
+ *
+ * One label per piece. Since #371 its QR carries the SHORT address
+ * `<origin>/q/<code>` (`lib/equipment-qr.ts`, level M) and the code is printed under
+ * it in letters, for the camera that will not focus. The label's size is not a
+ * guess: `lib/label-size.ts` decides it from the payload's modules, where the piece
+ * is scanned from and the smallest module a printer resolves, and picks the
+ * smallest standard square adhesive format that holds it. The sheet groups the
+ * labels by that format, prints each at its EXACT size in millimetres, says why, and
+ * lets the owner choose another size per piece (`PUT /v1/equipment/{id}/label-size`,
+ * remembered for the next print).
+ *
+ * **The origin is `Astro.url.origin`**, the host this request came in on: a sheet
+ * printed from stg opens stg, one from production opens production.
+ *
+ * Three views, all by the address: every unit, only the aircraft
+ * (`?solo=aeronaves`), or one unit (`?pieza=<id>`, the row action on Equipo). An id
+ * that is not this studio's is SAID, never an empty sheet.
+ *
+ * Printing hides the studio's chrome (`print:hidden` in `layouts/Studio.astro`),
+ * drops everything that is not a label (the reasons, the size form), and forces ink
+ * on paper. The `@page` margin is 10 mm and every size is in `mm`, so at 100 %
+ * («Tamaño real») a 35 mm label measures 35 mm on the paper.
+ */
+const token = Astro.locals.session.token;
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioEquipmentLabels');
+
+// The sheet is Estudio's from the end of the beta (`equipment_labels`, issue
+// #306). Asked of `capacidades.ts`, never decided here.
+const tenant = await api.get<Tenant>('/v1/tenant', token).catch(() => null);
+const closed = cerrada(tenant?.plan, 'equipment_labels');
+
+const onlyAircraft = Astro.url.searchParams.get('solo') === 'aeronaves';
+const wanted = Astro.url.searchParams.get(EQUIPMENT_PARAM);
+
+// The owner's choice of size, per piece. One form for the whole sheet and one
+// button: only the pieces whose choice CHANGED are written, then PRG back to the
+// same view.
+let saveFailed = false;
+if (!closed && Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const changes: { id: string; size: number | null }[] = [];
+  for (const [key, raw] of fd.entries()) {
+    if (!key.startsWith('size-') || typeof raw !== 'string') continue;
+    const id = key.slice('size-'.length);
+    if (!isEquipmentId(id)) continue;
+    const before = fd.get(`was-${id}`);
+    if (raw === before) continue;
+    const side = raw === 'auto' ? null : Number(raw);
+    if (side !== null && !LABEL_FORMATS.some((f) => f.sideMm === side)) continue;
+    changes.push({ id, size: side });
+  }
+  try {
+    for (const change of changes) {
+      await api.put(`/v1/equipment/${change.id}/label-size`, { size_mm: change.size }, token);
+    }
+    const back = new URL(Astro.url);
+    back.searchParams.set('ok', 'saved');
+    return Astro.redirect(`${back.pathname}${back.search}`, 303);
+  } catch {
+    saveFailed = true;
+  }
+}
+
+const equipment = closed ? [] : await api.get<Equipment[]>('/v1/equipment', token);
+
+const AIRCRAFT = ['DRONE_FPV', 'DRONE_STAB'];
+const one = isEquipmentId(wanted)
+  ? (equipment.find((e) => e.id === wanted.toLowerCase()) ?? null)
+  : null;
+const missing = wanted != null && one == null;
+
+const units = one
+  ? [one]
+  : missing
+    ? []
+    : equipment.filter((e) => !onlyAircraft || AIRCRAFT.includes(e.category));
+
+const origin = Astro.url.origin;
+const nameOf = (e: Equipment) => `${e.brand ?? ''} ${e.model}`.trim();
+
+/** The payload a piece's label carries: the short link, or the long one before 0157. */
+function payloadOf(e: Equipment): string {
+  return e.code ? shortLink(origin, e.code) : equipmentLink(origin, e.id);
+}
+function symbolOf(e: Equipment): string {
+  const alt = `${copy.qrAltBefore}${nameOf(e)}`;
+  return e.code
+    ? shortQrSvg(origin, e.code, alt)
+    : qrSvg(equipmentLink(origin, e.id), { label: alt, level: LABEL_QR_LEVEL });
+}
+
+const planned = units.map((e) => ({
+  e,
+  plan: planLabel(payloadOf(e), e.category, e.label_size_mm),
+}));
+const groups = groupBySide(planned);
+
+const mm = (value: number, decimals = 1) => formatDecimals(value, decimals, '—', locale);
+const cm = (millimetres: number) => formatDecimals(millimetres / 10, 0, '—', locale);
+
+function why(plan: LabelPlan): string {
+  const decided =
+    plan.driver === 'distance'
+      ? `${copy.whyDistanceBefore}${cm(plan.distanceMm)}${copy.whyDistanceAfter}`
+      : `${copy.whyModuleBefore}${plan.modules}${copy.whyModuleMiddle}${mm(MIN_MODULE_MM)}${copy.whyModuleAfter}`;
+  const reads = `${copy.readsBefore}${cm(plan.readsUpToMm)}${copy.readsMiddle}${mm(plan.moduleMm, 2)}${copy.readsAfter}`;
+  return `${decided} ${reads}`;
+}
+
+/** The two views, marked by INK and FILL and `aria-current`, never by colour. */
+const views = [
+  { href: '/studio/equipo/etiquetas', label: copy.all, current: !one && !onlyAircraft },
+  {
+    href: '/studio/equipo/etiquetas?solo=aeronaves',
+    label: copy.aircraftOnly,
+    current: !one && onlyAircraft,
+  },
+];
+const formTarget = new URL(Astro.url);
+formTarget.searchParams.delete('ok');
+const formAction = `${formTarget.pathname}${formTarget.search}`;
+---
+
+<Studio title={copy.title} section="equipo" tenant={tenant}>
+  <div class="print:hidden">
+    <PageHeader
+      n="01"
+      kicker={copy.kicker}
+      title={copy.title}
+      section="equipo"
+      trail={[{ label: copy.title }]}
+    >
+      <Fragment slot="acciones">
+        {/* Hidden until the script below proves there is a browser to print
+            from: a button that does nothing without JavaScript is a dead
+            control, and the sentence under the lead says how to print anyway. */}
+        {
+          units.length > 0 && (
+            <button type="button" data-print-labels hidden class={studioButtonVariants()}>
+              {copy.print}
+            </button>
+          )
+        }
+      </Fragment>
+    </PageHeader>
+    <Flash locale={locale} />
+    <p class="mt-4 text-sm text-muted-foreground" data-reading-width="the lead of the sheet">
+      {copy.lead}
+    </p>
+    <p class="mt-3 text-sm text-muted-foreground" data-reading-width="how to print it">
+      {copy.printHint}
+    </p>
+    <nav class="mt-6 flex flex-wrap gap-2" aria-label={copy.title}>
+      {
+        views.map((v) => (
+          <a
+            href={v.href}
+            aria-current={v.current ? 'page' : undefined}
+            class={cn(
+              studioButtonVariants({ variant: 'row' }),
+              v.current && 'bg-foreground text-background hover:bg-foreground',
+            )}
+          >
+            {v.label}
+          </a>
+        ))
+      }
+      <a href="/studio/equipo" class={studioButtonVariants({ variant: 'outline' })}>
+        {copy.back}
+        <span aria-hidden="true">→</span>
+      </a>
+    </nav>
+  </div>
+
+  {
+    closed && (
+      <PlanNotice
+        capacidad="equipment_labels"
+        plan={tenant?.plan}
+        locale={locale}
+        class="mt-8 print:hidden"
+      />
+    )
+  }
+
+  {
+    !closed && missing && (
+      <Notice
+        class="mt-8 print:hidden"
+        title={copy.unknownTitle}
+        description={copy.unknownBody}
+      />
+    )
+  }
+
+  {
+    saveFailed && (
+      <Notice class="mt-8 print:hidden" tone="critical" title={copy.saveFailed} />
+    )
+  }
+
+  {
+    closed ? null : units.length === 0 && !missing ? (
+      <EmptyState
+        class="mt-8 print:hidden"
+        title={copy.emptyTitle}
+        description={copy.emptyBody}
+        action={{ href: '/studio/equipo?nueva=1#nueva', label: copy.back }}
+      />
+    ) : units.length === 0 ? null : (
+      <form method="post" action={formAction} class="mt-8 space-y-10 print:mt-0 print:space-y-6">
+        {groups.map(([side, items], index) => {
+          const format = LABEL_FORMATS.find((f) => f.sideMm === side);
+          return (
+            <section class="label-group" aria-labelledby={`format-${side}`}>
+              <div class="print:hidden">
+                <SectionHeader
+                  n={String(index + 2).padStart(2, '0')}
+                  label={`${side} × ${side} mm · ${items.length} ${items.length === 1 ? copy.countOne : copy.countMany}`}
+                />
+              </div>
+              <h2 id={`format-${side}`} class="mt-2 text-sm print:mt-0 print:text-[9pt] print:text-black">
+                {/* The size is in the section's numeral on screen; on paper, here. */}
+                <span class="hidden font-mono print:inline">
+                  {side} × {side} mm ·{' '}
+                </span>
+                <span class="text-muted-foreground print:text-black">
+                  {format?.reference
+                    ? `${copy.referenceBefore}${format.reference}`
+                    : copy.genericFormat}
+                </span>
+              </h2>
+              <ul
+                class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2 print:mt-2 print:flex print:flex-wrap print:gap-[4mm]"
+                data-allow-partial-row="a sheet of labels to cut out: each label keeps its printed size, so one piece is one label, not a card to stretch"
+              >
+                {items.map(({ e, plan }) => (
+                  <li class="border-border bg-card flex min-w-0 flex-col gap-4 rounded-lg border p-4 sm:flex-row print:block print:border-0 print:bg-white print:p-0 print:text-black">
+                    {/* THE LABEL: exact millimetres, quiet zone inside the symbol's
+                        own `<svg>`, the code in letters in the band below. */}
+                    <div
+                      class="label-sticker ring-border shrink-0 bg-white text-black ring-1 print:ring-0"
+                      style={`width:${plan.format.sideMm}mm;height:${plan.format.sideMm}mm`}
+                      data-intrinsic-width="a label is printed at its real size in millimetres"
+                      data-label-mm={plan.format.sideMm}
+                    >
+                      <div
+                        class="mx-auto [&>svg]:block [&>svg]:h-full [&>svg]:w-full"
+                        style={`width:${plan.footprintMm}mm;height:${plan.footprintMm}mm`}
+                        set:html={symbolOf(e)}
+                      />
+                      <p
+                        class="label-code text-center font-mono leading-none tracking-[0.18em]"
+                        style={`height:${plan.textBandMm}mm;font-size:${plan.textBandMm * 0.72}mm`}
+                      >
+                        {e.code ?? ''}
+                      </p>
+                    </div>
+                    {/* What the screen says about it; nothing of this is printed. */}
+                    <div class="min-w-0 flex-1 space-y-2 print:hidden">
+                      <p class="font-display text-base leading-tight break-words">{nameOf(e)}</p>
+                      <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                        {e.serial ? `${copy.serialBefore}${e.serial}` : copy.noSerial}
+                        {' · '}
+                        {labelIn('equipmentCategories', e.category, locale)}
+                      </p>
+                      <p class="text-sm text-muted-foreground">{why(plan)}</p>
+                      {plan.warnings.includes('short_of_distance') && (
+                        <p class="text-sm text-warn">
+                          {copy.warnShortBefore}
+                          {cm(plan.distanceMm)}
+                          {copy.warnShortAfter}
+                        </p>
+                      )}
+                      {plan.warnings.includes('module_below_min') && (
+                        <p class="text-sm text-warn">{copy.warnModule}</p>
+                      )}
+                      <label class="block text-sm">
+                        <span class="text-meta text-muted-foreground">{copy.sizeLabel}</span>
+                        <select
+                          name={`size-${e.id}`}
+                          class="mt-1 w-full"
+                          aria-label={`${copy.sizeLabel}: ${nameOf(e)}`}
+                        >
+                          <option value="auto" selected={e.label_size_mm == null}>
+                            {copy.sizeAuto} ({plan.auto.sideMm} mm)
+                          </option>
+                          {LABEL_FORMATS.map((f) => (
+                            <option value={String(f.sideMm)} selected={e.label_size_mm === f.sideMm}>
+                              {f.sideMm} × {f.sideMm} mm
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="hidden"
+                          name={`was-${e.id}`}
+                          value={e.label_size_mm == null ? 'auto' : String(e.label_size_mm)}
+                        />
+                      </label>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+        <div class="print:hidden">
+          <button type="submit" class={cn(studioButtonVariants({ variant: 'outline' }), 'w-full sm:w-auto')}>
+            {copy.saveSizes}
+          </button>
+        </div>
+      </form>
+    )
+  }
+
+  {
+    !closed && units.length > 0 && (
+      <section class="mt-12 print:hidden" aria-labelledby="how-sized">
+        <SectionHeader n={String(groups.length + 2).padStart(2, '0')} label={copy.howTitle} />
+        <div class="mt-4 grid gap-4 md:grid-cols-3">
+          <div class="border-border bg-card rounded-lg border p-4">
+            <h3 id="how-sized" class="text-meta text-muted-foreground">{copy.howModulesTitle}</h3>
+            <p class="mt-2 text-sm">
+              {copy.howModulesBefore}
+              {LABEL_QR_LEVEL}
+              {copy.howModulesMiddle}
+              {QUIET_ZONE_MODULES}
+              {copy.howModulesAfter}
+            </p>
+          </div>
+          <div class="border-border bg-card rounded-lg border p-4">
+            <h3 class="text-meta text-muted-foreground">{copy.howDistanceTitle}</h3>
+            <p class="mt-2 text-sm">
+              {copy.howDistanceBefore}
+              {DISTANCE_TO_WIDTH}
+              {copy.howDistanceAfter}
+            </p>
+          </div>
+          <div class="border-border bg-card rounded-lg border p-4">
+            <h3 class="text-meta text-muted-foreground">{copy.howModuleTitle}</h3>
+            <p class="mt-2 text-sm">
+              {copy.howModuleBefore}
+              {mm(MIN_MODULE_MM)}
+              {copy.howModuleAfter}
+            </p>
+          </div>
+        </div>
+      </section>
+    )
+  }
+</Studio>
+
+<style is:global>
+  @media print {
+    /* 10 mm of margin and NO scaling: every size here is in millimetres. */
+    @page {
+      size: A4;
+      margin: 10mm;
+    }
+    .label-sticker {
+      /* The cut line: a hairline OUTSIDE the label's size, so the label itself
+         keeps its exact millimetres. */
+      outline: 0.2mm dashed #9a9a9a;
+      break-inside: avoid;
+    }
+    .label-group {
+      break-inside: auto;
+    }
+  }
+  .label-sticker {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+</style>
+
+<script>
+  // The print button exists only where a browser can print: shown by this
+  // script, so without JavaScript it is never a control that does nothing.
+  //
+  // ONE listener on the document and the unhiding on `astro:page-load`, because
+  // the studio's `<ClientRouter />` swaps the body on every navigation: a module
+  // script runs once, and a listener bound to a swapped-out node points at
+  // nothing (`ActionPanel.astro` and `SelectEnhancer.astro` measured the same).
+  const PRINT = '[data-print-labels]';
+  document.addEventListener('click', (event) => {
+    if (event.target instanceof Element && event.target.closest(PRINT)) window.print();
+  });
+  const reveal = () => {
+    for (const button of document.querySelectorAll<HTMLButtonElement>(PRINT)) {
+      button.hidden = false;
+    }
+  };
+  document.addEventListener('astro:page-load', reveal);
+  reveal();
+</script>

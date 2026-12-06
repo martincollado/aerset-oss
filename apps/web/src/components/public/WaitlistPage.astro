@@ -1,0 +1,188 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import RecaptchaNotice from '@/components/public/RecaptchaNotice.astro';
+import { CONTACT_EMAIL } from '@/lib/constants';
+import type { Locale } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+import type { WaitlistPolicy } from '@/lib/public-forms';
+
+/**
+ * The body of `/lista-de-espera`, in one locale. Issue #226.
+ *
+ * The markup came out of `pages/lista-de-espera/index.astro` **without moving a
+ * character**, and the copy out of the same file into `lib/i18n/{es,en}.ts`
+ * without editing a word — which is what lets this wave assert that the Spanish
+ * page is byte for byte the one that was there before.
+ *
+ * ## The one string this component does NOT own
+ *
+ * `policy.consentimiento` is painted verbatim and comes from the API, because
+ * it is the text the row FREEZES (`consent_text`, migration 0067). It is not in
+ * the catalogue and must never be: a copy here would let the database record
+ * consent to a sentence nobody was shown. The English one was signed by the
+ * owner on 2026-08-21; `lib/public-policy.ts` is what makes sure the one on
+ * screen is in the language of the page.
+ *
+ * `policy.proposito` is the same rule one size down: it is a FRAGMENT of that
+ * sentence, repeated in the small print, and saying it in other words here
+ * would bound the use differently from what was agreed to.
+ */
+interface Props {
+  locale: Locale;
+  policy: WaitlistPolicy | null;
+  error: string | null;
+  typed: string;
+  done: boolean;
+}
+
+const { locale, policy, error, typed, done } = Astro.props;
+const t = copyFor(locale, 'waitlist');
+---
+
+<section class="section-padding">
+  <div class="container max-w-[46rem]">
+    <p class="text-meta text-muted-foreground">
+      <span>// </span>{t.kicker}
+    </p>
+
+    {
+      done ? (
+        <>
+          <h1 class="mt-5 font-display text-4xl leading-[0.95] tracking-tight md:text-6xl">
+            {t.doneHeadingLead} <span class="text-chrome">{t.doneHeadingAccent}</span>
+          </h1>
+          <p class="mt-6 max-w-[52ch] leading-relaxed text-muted-foreground">
+            {t.doneBody}
+          </p>
+          <p class="mt-4 max-w-[52ch] leading-relaxed text-muted-foreground">
+            {t.doneMissingBefore}{' '}
+            <a
+              href={`mailto:${CONTACT_EMAIL}`}
+              class="text-foreground underline underline-offset-4"
+            >
+              {CONTACT_EMAIL}
+            </a>
+            {t.doneMissingAfter}
+          </p>
+        </>
+      ) : (
+        <>
+          <h1 class="mt-5 font-display text-4xl leading-[0.95] tracking-tight md:text-6xl">
+            {t.headingLead}<br /><span class="text-chrome">{t.headingAccent}</span>
+          </h1>
+          <p class="mt-6 max-w-[52ch] leading-relaxed text-muted-foreground">
+            {t.lead}
+          </p>
+
+          {policy === null ? (
+            /* With no policy there is no form, and why is said instead of
+               painting a box that is not going to work. */
+            <p class="mt-8 max-w-[52ch] border-l-2 border-destructive pl-4 leading-relaxed text-muted-foreground">
+              {t.unavailableBefore}{' '}
+              <a
+                href={`mailto:${CONTACT_EMAIL}`}
+                class="text-foreground underline underline-offset-4"
+              >
+                {CONTACT_EMAIL}
+              </a>{' '}
+              {t.unavailableAfter}
+            </p>
+          ) : (
+            <form
+              method="POST"
+              class="mt-10"
+              data-astro-reload
+              data-recaptcha-key={policy.recaptcha_site_key || undefined}
+              data-recaptcha-action="waitlist_signup"
+            >
+              <input type="hidden" name="recaptcha_token" value="" />
+              <input type="hidden" name="source" value="lista-de-espera" />
+
+              {error && (
+                <p
+                  role="alert"
+                  class="mb-5 border-l-2 border-destructive pl-4 text-sm leading-relaxed text-destructive"
+                >
+                  {error}
+                </p>
+              )}
+
+              <label class="flex flex-col gap-2">
+                <span class="text-meta text-muted-foreground">{t.emailLabel}</span>
+                {/* `type="text"` + `inputmode`: an email keyboard on a phone
+                    without the browser blocking the submit. See the page. */}
+                <input
+                  type="text"
+                  name="email"
+                  value={typed}
+                  inputmode="email"
+                  autocomplete="email"
+                  maxlength="254"
+                  placeholder={t.emailPlaceholder}
+                />
+              </label>
+
+              {/* IT IS BORN OFF. No `checked` and nothing that ticks it on
+                  its own: a pre-ticked box is not a consent (AEPD).
+
+                  The `<span>` undoes the uppercase and the monospace that
+                  `global.css` puts on every `<label>`: there that register is
+                  for two-word field labels, and this is a three-line sentence
+                  somebody has to READ before ticking it. In uppercase and with
+                  wide tracking it gets skipped, which is exactly what a
+                  consent cannot afford. */}
+              <label class="mt-6 flex items-start gap-3">
+                <input type="checkbox" name="consent" value="si" class="mt-1 size-4 shrink-0" />
+                <span
+                  class="font-sans text-sm leading-relaxed tracking-normal normal-case text-muted-foreground"
+                >
+                  {policy.consentimiento}
+                </span>
+              </label>
+
+              <button type="submit" class="btn-primary mt-7">{t.submit}</button>
+              {policy.recaptcha_site_key && <RecaptchaNotice locale={locale} />}
+            </form>
+          )}
+
+          {policy && (
+            <div class="mt-12 border-t border-border pt-6">
+              <p class="text-meta text-muted-foreground">
+                <span>// </span>{t.smallPrintKicker}
+              </p>
+              {/* The numbers come from the server, which is what applies
+                  them. A copy here would promise a different deadline. */}
+              <ul class="mt-4 max-w-[60ch] space-y-2 text-sm leading-relaxed text-muted-foreground">
+                <li>
+                  <b class="font-medium text-foreground">{t.purposeTerm}</b> {t.purposeBefore}{policy.proposito}{t.purposeAfter}
+                </li>
+                <li>
+                  <b class="font-medium text-foreground">{t.consentTerm}</b> {t.consentBody}
+                </li>
+                <li>
+                  <b class="font-medium text-foreground">{t.retentionTerm}</b> {t.retentionBefore}{' '}
+                  {policy.conservacion_sin_confirmar_dias} {t.retentionMiddle}{' '}
+                  {policy.conservacion_confirmados_dias}{t.retentionAfter}
+                </li>
+                <li>
+                  <b class="font-medium text-foreground">{t.leaveTerm}</b> {t.leaveBefore}{' '}
+                  <a
+                    href={`mailto:${CONTACT_EMAIL}`}
+                    class="text-foreground underline underline-offset-4"
+                  >
+                    {CONTACT_EMAIL}
+                  </a>
+                  {t.leaveAfter}
+                </li>
+                <li>
+                  <b class="font-medium text-foreground">{t.controllerTerm}</b>{' '}
+                  {t.controllerBefore} {policy.confirmacion_horas} {t.controllerAfter}
+                </li>
+              </ul>
+            </div>
+          )}
+        </>
+      )
+    }
+  </div>
+</section>

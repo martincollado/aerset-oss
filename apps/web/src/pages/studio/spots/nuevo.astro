@@ -1,0 +1,374 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Kicker from '@/components/Kicker.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import SpotPicker from '@/components/spots/SpotPicker';
+import Studio from '@/layouts/Studio.astro';
+import { ApiError, api } from '@/lib/api';
+import { errorMessage, num } from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * Uploading a spot.
+ *
+ * The form is HTML and the submit a POST to this same page (PRG), like the rest
+ * of the studio. The only island is the point picker, because dropping a pin on
+ * a map and seeing the verdict BEFORE saving is behaviour, not layout.
+ *
+ * It is published instantly and unverified: the product decision is that a
+ * community that has to wait for us stops contributing. What carries the honesty
+ * is the label and the notice, not a review queue.
+ */
+const token = Astro.locals.session.token;
+/**
+ * In what convention this person writes numbers (issue #226, migration 0096).
+ *
+ * From the SESSION, and it travels to `num()` on the way in — the same locale
+ * the value has to be painted back with.
+ *
+ * **The COORDINATES do not take it, and that is the written exception.** They
+ * are read with whatever separator was typed and painted back with a DOT: a
+ * coordinate is not a quantity somebody reads, it is a code transcribed into
+ * ENAIRE and into the Ministry's form, and `SpotPicker`'s map writes that same
+ * field from JavaScript with a dot. That does not depend on anybody's language.
+ * See the header of `packages/numbers`.
+ *
+ * The same read carries this screen's WORDS (issue #226, phase 3). They live
+ * under `studioSpotForm`, which serves this screen and `[slug]/editar` at once:
+ * the two are the same form, and two blocks would be two places for the access
+ * scale to drift.
+ *
+ * **The `label:` inside each `num()` reads the SAME entry the field prints**, so
+ * a rejection names the field by the words that are on screen. What is still
+ * Spanish around it is `readNumber`'s own sentence — «No hemos podido leer …» —
+ * which composes in `packages/numbers` and whose home is a browser-side
+ * catalogue that does not exist yet. That is written debt, not a decision: see
+ * the end of the `@numbers` chapter in `CLAUDE.md`.
+ */
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioSpotForm');
+let error: string | null = null;
+
+/**
+ * The point this form arrived with, from a suggestion (issue #249).
+ *
+ * `?desde=<lat>,<lon>&vuelos=<n>` is what the weekly notice links to and what
+ * the «Sitios donde ya vuelas» strip links to. It PREFILLS and nothing else: the
+ * form is the same form, the person still types the name and still presses
+ * «Publicar», and that press is the opt-in — there is no column anywhere that
+ * says a studio agreed to be suggested places.
+ *
+ * **The coordinates are read with a DOT and never with the account's separator**,
+ * which is the written exception of `packages/numbers` and the reason this does
+ * not go through `num()`: a coordinate is not a quantity somebody reads, it is a
+ * code transcribed into ENAIRE and into the Ministry's form, and `SpotPicker`
+ * writes that same field from JavaScript with a dot.
+ *
+ * **A parameter that does not parse is IGNORED, in silence.** What arrives here
+ * is a query string, i.e. something anybody can type: refusing to render the form
+ * over it would turn a mistyped URL into a screen nobody can use, and the honest
+ * fallback — the empty form this page has always been — is one line away.
+ */
+const point = (() => {
+  const raw = Astro.url.searchParams.get('desde');
+  if (!raw) return null;
+  const [rawLat, rawLon, ...rest] = raw.split(',');
+  if (rest.length > 0) return null;
+  const lat = Number(rawLat);
+  const lon = Number(rawLon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+  return { lat, lon };
+})();
+/**
+ * How many take-offs the suggestion counted. It is PRINTED and never stored: a
+ * spot has no column for how often somebody flew there and must not grow one —
+ * what a spot says about itself is what its author typed.
+ */
+const pointFlights = (() => {
+  const raw = Number(Astro.url.searchParams.get('vuelos'));
+  return Number.isInteger(raw) && raw > 0 && raw < 10_000 ? raw : null;
+})();
+
+interface Vocabulary {
+  access_modes: Record<string, string>;
+  environment: Record<string, string>;
+  drone_types: Record<string, string>;
+  obstacles: Record<string, string>;
+  cautions: Record<string, string>;
+  best_time: Record<string, string>;
+  takeoff_flags: Record<string, string>;
+}
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  try {
+    // This field ALREADY was `text` + `inputmode="decimal"` —the map is not
+    // always there— but the parsing was still raw, so the comma the field
+    // invites you to write came out of here as `NaN`. See `packages/numbers` (#178).
+    const lat = num(fd, 'lat', { label: copy.picker.lat, min: -90, max: 90 });
+    const lon = num(fd, 'lon', { label: copy.picker.lon, min: -180, max: 180 });
+    // BLANK is not unreadable, so `num()` answers `null` and says nothing —
+    // which is right for every other field on this form and wrong for the only
+    // two that are what the screen is for. Without this the refusal came from
+    // the API's model, in English and twice: «Input should be a valid number ·
+    // Input should be a valid number», naming neither field (wave 66).
+    if (lat === null || lon === null) throw new ApiError(422, copy.pointRequired);
+    const created = await api.post<{ slug: string }>(
+      '/v1/spots',
+      {
+        name: String(fd.get('name') ?? '').trim(),
+        lat,
+        lon,
+        description: String(fd.get('description') ?? '').trim() || null,
+        notes: String(fd.get('notes') ?? '').trim() || null,
+        takeoff_notes: String(fd.get('takeoff_notes') ?? '').trim() || null,
+        // `getAll` and not `get`: these are checkbox groups, and `get` would
+        // silently keep only the first one ticked.
+        access_modes: fd.getAll('access_modes').map(String),
+        access_minutes: num(fd, 'access_minutes', {
+          label: copy.walkMinutes,
+          integer: true,
+          min: 0,
+          max: 600,
+          locale,
+        }),
+        access_difficulty: num(fd, 'access_difficulty', {
+          label: copy.difficultyLabel,
+          integer: true,
+          min: 1,
+          max: 5,
+          locale,
+        }),
+        access_notes: String(fd.get('access_notes') ?? '').trim() || null,
+        environment: fd.getAll('environment').map(String),
+        drone_types: fd.getAll('drone_types').map(String),
+        obstacles: fd.getAll('obstacles').map(String),
+        cautions: fd.getAll('cautions').map(String),
+        best_time: fd.getAll('best_time').map(String),
+        takeoff_flags: fd.getAll('takeoff_flags').map(String),
+      },
+      token,
+    );
+    return Astro.redirect(`/studio/spots/${created.slug}?ok=created`);
+  } catch (e) {
+    error = errorMessage(e, locale);
+  }
+}
+
+// The vocabulary is served by the API out of `aerset_domain.spots`, so what
+// gets painted here is exactly what is accepted on save. A list copied by hand
+// falls out of sync the moment somebody adds a term.
+//
+// **The locale goes in the QUERY and the slugs do not move** (issue #226): what
+// the language changes is the label beside each checkbox, never the value the
+// form posts, so an English form writes a row byte for byte identical to the
+// Spanish one. The response echoes the locale it served; asking for one we do
+// not carry folds to Spanish in silence, which is a label in the wrong language
+// and never a row with the wrong value.
+let vocabulary: Vocabulary | null = null;
+try {
+  vocabulary = await api.get<Vocabulary>(`/v1/public/spots/vocabulary?locale=${locale}`, token);
+} catch {
+  /* with no vocabulary the form still serves for the essentials */
+}
+
+/**
+ * The difficulty scale, with its sentence.
+ *
+ * A picker from 1 to 5 with no explanation is a field everyone fills in by their
+ * own criterion: the «3» of somebody who climbs mountains is not the «3» of
+ * somebody carrying a tripod and a backpack. It is calibrated for what is done
+ * here — carrying gear to a take-off point.
+ */
+// The scale's SENTENCES are in the catalogue and the NUMBERS are here: 1..5 is
+// what gets stored, so the rung is the index plus one and never a translated
+// label. The `n` is the `// NN` numeral of `DESIGN.md`, which is identity.
+const GROUPS: { field: keyof Vocabulary; n: string; title: string; help?: string }[] = [
+  { field: 'drone_types', n: '04', title: copy.groups.droneTypes },
+  { field: 'environment', n: '05', title: copy.groups.environment },
+  {
+    field: 'obstacles',
+    n: '06',
+    title: copy.groups.obstacles,
+    help: copy.groups.obstaclesHelp,
+  },
+  { field: 'cautions', n: '07', title: copy.groups.cautions },
+  { field: 'best_time', n: '08', title: copy.groups.bestTime },
+];
+---
+
+<Studio title={copy.newTitle} section="spots">
+  {/* The kicker names the SECTION you are in, and since 2026-08-07 that section
+      is «Tus aportaciones» — «Comunidad» became the map. Uploading a spot is
+      contributing; looking at them is the community.
+
+      And it goes WITHOUT a numeral since #204: this screen's column and the one
+      in `[slug]/editar.astro` have to carry the same numbers —whoever corrects
+      something looks for it where they wrote it—, and there this slot is taken
+      by the crumb back to the spot, which is not a section label and therefore
+      does not number. The count starts at the form's first block, in both. */}
+  <PageHeader
+    kicker={copy.newKicker}
+    title={copy.newTitle}
+    section="spots"
+    trail={[{ label: copy.newTitle }]}
+  />
+  <p class="mt-4 max-w-[70ch] text-sm text-muted-foreground">{copy.newLead}</p>
+
+  {
+    error && (
+      <p class="mt-6 rounded-md border border-destructive/40 bg-destructive/5 p-3 font-mono text-sm text-destructive">
+        {error}
+      </p>
+    )
+  }
+
+  <form method="POST" class="mt-10 grid gap-10 lg:grid-cols-[1.2fr_1fr]">
+    <div>
+      <Kicker n="01" label={copy.whereLabel} />
+      <div class="mt-4">
+        {/* No condition since #212: the map is MapLibre + OpenFreeMap and there
+            is no key left that could be missing. The fallback of typing the
+            coordinates has not been lost — it moved INSIDE the island, which is
+            the only one that knows whether the style came down at all. */}
+        <SpotPicker
+          client:load
+          copy={copy.picker}
+          locale={locale}
+          initialLat={point?.lat}
+          initialLon={point?.lon}
+        />
+        {
+          point && pointFlights && (
+            <p class="text-meta-xs mt-3 text-muted-foreground">
+              {copy.prefilledBefore}{pointFlights}{copy.prefilledAfter}
+            </p>
+          )
+        }
+      </div>
+    </div>
+
+    <div>
+      <Kicker n="02" label={copy.whatLabel} />
+      <div class="mt-4 space-y-5">
+        <label>
+          {copy.name}
+          <input type="text" name="name" required minlength="3" maxlength="120" />
+        </label>
+        <label>
+          {copy.description}
+          <textarea name="description" rows="4" placeholder={copy.descriptionPlaceholder}
+          ></textarea>
+        </label>
+        <label>
+          {copy.takeoffNotes}
+          <input type="text" name="takeoff_notes" placeholder={copy.optional} />
+        </label>
+        <label>
+          {copy.notes}
+          <input type="text" name="notes" placeholder={copy.optional} />
+        </label>
+      </div>
+    </div>
+
+    {/* How you get there: the half of the decision the map does not show. */}
+    <fieldset class="lg:col-span-2">
+      <Kicker as="legend" n="03" label={copy.accessLabel} />
+      <p class="mt-2 text-sm text-muted-foreground">
+        {copy.accessNoteNewBefore}<strong class="font-medium text-foreground"
+          >{copy.accessPoints}</strong
+        >{copy.accessNoteNewAfter}
+      </p>
+
+      <div class="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+        {
+          vocabulary &&
+            Object.entries(vocabulary.access_modes).map(([slug, label]) => (
+              <label class="flex cursor-pointer items-center gap-2.5 normal-case">
+                <input type="checkbox" name="access_modes" value={slug} class="size-4 shrink-0" />
+                <span class="text-sm text-foreground">{label}</span>
+              </label>
+            ))
+        }
+      </div>
+
+      <div class="mt-6 grid gap-5 sm:grid-cols-2">
+        <label>
+          {copy.walkMinutes}
+          <input type="text" name="access_minutes" inputmode="numeric" placeholder={copy.optional} />
+        </label>
+        <label>
+          {copy.accessNotes}
+          <input type="text" name="access_notes" placeholder={copy.optional} />
+        </label>
+      </div>
+
+      <p class="text-meta mt-6 text-muted-foreground">{copy.difficultyLabel}</p>
+      {/* Every level with its sentence BESIDE it, not in a tooltip: if you
+          have to hover the mouse to know what is being chosen, the scale is
+          not explained. */}
+      <div class="mt-3 grid gap-px overflow-hidden rounded-lg border border-border bg-border">
+        {
+          copy.scale.map((rung, i) => (
+            <label class="flex cursor-pointer items-start gap-3 bg-card p-4 normal-case">
+              <input
+                type="radio"
+                name="access_difficulty"
+                value={i + 1}
+                class="mt-0.5 size-4 shrink-0"
+              />
+              <span>
+                <span class="text-sm text-foreground">
+                  {i + 1} · {rung.label}
+                </span>
+                <span class="mt-1 block text-sm text-muted-foreground">{rung.description}</span>
+              </span>
+            </label>
+          ))
+        }
+      </div>
+    </fieldset>
+
+    {
+      vocabulary &&
+        GROUPS.map((group) => (
+          <fieldset class="lg:col-span-2">
+            <Kicker as="legend" n={group.n} label={group.title} />
+            {group.help && <p class="mt-2 text-sm text-muted-foreground">{group.help}</p>}
+            <div class="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+              {Object.entries(vocabulary![group.field]).map(([slug, label]) => (
+                <label class="flex cursor-pointer items-center gap-2.5 normal-case">
+                  <input
+                    type="checkbox"
+                    name={group.field}
+                    value={slug}
+                    class="size-4 shrink-0"
+                  />
+                  <span class="text-sm text-foreground">{label}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ))
+    }
+
+    <div class="lg:col-span-2">
+      {/* A `<div>` and not an `<aside>` (wave 61, issue #255). It never was
+          complementary content: it is the warning about what you are ABOUT TO
+          PUBLISH, inside the very form that publishes it, so a landmark that
+          announces itself as «aparte» is telling a screen reader the opposite of
+          what it says. And this screen has no `<aside>` left, which is what
+          `test_no_side_forms.py` reads for: the shape it refuses —a form column
+          beside a list— cannot exist here, because there is no list. */}
+      <div class="rounded-lg border border-border bg-card p-5">
+        <p class="text-sm text-muted-foreground">
+          {copy.unverifiedBefore}<strong class="font-medium text-foreground"
+            >{copy.unverifiedWord}</strong
+          >{copy.unverifiedAfter}
+        </p>
+      </div>
+      <button type="submit" class="btn-primary mt-6">{copy.publish}</button>
+    </div>
+  </form>
+</Studio>

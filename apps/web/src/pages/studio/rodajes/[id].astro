@@ -1,0 +1,409 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * A shoot's SUMMARY (#338): what is next, the traffic light, and what is
+ * pending — and nothing else.
+ *
+ * The owner, 2026-09-30: «siento que la UX del rodaje ahora mismo es muy mala».
+ * This record had grown to seventeen sections in one scroll (07 → 17) with an
+ * index of its own on the right and two modes switched from it (#315). Each of
+ * those sections now lives on the screen of the shoot it belongs to, reached
+ * from the studio's rail, and this page answers the three questions somebody
+ * opens a shoot with:
+ *
+ *   01 · what do I do next (the same step the header's action takes);
+ *   02 · what do our sources say (the traffic light, a server island);
+ *   03 · what is pending, row by row, each with the screen that deals with it.
+ *
+ * What moved, and where: the gear, the crew and the operator to «Equipo y
+ * tripulación» (`/equipo`); the production checklist to «Checklists»; the map,
+ * the zones the area crosses and the mobile coverage to «Sitio y espacio aéreo»
+ * (`/sitio`); the hourly weather, the light and the satellites to «Meteo y luz»
+ * and «Rodando». The manual de vuelo is one row here and one entry of «Más».
+ *
+ * The header's menu posts here from ANY screen of the shoot: the status
+ * (intent `status`, with `next`: the screen it was pressed on), moving the
+ * shoot (`basics`) and deleting it (`delete`). The two panels of those last two
+ * live in `ShootHeader`, so they open on the screen you are on; a failed POST
+ * lands here with the panel open and the error inside it.
+ *
+ * OLD ADDRESSES keep working (a link in a mail must not break): `?modo=` of
+ * #315 and the panels that moved to another screen (`?equipo`, `?tripulacion`,
+ * `?operador`, `?conectividad`) answer with a 301 to where they live now.
+ */
+import Kicker from '@/components/Kicker.astro';
+import Notice from '@/components/Notice.astro';
+import LightwakeIdeas from '@/components/shoot/LightwakeIdeas.astro';
+import ShootHeader from '@/components/shoot/ShootHeader.astro';
+import ShootSkyIsland from '@/components/shoot/ShootSkyIsland.astro';
+import ViabilitySkeleton from '@/components/shoot/ViabilitySkeleton.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import { api, type Shoot } from '@/lib/api';
+import {
+  bool,
+  daysUntil,
+  errorMessage,
+  fieldChecked,
+  fieldValue,
+  keepIfBlank,
+  optStr,
+  type Submitted,
+  str,
+  submittedValues,
+} from '@/lib/forms';
+import { copyFor, studioFor } from '@/lib/i18n/messages';
+import { internalPath } from '@/lib/internal-path';
+import { MODE_PARAM, screenForOldMode, shootMoment, todayInMadrid } from '@/lib/shoot-mode';
+import { BLOCKING_CODES, nextStepFor } from '@/lib/shoot-next';
+import { backToShootList, shootName } from '@/lib/shoots';
+import { SHOOT_SCREENS, type ShootScreenKey, shootScreenHref } from '@/lib/studio-nav';
+
+const token = Astro.locals.session.token;
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioShoot');
+const screens = studioFor(locale).nav.shootScreens;
+const { id = '' } = Astro.params;
+
+/* Old addresses, answered before anything is asked (#338). 301: each lands on
+   the screen that replaced it for good — the rule the catalogue's old `?m=`
+   follows. Only on a GET: a POST is a form of this page. */
+if (Astro.request.method === 'GET') {
+  const q = Astro.url.searchParams;
+  const oldMode = screenForOldMode(q.get(MODE_PARAM));
+  if (oldMode === 'rodando') return Astro.redirect(shootScreenHref(id, 'rodando'), 301);
+  if (oldMode === 'resumen') return Astro.redirect(shootScreenHref(id, 'resumen'), 301);
+  const crew = shootScreenHref(id, 'equipo');
+  if (q.has('equipo')) return Astro.redirect(`${crew}#equipo`, 301);
+  if (q.has('tripulacion')) return Astro.redirect(`${crew}#tripulacion`, 301);
+  if (q.has('operador')) return Astro.redirect(`${crew}#operador`, 301);
+  if (q.has('conectividad')) {
+    return Astro.redirect(`${shootScreenHref(id, 'sitio')}?conectividad=1#cobertura`, 301);
+  }
+}
+
+let error: string | null = null;
+/** WHICH form failed, so only ITS panel comes back open (#255). */
+let failed: string | null = null;
+let submitted: Submitted | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const intent = str(fd, 'intent');
+  try {
+    if (intent === 'delete') {
+      await api.del(`/v1/shoots/${id}`, token);
+      return Astro.redirect(
+        `/studio/rodajes?ok=deleted${str(fd, 'name') ? `&que=${encodeURIComponent(str(fd, 'name'))}` : ''}`,
+      );
+    }
+    if (intent === 'status' || intent === 'basics') {
+      // The shoot's PATCH replaces the whole resource, so the current values are
+      // resent and only the ones this form edits are overwritten.
+      const current = await api.get<Shoot>(`/v1/shoots/${id}`, token);
+      const edits =
+        intent === 'status'
+          ? { status: keepIfBlank(str(fd, 'status'), current.status) }
+          : {
+              /* An EMPTY field keeps what the shoot has (production, 2026-10-02):
+                 a project and a location have no «ninguno», so an empty select
+                 is a panel that did not load its lists —it was opened in place,
+                 without a render— and spreading "" over the current values sent
+                 two raw 422s back. Same for a date box left empty. */
+              project_id: keepIfBlank(str(fd, 'project_id'), current.project_id),
+              location_id: keepIfBlank(str(fd, 'location_id'), current.location_id),
+              scheduled_date: keepIfBlank(str(fd, 'scheduled_date'), current.scheduled_date),
+              is_night: bool(fd, 'is_night'),
+              notes: optStr(fd, 'notes'),
+            };
+      await api.patch(
+        `/v1/shoots/${id}`,
+        {
+          project_id: current.project_id,
+          location_id: current.location_id,
+          scheduled_date: current.scheduled_date,
+          is_night: current.is_night,
+          status: current.status,
+          notes: current.notes,
+          start_time: current.start_time,
+          end_time: current.end_time,
+          max_height_m: current.max_height_m,
+          operation_type: current.operation_type,
+          operator_id: current.operator_id,
+          ...edits,
+        },
+        token,
+      );
+      /*
+       * Date, location and night flight are the engine's own inputs. Moving a
+       * shoot and leaving the old paperwork on screen would read as «already
+       * checked»; the evaluation is idempotent and keeps what is SUBMITTED or
+       * APPROVED, so re-running it is safe.
+       */
+      if (intent === 'basics') await api.post(`/v1/shoots/${id}/evaluate`, {}, token);
+      // Both are changed from the header on ANY screen of the shoot: back to
+      // that screen, and only to a screen of THIS shoot.
+      const back = internalPath(str(fd, 'next'), `/studio/rodajes/${id}`);
+      const target = back.startsWith(`/studio/rodajes/${id}`) ? back : `/studio/rodajes/${id}`;
+      const [path, query = ''] = target.split('#')[0].split('?');
+      const params = new URLSearchParams(query);
+      params.set('ok', intent === 'basics' ? 'evaluated' : 'saved');
+      return Astro.redirect(`${path}?${params}`);
+    }
+    // An intent this page does not handle wrote nothing, so nothing is claimed.
+    return Astro.redirect(`/studio/rodajes/${id}`);
+  } catch (e) {
+    error = errorMessage(e, locale);
+    failed = intent;
+    submitted = submittedValues(fd);
+  }
+}
+
+// «Pensar ideas en Lightwake» (#615) only exists where the API has an address for it.
+const lightwakeOn = await api
+  .get<{ enabled: boolean }>('/v1/lightwake/status', token)
+  .then((s) => s.enabled)
+  .catch(() => false);
+
+let shoot: Shoot;
+try {
+  shoot = await api.get<Shoot>(`/v1/shoots/${id}`, token);
+} catch (e) {
+  // Failing to OPEN a shoot is not a deletion. See `backToShootList`.
+  return Astro.redirect(backToShootList(e, locale));
+}
+
+const hasCoords = shoot.location_lat != null && shoot.location_lon != null;
+const windowStart = shoot.start_time ? shoot.start_time.slice(0, 5) : null;
+const windowEnd = shoot.end_time ? shoot.end_time.slice(0, 5) : null;
+const nextStep = nextStepFor(shoot, copy.next);
+// The header's action is the next step exactly while the shoot is planned and
+// still open (`ShootHeader.astro`).
+const headerTakesTheStep =
+  shootMoment(shoot.scheduled_date, todayInMadrid()) === 'before' &&
+  shoot.status !== 'DONE' &&
+  shoot.status !== 'CANCELLED';
+const s = copy.summary;
+const name = shootName(shoot);
+
+// ── What is pending, row by row. Everything from what the shoot already
+// brings: this page asks no second question to write it.
+const today = new Date();
+const active = shoot.permit_requests.filter((p) => p.status !== 'NOT_REQUIRED');
+const blockers = active.filter((p) => BLOCKING_CODES.has(p.rule_code));
+const permits = active.filter((p) => !BLOCKING_CODES.has(p.rule_code));
+const openPermits = permits.filter((p) => p.status === 'PENDING');
+const overdue = openPermits.filter((p) => p.deadline && daysUntil(p.deadline, today) < 0);
+const production = shoot.checklist_items.filter((c) => c.section !== 'PERMITS');
+const productionDone = production.filter((c) => c.state === 'DONE').length;
+const drones = shoot.equipment.filter(
+  (e) => e.category === 'DRONE_FPV' || e.category === 'DRONE_STAB',
+);
+const pilots = shoot.crew.filter((c) => c.role === 'PILOT');
+const signer = shoot.crew.find((c) => c.signs) ?? null;
+const zone = shoot.zone_of_operation;
+
+interface Row {
+  key: ShootScreenKey | 'manual';
+  label: string;
+  text: string;
+  /** Said in `destructive`: an impediment, an expired deadline or a gap in who flies. */
+  critical?: boolean;
+  href: string;
+  action: string;
+  glyph: '→' | '↓';
+  noPrefetch?: boolean;
+}
+
+const screenLabel = (key: ShootScreenKey) => {
+  const entry = SHOOT_SCREENS.find((x) => x.key === key);
+  return entry ? screens[entry.copy] : key;
+};
+const goTo = (key: ShootScreenKey) => `${s.goTo}${screenLabel(key)}`;
+const o = copy.operations;
+const gaps = [
+  ...(pilots.some((c) => !c.competency_cert) ? [s.crewNoCertificate] : []),
+  ...(pilots.length > 1 && !signer ? [s.crewNoSigner] : []),
+];
+
+const rows: Row[] = [
+  {
+    key: 'tramites',
+    label: screenLabel('tramites'),
+    text:
+      blockers.length > 0
+        ? o.blocked
+        : overdue.length > 0
+          ? overdue.length === 1
+            ? o.overdueOne
+            : `${o.overdueManyBefore}${overdue.length}${o.overdueManyAfter}`
+          : openPermits.length > 0
+            ? openPermits.length === 1
+              ? o.openOne
+              : `${o.openManyBefore}${openPermits.length}${o.openManyAfter}`
+            : permits.length > 0
+              ? o.allUnderWay
+              : o.none,
+    critical: blockers.length > 0 || overdue.length > 0,
+    href: shootScreenHref(shoot.id, 'tramites'),
+    action: goTo('tramites'),
+    glyph: '→',
+  },
+  {
+    key: 'equipo',
+    label: screenLabel('equipo'),
+    text:
+      drones.length === 0
+        ? s.gearNone
+        : [
+            `${s.gearCountBefore}${shoot.equipment.length}${s.gearCountAfter}`,
+            ...(shoot.equipment_warnings.length > 0 ? [s.gearWarnings] : []),
+            shoot.crew.length === 0
+              ? s.crewNone
+              : `${s.crewCountBefore}${shoot.crew.length}${s.crewCountAfter}`,
+            ...gaps,
+          ].join(' · '),
+    critical: gaps.length > 0,
+    href: shootScreenHref(shoot.id, 'equipo'),
+    action: goTo('equipo'),
+    glyph: '→',
+  },
+  {
+    key: 'checklists',
+    label: copy.checklist.kicker,
+    text:
+      production.length === 0
+        ? s.productionEmpty
+        : `${productionDone}/${production.length}${productionDone === production.length ? ` · ${s.productionDone}` : ''}`,
+    href: `${shootScreenHref(shoot.id, 'checklists')}#produccion`,
+    action: goTo('checklists'),
+    glyph: '→',
+  },
+  {
+    key: 'sitio',
+    label: screenLabel('sitio'),
+    text: !hasCoords
+      ? s.siteNoCoords
+      : zone === null || !zone.available
+        ? copy.location.zonesUnavailable
+        : zone.areas.length === 0
+          ? copy.location.zonesNoAreas
+          : zone.zones.length === 0
+            ? copy.location.zonesNone
+            : `${s.siteZonesBefore}${zone.zones.length}${s.siteZonesAfter}`,
+    href: shootScreenHref(shoot.id, 'sitio'),
+    action: goTo('sitio'),
+    glyph: '→',
+    noPrefetch: true,
+  },
+  {
+    key: 'meteo',
+    label: screenLabel('meteo'),
+    text:
+      windowStart && windowEnd
+        ? `${s.skyWindowBefore}${windowStart}–${windowEnd}${shoot.is_night ? ` · ${s.skyNight}` : ''}`
+        : s.skyNoWindow,
+    href: shootScreenHref(shoot.id, 'meteo'),
+    action: goTo('meteo'),
+    glyph: '→',
+    noPrefetch: true,
+  },
+  {
+    key: 'manual',
+    label: copy.manual.kicker,
+    text: s.manualBody,
+    href: `/studio/rodajes/${shoot.id}/dossier`,
+    action: copy.manual.download,
+    glyph: '↓',
+  },
+];
+---
+
+<Studio title={name} section="rodajes" shoot={{ id: shoot.id, name, screen: 'resumen' }}>
+  <ShootHeader
+    shoot={shoot}
+    screen="resumen"
+    failure={failed === 'basics' || failed === 'delete' ? { intent: failed, error: error ?? '', submitted } : undefined}
+  />
+
+  {error && failed !== 'basics' && failed !== 'delete' && (
+    <Notice class="mt-6" tone="critical" kicker={copy.notSavedKicker} title={error} />
+  )}
+
+  {/* // 01 · What is next. The header's action takes the same step while the
+      shoot is being planned; here it is said in words. Framed, never filled:
+      the screen's one primary action is the header's. */}
+  <section class="border-border bg-card mt-8 rounded-lg border p-5 md:p-6" data-next-step>
+    <Kicker n="01" label={copy.next.label} />
+    <div class="mt-3 flex flex-wrap items-end justify-between gap-4">
+      <div class="min-w-0">
+        <p class="font-display text-xl tracking-tight text-foreground">{nextStep.title}</p>
+        <p class="mt-1 max-w-[70ch] text-sm text-muted-foreground">{nextStep.body}</p>
+      </div>
+      {/* While the shoot is being planned the header's ONE action IS this step,
+          so it is not repeated here; on the day and after, the header acts on
+          the day, and the step keeps its own way in. */}
+      {headerTakesTheStep ? null : (
+        <a href={nextStep.href} class={`${studioButtonVariants({ variant: 'outline' })} shrink-0`}>
+          {nextStep.cta} <span aria-hidden="true">{nextStep.glyph}</span>
+        </a>
+      )}
+    </div>
+  </section>
+
+  {/* // 02 · The traffic light: what our sources say, layer by layer (#278). A
+      server island — it walks ENAIRE, MITECO, Open-Meteo and NOAA, and the page
+      does not wait for them (#297). On this screen it paints the panel alone;
+      the hourly weather and the satellites are «Rodando»'s. */}
+  <div class="mt-8">
+    <ShootSkyIsland
+      server:defer
+      shootId={shoot.id}
+      locationId={shoot.location_id}
+      date={shoot.scheduled_date}
+      isNight={shoot.is_night}
+      hasCoords={hasCoords}
+      start={windowStart}
+      end={windowEnd}
+      maxHeight={shoot.max_height_m}
+      viabilityNumeral="02"
+    >
+      <ViabilitySkeleton slot="fallback" numeral="02" />
+    </ShootSkyIsland>
+  </div>
+
+  {/* // 03 · What is pending: one row per screen, worst datum first where it
+      matters, each with the way to where it is fixed. It SUMS UP what the shoot
+      already carries; it asks nothing. */}
+  <section class="border-border bg-card mt-8 rounded-lg border p-5 md:p-6">
+    <Kicker n="03" label={s.pendingKicker} />
+    <p class="mt-2 max-w-[70ch] text-sm text-muted-foreground">{s.pendingLead}</p>
+    <ul class="mt-4 divide-y divide-border border-t border-border">
+      {
+        rows.map((r) => (
+          <li class="grid gap-2 py-4 lg:grid-cols-[13rem_minmax(0,1fr)_auto] lg:items-center lg:gap-6">
+            <p class="text-meta text-muted-foreground">{r.label}</p>
+            <p class={`text-sm ${r.critical ? 'text-destructive' : 'text-foreground'}`}>{r.text}</p>
+            <a
+              href={r.href}
+              class={`${studioButtonVariants({ variant: 'row' })} justify-self-start lg:justify-self-end`}
+              data-astro-prefetch={r.noPrefetch ? 'false' : undefined}
+            >
+              {r.action} <span aria-hidden="true">{r.glyph}</span>
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+
+  {/* // 04 · Ideas in Lightwake (#615): a form that leaves the product, never the primary. */}
+  {lightwakeOn && <div class="mt-8">
+    <LightwakeIdeas
+      kind="shoot"
+      id={shoot.id}
+      numeral="04"
+      failed={Astro.url.searchParams.get('lightwake') === 'failed'}
+    />
+  </div>}
+</Studio>

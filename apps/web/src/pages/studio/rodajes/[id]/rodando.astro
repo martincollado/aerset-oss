@@ -1,0 +1,836 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Kicker from '@/components/Kicker.astro';
+/**
+ * «RODANDO» — the day's screen of one shoot (#338).
+ *
+ * The record had two modes (#315): «Planificación» and «Rodaje», a CSS filter
+ * over one long page switched from a right-hand column. The owner's decision,
+ * 2026-09-30: if there was a view of the shoot's day, it becomes a row of the
+ * rail, «Rodando». There was — the «Rodaje» mode showed the traffic light, the
+ * sky hour by hour, the light, the satellites, the mobile coverage and the way
+ * to the field checklist — so this is that view as a screen of its own, and the
+ * old `?modo=rodaje` answers with a 301 here.
+ *
+ * It is NOT the live view the owner's vision describes («Aerset — Rodaje en
+ * vivo»): nothing here streams or follows the aircraft. It is the day's reading
+ * of what the product already knows, ordered for somebody standing at the
+ * point: is there anything against it, what the sky does hour by hour, what the
+ * light does, how the satellites stand, and the lists to run.
+ *
+ * ## One island, three places (#297, #278)
+ *
+ * The traffic light, the hourly weather and the satellites come from ONE answer
+ * (the viability endpoint), so ONE server island paints `// 01` where it sits and moves
+ * `// 02` and `// 04` into the slots below — the arrangement the record used to
+ * have. The light (`// 03`) is arithmetic on the API and is asked here.
+ *
+ * ## And since #341 (wave C) it is ALSO the live view, for an account that has it
+ *
+ * «Rodando en vivo» is an experiment switched on account by account from the
+ * panel (`Me.live_mode`, migration 0149 of the backend lane). With it, this
+ * screen is the command post of the day — `components/live/RodandoScreen.tsx`,
+ * full bleed, map and column — and everything below is not painted. Without it
+ * (or with an API that does not know the field yet) the screen says what the
+ * live view is and that it is in trials, and then paints exactly what it painted
+ * before: nothing breaks for anybody.
+ *
+ * The first answers (live, checklist, session, traffic, and ENAIRE's zones WITH
+ * their outlines) are read HERE, so the screen paints whole on arrival and the
+ * island only refreshes. A 403 `live.not_enabled` from `/live` is read as the
+ * switch being off, whatever `/v1/me` said.
+ *
+ * ## `?fixture=` does not exist in production
+ *
+ * `before`, `flying`, `traffic`, `offline` and `off` freeze the live view in one
+ * of its states with sample data (`src/fixtures/rodando-sample.json`) for the
+ * screenshots the design is judged by. Behind `import.meta.env.DEV`, which Vite
+ * replaces with `false` at build time, and read from DISK, so neither the branch
+ * nor the JSON reaches a production bundle — the pattern of `analisis.astro`.
+ */
+import type { Capture, PreflightVideoFixture } from '@/components/live/PreflightVideo';
+import RodandoScreen, {
+  type RodandoProps,
+  type VoiceFixture,
+} from '@/components/live/RodandoScreen';
+import type { TowerFixture } from '@/components/live/useTower';
+import type { AskFixture } from '@/components/live/useVoiceAsk';
+import PendingSection from '@/components/loading/PendingSection.astro';
+import Skeleton from '@/components/loading/Skeleton.astro';
+import ShootLightPanel from '@/components/ShootLightPanel.astro';
+import ConnectivityReminder from '@/components/shoot/ConnectivityReminder.astro';
+import ShootHeader from '@/components/shoot/ShootHeader.astro';
+import ShootSkyIsland from '@/components/shoot/ShootSkyIsland.astro';
+import ViabilitySkeleton from '@/components/shoot/ViabilitySkeleton.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import { type AirspaceLookup, ApiError, api, type DayLight, type Shoot } from '@/lib/api';
+import { formatDate } from '@/lib/dates';
+import {
+  copyFor,
+  gnssFor,
+  lightFor,
+  liveFor,
+  liveTowerFor,
+  liveVoiceFor,
+  loadingFor,
+  preflightVideoFor,
+  studioFor,
+  weatherFor,
+} from '@/lib/i18n/messages';
+import type { LiveChecklist, LiveTraffic, ShootLive, ShootSession } from '@/lib/live';
+import type { PackedZone } from '@/lib/live-package';
+import type { PreflightVideo } from '@/lib/preflight-video';
+import { shootMoment, todayInMadrid } from '@/lib/shoot-mode';
+import { backToShootList, shootName } from '@/lib/shoots';
+import { shootScreenHref } from '@/lib/studio-nav';
+import type { TowerMessage, TowerPresence } from '@/lib/tower';
+import type { VoiceStatus } from '@/lib/voice-premium';
+
+const token = Astro.locals.session.token;
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioShoot');
+const weatherCopy = weatherFor(locale);
+const gnssCopy = gnssFor(locale);
+const lightCopy = lightFor(locale);
+const loadingCopy = loadingFor(locale);
+const { id = '' } = Astro.params;
+
+const liveCopy = liveFor(locale);
+// The premium voice and «Preguntar» (#341, wave D): their own slice of words.
+const voiceCopy = liveVoiceFor(locale);
+// The tower (#372): the crew's channel of the session.
+const towerCopy = liveTowerFor(locale);
+
+/** DEVELOPMENT ONLY. See the header. */
+const fixtureName = import.meta.env.DEV ? Astro.url.searchParams.get('fixture') : null;
+/**
+ * DEVELOPMENT ONLY, with `?fixture=`: `?voz=` freezes a state of the voice for the
+ * screenshots of `design/rodando/SPEC.md` § Voz — `escuchando`, `pensando`,
+ * `trabajando` (the streamed steps under way), `preparando` (the text, the voice coming),
+ * `respondiendo`, `respondiendo-md` (the owner's raw-Markdown capture),
+ * `interrumpida`, `texto`, `sin-consultas`, `ajustes`, `parte`,
+ * `cuota` (no premium minutes left), `sin-premium` (a plan without it), `silenciada`.
+ * `&trafico=ninguno` empties the traffic (the «ningún tráfico visible» line).
+ * Sample data, not verified.
+ */
+const vozName = import.meta.env.DEV && fixtureName ? Astro.url.searchParams.get('voz') : null;
+/**
+ * DEVELOPMENT ONLY, with `?fixture=`: `?escaneo=` opens the kit scanner (#371) frozen
+ * — `abierto` (the camera on, nothing said), `hecho` (a piece just ticked), `ya`
+ * (already ticked), `no-asignada` (a piece of the studio not on this shoot),
+ * `ajena` (a QR that is not a kit label), `sin-camara` (no detector: type the code).
+ */
+const escaneoName =
+  import.meta.env.DEV && fixtureName ? Astro.url.searchParams.get('escaneo') : null;
+/**
+ * DEVELOPMENT ONLY, with `?fixture=flying|traffic`: `?torre=` freezes the TOWER (#372) for
+ * the screenshots — `abierta` (the tablet's tab, a crew's day of calls, chat and notes),
+ * `aviso` (a call that has just arrived: it commands the alert card), `hoja` (the phone's
+ * sheet), `grabando` (the push-to-talk held), `sondeo` (the polling fallback) and
+ * `vacia` (an open tower with nothing said yet). Sample data, not real people.
+ */
+// `compartida`: two «Preguntar» answers shared with the crew in the log (migration 0160).
+const torreName = import.meta.env.DEV && fixtureName ? Astro.url.searchParams.get('torre') : null;
+// biome-ignore lint/suspicious/noExplicitAny: a development sample, read from disk.
+let sample: any = null;
+if (fixtureName) {
+  const { readFile } = await import('node:fs/promises');
+  sample = JSON.parse(await readFile(`${process.cwd()}/src/fixtures/rodando-sample.json`, 'utf-8'));
+}
+/**
+ * DEVELOPMENT ONLY, with `?fixture=`: `&video=` freezes the pre-flight video of the
+ * site (#370) — `vacio`, `grabando`, `subiendo`, `analizando`, `lectura`, `fallo` —
+ * with an OPEN session (the video is offered only then) and synthetic data read from
+ * disk (`src/fixtures/rodando-video-sample.json` and its frames), never imported.
+ */
+const videoName = import.meta.env.DEV && fixtureName ? Astro.url.searchParams.get('video') : null;
+const videoFixture: PreflightVideoFixture | null = videoName
+  ? await videoFixtureFor(videoName)
+  : null;
+
+let shoot: Shoot;
+try {
+  shoot = sample
+    ? ({
+        ...sample.shootDefaults,
+        id: sample.shoot.id,
+        project_title: sample.shoot.project_title,
+        location_name: sample.shoot.location_name,
+        location_lat: sample.shoot.lat,
+        location_lon: sample.shoot.lon,
+        max_height_m: sample.shoot.max_height_m,
+        scheduled_date: '2026-10-01',
+        start_time: '17:30:00',
+        end_time: '19:30:00',
+      } as Shoot)
+    : await api.get<Shoot>(`/v1/shoots/${id}`, token);
+} catch (e) {
+  return Astro.redirect(backToShootList(e, locale));
+}
+
+/*
+ * Is the live view switched on for THIS account? `/v1/me` says so since the
+ * backend lane (`live_mode`); an API that does not know the field answers without
+ * it, and that is read as OFF — an experimental view fails closed.
+ */
+const liveMode = sample
+  ? fixtureName !== 'off'
+  : await api
+      .get<{ live_mode?: boolean }>('/v1/me', token)
+      .then((me) => me.live_mode === true)
+      .catch(() => false);
+
+let live: RodandoProps | null = null;
+if (liveMode) {
+  const liveCoords =
+    shoot.location_lat != null && shoot.location_lon != null
+      ? { lat: shoot.location_lat, lon: shoot.location_lon }
+      : null;
+  let first: ShootLive | null = null;
+  let checklist: LiveChecklist | null = null;
+  let session: ShootSession | null = null;
+  let traffic: LiveTraffic | null = null;
+  let zones: PackedZone[] = [];
+  let refused = false;
+  if (sample) {
+    const state = fixtureName as 'before' | 'flying' | 'traffic' | 'offline';
+    first = sample.live;
+    traffic =
+      state === 'traffic' ? { ...sample.traffic, alerts: [sample.trafficAlert] } : sample.traffic;
+    // `&trafico=ninguno`: no aircraft in the radius — the line that SAYS so, never a silence.
+    if (traffic && Astro.url.searchParams.get('trafico') === 'ninguno') {
+      traffic = { ...traffic, aircraft: [], alerts: [] };
+    }
+    checklist =
+      state === 'before'
+        ? sample.checklists.before
+        : state === 'offline'
+          ? sample.checklists.offline
+          : sample.checklists.flying;
+    session =
+      state === 'before' && !videoFixture
+        ? null
+        : videoFixture
+          ? { ...sample.session, started_at: '2026-10-01T15:12:00Z' }
+          : sample.session;
+    zones = sample.zones;
+  } else {
+    const airspaceQuery = liveCoords
+      ? new URLSearchParams({
+          lat: String(liveCoords.lat),
+          lon: String(liveCoords.lon),
+          date: shoot.scheduled_date,
+          geometry: 'true',
+          ...(shoot.max_height_m ? { height_m: String(shoot.max_height_m) } : {}),
+        })
+      : null;
+    const [liveAnswer, checklistAnswer, sessionAnswer, trafficAnswer, airspace] = await Promise.all(
+      [
+        api.get<ShootLive>(`/v1/shoots/${shoot.id}/live`, token).catch((e: unknown) => {
+          if (e instanceof ApiError && e.status === 403) refused = true;
+          return null;
+        }),
+        // The checklist WITH its kit lines (#371): one «está aquí» line per piece
+        // assigned to the shoot, created when missing so a scan finds them — and the
+        // device keeps them in the offline package. Idempotent; an API without the
+        // route falls back to the plain read.
+        api
+          .post<LiveChecklist>(`/v1/shoots/${shoot.id}/live/checklist/kit`, {}, token)
+          .catch(() =>
+            api
+              .get<LiveChecklist>(`/v1/shoots/${shoot.id}/live/checklist`, token)
+              .catch(() => null),
+          ),
+        api
+          .get<{ session: ShootSession | null }>(`/v1/shoots/${shoot.id}/sessions/active`, token)
+          .then((a) => a.session)
+          .catch(() => null),
+        liveCoords
+          ? api.get<LiveTraffic>(`/v1/shoots/${shoot.id}/traffic`, token).catch(() => null)
+          : Promise.resolve(null),
+        airspaceQuery
+          ? api.get<AirspaceLookup>(`/v1/geo/airspace?${airspaceQuery}`, token).catch(() => null)
+          : Promise.resolve(null),
+      ],
+    );
+    first = liveAnswer;
+    checklist = checklistAnswer;
+    session = sessionAnswer;
+    traffic = trafficAnswer;
+    zones = (airspace?.available ? airspace.zones : [])
+      .filter((z) => z.rings && z.rings.length > 0)
+      .map((z) => ({
+        name: z.name,
+        identifier: z.identifier,
+        kind: z.kind,
+        lower: z.lower,
+        lower_reference: z.lower_reference,
+        upper: z.upper,
+        upper_reference: z.upper_reference,
+        applies_at_height: z.applies_at_height,
+        rings: z.rings as number[][][],
+      }));
+  }
+  if (!refused) {
+    const today = shootMoment(shoot.scheduled_date, todayInMadrid()) === 'today';
+    const clock = sample ? sample.clock : null;
+    const state = fixtureName;
+    live = {
+      shoot: {
+        id: shoot.id,
+        title: shootName(shoot),
+        place: shoot.location_name,
+        meta: sample ? sample.shoot.meta : shoot.location_name,
+        lat: liveCoords?.lat ?? null,
+        lon: liveCoords?.lon ?? null,
+        maxHeightM: shoot.max_height_m,
+        notToday:
+          today || sample
+            ? null
+            : formatDate(`${shoot.scheduled_date}T00:00:00`, 'weekdayDayMonthYear', locale),
+      },
+      initial: { live: first, checklist, session, traffic, zones },
+      copy: liveCopy,
+      voiceCopy,
+      videoCopy: preflightVideoFor(locale),
+      towerCopy,
+      locale,
+      links: {
+        sheet: shootScreenHref(shoot.id, 'resumen'),
+        site: shootScreenHref(shoot.id, 'sitio'),
+        checklists: shootScreenHref(shoot.id, 'checklists'),
+        logbook: '/studio/vuelos',
+      },
+      fixture: clock
+        ? {
+            voice: vozName ? voiceFixtureFor(vozName, locale) : null,
+            video: videoFixture,
+            scan: escaneoName ? scanFixtureFor(escaneoName) : null,
+            tower: torreName
+              ? towerFixtureFor(torreName, locale, Date.parse(clock[state as string]))
+              : null,
+            state: state as 'before' | 'flying' | 'traffic' | 'offline',
+            now: Date.parse(clock[state as string]),
+            lastOkAt: Date.parse(
+              state === 'offline' ? clock.offlineLastOk : clock[state as string],
+            ),
+          }
+        : null,
+    };
+  }
+}
+
+const coords =
+  shoot.location_lat != null && shoot.location_lon != null
+    ? { lat: shoot.location_lat, lon: shoot.location_lon }
+    : null;
+const windowStart = shoot.start_time ? shoot.start_time.slice(0, 5) : null;
+const windowEnd = shoot.end_time ? shoot.end_time.slice(0, 5) : null;
+const lightQuery = coords
+  ? new URLSearchParams({
+      lat: String(coords.lat),
+      lon: String(coords.lon),
+      date: shoot.scheduled_date,
+      ...(windowStart ? { start: windowStart } : {}),
+      ...(windowEnd ? { end: windowEnd } : {}),
+    })
+  : null;
+// Only the day view paints it; the live view has its own light in `/live`.
+const light =
+  lightQuery && !live
+    ? await api.get<DayLight>(`/v1/geo/light?${lightQuery}`, token).catch(() => null)
+    : null;
+const isToday = shootMoment(shoot.scheduled_date, todayInMadrid()) === 'today';
+const name = shootName(shoot);
+
+/** DEVELOPMENT ONLY: the frozen pre-flight video behind `&video=` (#370). */
+async function videoFixtureFor(name: string): Promise<PreflightVideoFixture> {
+  const { readFile } = await import('node:fs/promises');
+  const dir = `${process.cwd()}/src/fixtures`;
+  let raw = await readFile(`${dir}/rodando-video-sample.json`, 'utf-8');
+  for (const n of [1, 2, 3, 4]) {
+    const jpeg = await readFile(`${dir}/rodando-video/frame-${n}.jpg`);
+    raw = raw.replaceAll(`{frame${n}}`, `data:image/jpeg;base64,${jpeg.toString('base64')}`);
+  }
+  // biome-ignore lint/suspicious/noExplicitAny: a development sample, read from disk.
+  const data: any = JSON.parse(raw);
+  const take = (state: 'running' | 'failed' | 'done'): PreflightVideo => ({
+    ...data.base,
+    ...data[state],
+  });
+  const states: Record<string, { videos: PreflightVideo[]; capture?: Capture; open?: boolean }> = {
+    vacio: { videos: [] },
+    grabando: { videos: [], capture: { kind: 'recording', elapsedMs: 12_400 }, open: true },
+    subiendo: { videos: [], capture: { kind: 'uploading', percent: 42 } },
+    analizando: { videos: [take('running')] },
+    lectura: { videos: [take('done')], open: true },
+    fallo: { videos: [take('failed')], open: true },
+  };
+  return states[name] ?? states.vacio;
+}
+
+/** DEVELOPMENT ONLY: the frozen scanner states behind `?escaneo=`. */
+function scanFixtureFor(name: string) {
+  const t = liveCopy.scan;
+  switch (name) {
+    case 'hecho':
+      return {
+        camera: 'on' as const,
+        said: { tone: 'ok' as const, text: `DJI Mini 4 Pro · 1581F6Z${t.tickedAfter}` },
+      };
+    case 'ya':
+      return {
+        camera: 'on' as const,
+        said: { tone: 'info' as const, text: `DJI Mini 4 Pro · 1581F6Z${t.alreadyAfter}` },
+      };
+    case 'no-asignada':
+      return {
+        camera: 'on' as const,
+        said: { tone: 'warn' as const, text: `DJI Air 3${t.notAssignedNamedAfter}` },
+      };
+    case 'ajena':
+      return { camera: 'on' as const, said: { tone: 'warn' as const, text: t.unreadable } };
+    case 'sin-camara':
+      return { camera: 'unavailable' as const, said: null };
+    default:
+      return { camera: 'on' as const, said: null };
+  }
+}
+
+/** DEVELOPMENT ONLY: the frozen tower behind `?torre=` (#372). */
+function towerFixtureFor(
+  name: string,
+  lang: 'es' | 'en',
+  now: number,
+): TowerFixture & { tab?: boolean; sheet?: boolean } {
+  const en = lang === 'en';
+  const at = (minutesAgo: number) => new Date(now - minutesAgo * 60_000).toISOString();
+  const base = {
+    session_id: '00000000-0000-4000-8000-0000000000a1',
+    alert_type: null,
+    sector: null,
+    severity: null,
+    reason: null,
+    facts: null,
+    message: null,
+    text: null,
+    audio_ms: null,
+    audio_mime: null,
+    audio_available: false,
+    audio_expires_at: null,
+    transcript_status: null,
+    transcript: null,
+    question: null,
+    answer: null,
+    answered_at: null,
+    consulted: null,
+    answer_message_id: null,
+  };
+  const msg = (over: Partial<TowerMessage> & { id: string }): TowerMessage =>
+    ({
+      ...base,
+      kind: 'text',
+      created_at: at(1),
+      by_me: false,
+      sender_name: 'Ana Ruiz',
+      crew_role: 'observer',
+      ...over,
+    }) as TowerMessage;
+  const day: TowerMessage[] =
+    name === 'vacia'
+      ? []
+      : [
+          msg({
+            id: 'f1',
+            created_at: at(14),
+            sender_name: 'Lucía Ortega',
+            crew_role: 'pilot',
+            by_me: true,
+            text: en
+              ? 'Taking off in two minutes from the north slope.'
+              : 'Despego en dos minutos desde la ladera norte.',
+          }),
+          msg({
+            id: 'f2',
+            created_at: at(12),
+            kind: 'alert',
+            alert_type: 'traffic',
+            sector: 'ne',
+            severity: 'warning',
+            reason: 'crew.traffic',
+            facts: { crew_role: 'observer', sector: 'ne', text: null },
+            message: en
+              ? 'The observer reports traffic to the north-east.'
+              : 'El observador avisa de tráfico al noreste.',
+          }),
+          msg({
+            id: 'f3',
+            created_at: at(9),
+            kind: 'voice',
+            audio_ms: 6400,
+            audio_mime: 'audio/webm',
+            audio_available: true,
+            transcript_status: 'done',
+            transcript: en
+              ? 'It is a light aircraft, high, heading away to the east.'
+              : 'Es una avioneta alta, se aleja hacia el este.',
+          }),
+          msg({
+            id: 'f4',
+            created_at: at(6),
+            sender_name: 'Luis Pardo',
+            crew_role: 'crew',
+            text: en
+              ? 'Walkers on the path below the cliff, two minutes away.'
+              : 'Hay paseantes en el camino bajo el acantilado, a dos minutos.',
+          }),
+          msg({
+            id: 'f6',
+            created_at: at(2),
+            kind: 'alert',
+            alert_type: 'custom',
+            sender_name: 'Luis Pardo',
+            crew_role: 'crew',
+            severity: 'caution',
+            reason: 'crew.custom',
+            text: en ? 'Low cable at the south-east corner' : 'Cable bajo en la esquina sureste',
+            facts: { crew_role: 'crew', sector: null, text: 'Cable bajo en la esquina sureste' },
+            message: en
+              ? 'Someone in the crew says: Low cable at the south-east corner'
+              : 'Alguien de la tripulación dice: Cable bajo en la esquina sureste',
+          }),
+          msg({
+            id: 'f5',
+            // Sent a moment ago: its transcript is still on its way.
+            created_at: new Date(now - 40_000).toISOString(),
+            kind: 'voice',
+            sender_name: 'Lucía Ortega',
+            crew_role: 'pilot',
+            by_me: true,
+            audio_ms: 3100,
+            audio_mime: 'audio/webm',
+            audio_available: true,
+            transcript_status: 'pending',
+          }),
+        ];
+  if (name === 'compartida') {
+    // A «Preguntar» answer shared with the crew (migration 0160): the asker's own one
+    // (the card says «Compartida» with `?voz=respondiendo`) and one a colleague shared.
+    const shared = (over: Partial<TowerMessage> & { id: string }) =>
+      msg({
+        kind: 'ask',
+        consulted: ['flight_requirements', 'search_regulation'],
+        ...over,
+      });
+    day.push(
+      shared({
+        id: 'f8',
+        created_at: at(4),
+        sender_name: 'Ana Ruiz',
+        crew_role: 'observer',
+        answered_at: at(5),
+        answer_message_id: 'fixture-turn-0',
+        question: en ? 'Is there any NOTAM active here?' : '¿Hay algún NOTAM activo aquí?',
+        answer: en
+          ? 'According to ENAIRE there is one NOTAM active at the point, on a crane up to 60 metres at the harbour, until 18:00. Check it in the AIP before flying.'
+          : 'Según ENAIRE hay un NOTAM activo en el punto, por una grúa de hasta 60 metros en el puerto, hasta las 18:00. Compruébalo en el AIP antes de volar.',
+      }),
+      shared({
+        id: 'f9',
+        created_at: new Date(now - 30_000).toISOString(),
+        sender_name: 'Lucía Ortega',
+        crew_role: 'pilot',
+        by_me: true,
+        answered_at: at(1),
+        answer_message_id: 'fixture-turn-1',
+        question: en ? 'What is the wind at 120 metres?' : '¿Qué viento hay a 120 metros?',
+        answer: en
+          ? 'Open-Meteo’s forecast gives about 9 metres per second from the north-west at 120 metres; at the surface, about 5 with gusts of nearly 8. Your aircraft takes up to 10.5.'
+          : 'La previsión de Open-Meteo da a 120 metros unos 9 metros por segundo del noroeste; en superficie, unos 5 con rachas de casi 8. Tu aeronave admite hasta 10,5.',
+      }),
+    );
+  }
+  if (name === 'aviso') {
+    day.push(
+      msg({
+        id: 'f7',
+        created_at: new Date(now - 20_000).toISOString(),
+        kind: 'alert',
+        alert_type: 'land',
+        severity: 'warning',
+        reason: 'crew.land',
+        facts: { crew_role: 'observer', sector: null, text: null },
+        message: en ? 'The observer asks to land now.' : 'El observador pide aterrizar ya.',
+      }),
+    );
+  }
+  const presence: TowerPresence[] = [
+    { user_name: 'Lucía Ortega', crew_role: 'pilot', me: true, since: at(30) },
+    { user_name: 'Ana Ruiz', crew_role: 'observer', me: false, since: at(28) },
+    { user_name: 'Luis Pardo', crew_role: 'crew', me: false, since: at(20) },
+  ];
+  return {
+    messages: day,
+    presence,
+    connection: name === 'sondeo' ? 'polling' : 'live',
+    transcribes: true,
+    transcriptionReason: null,
+    ptt: name === 'grabando' ? 'recording' : 'idle',
+    pttStartedAt: name === 'grabando' ? now - 7_000 : undefined,
+    unread: name === 'aviso' ? 1 : 0,
+    tab: name !== 'hoja' && name !== 'aviso',
+    sheet: name === 'hoja' || name === 'grabando',
+  };
+}
+
+/** DEVELOPMENT ONLY: the frozen voice states behind `?voz=`. */
+function voiceFixtureFor(name: string, lang: 'es' | 'en'): VoiceFixture {
+  const quota = name === 'cuota';
+  // `sin-premium`: a plan with no premium minutes — the system voice, and why.
+  const noPremium = name === 'sin-premium';
+  const status: VoiceStatus = {
+    premium: !quota && !noPremium,
+    reason: quota ? 'quota_exhausted' : noPremium ? 'not_in_plan' : null,
+    plan: noPremium ? 'FREE' : 'PRO',
+    minutes_limit: noPremium ? 0 : 60,
+    minutes_used: quota ? 60 : 18,
+    seconds_remaining: quota ? 0 : 42 * 60,
+    alerts_model: 'eleven_v4',
+    answers_model: 'eleven_v4',
+    transcription_model: 'scribe_v2',
+    preferences: { style: 'natural', report_every_min: 15, premium: true, voice_gender: 'm' },
+    styles: ['natural', 'aeronautical'],
+    report_every_options: [0, 10, 15, 30],
+    genders: ['m', 'f'],
+    reasons: [],
+    plan_minutes: [0, 15, 60, 240],
+    renews_on: '2026-11-01',
+    assistant_left: name === 'sin-consultas' ? 0 : 180,
+    assistant_upgradable: true,
+  };
+  const question =
+    lang === 'en' ? 'What is the wind at 120 metres?' : '¿Qué viento hay a 120 metros?';
+  const answer = {
+    question,
+    // The id the tower's `?torre=compartida` shares: with both, the card says «Compartida».
+    message_id: 'fixture-turn-1',
+    answer:
+      lang === 'en'
+        ? 'Open-Meteo’s forecast gives about 9 metres per second from the north-west at 120 metres; at the surface, about 5 with gusts of nearly 8. Your aircraft takes up to 10.5.'
+        : 'La previsión de Open-Meteo da a 120 metros unos 9 metros por segundo del noroeste; en superficie, unos 5 con rachas de casi 8. Tu aeronave admite hasta 10,5.',
+  };
+  // The owner's capture of 2026-10-01 (#341), verbatim: what the assistant said
+  // BEFORE voice mode. Frozen to prove the card never prints its asterisks.
+  const markdownQuestion =
+    lang === 'en' ? 'Is there strong wind today?' : '¿Hay viento fuerte hoy?';
+  const markdownAnswer = {
+    question: markdownQuestion,
+    answer:
+      lang === 'en'
+        ? 'No, there is no strong wind today. The maximum wind forecast for the whole day is **1.97 m/s** with maximum gusts of **3.8 m/s**, well below your aircraft’s limit (**10.7 m/s**).'
+        : 'No, no hay viento fuerte hoy. El viento máximo previsto para todo el día es de **1,97 m/s** con rachas máximas de **3,8 m/s**, muy por debajo del límite de tu aeronave (**10,7 m/s**).',
+  };
+  const asks: Record<string, AskFixture> = {
+    escuchando: { phase: 'listening', heard: question, level: 0.6 },
+    'respondiendo-md': { phase: 'answering', heard: markdownQuestion, answer: markdownAnswer },
+    pensando: { phase: 'thinking', heard: question },
+    // «Preguntar» streamed (2026-10-01): the card while the answer is being made.
+    // Seven seconds in, the question transcribed, the corpus searched and the sky
+    // being read now. `preparando`: the text is there and the voice is coming.
+    trabajando: {
+      phase: 'thinking',
+      heard: question,
+      progress: {
+        startedAt: Date.now() - 7_000,
+        transcribing: 'done',
+        heard: question,
+        steps: [
+          { id: 'c1', name: 'search_regulation', state: 'done', ms: 640 },
+          { id: 'c2', name: 'flight_requirements', state: 'running', ms: 0 },
+        ],
+        answer: null,
+        synthesising: null,
+      },
+    },
+    preparando: {
+      phase: 'thinking',
+      heard: question,
+      progress: {
+        startedAt: Date.now() - 11_000,
+        transcribing: 'done',
+        heard: question,
+        steps: [
+          { id: 'c1', name: 'search_regulation', state: 'done', ms: 640 },
+          { id: 'c2', name: 'flight_requirements', state: 'done', ms: 2_310 },
+        ],
+        answer: answer.answer,
+        synthesising: 'running',
+      },
+    },
+    respondiendo: { phase: 'answering', heard: question, answer },
+    interrumpida: {
+      phase: 'interrupted',
+      heard: question,
+      answer,
+      interruptedBy: { type: 'traffic', at: Date.parse('2026-10-01T15:51:00Z') },
+    },
+    texto: { phase: 'typing' },
+    'sin-consultas': { phase: 'no_quota' },
+  };
+  return {
+    status,
+    ask: asks[name] ?? null,
+    settings: name === 'ajustes',
+    brief: name === 'parte',
+    muted: name === 'silenciada',
+  };
+}
+---
+
+{
+  live ? (
+    <Studio
+      title={`${name} · ${studioFor(locale).nav.shootScreens.onAir}`}
+      section="rodajes"
+      shoot={{ id: shoot.id, name, screen: 'rodando' }}
+      fullBleed
+      assistant={false}
+      commandPost
+    >
+      <RodandoScreen client:load {...live} />
+    </Studio>
+  ) : (
+<Studio title={`${name} · ${studioFor(locale).nav.shootScreens.onAir}`} section="rodajes" shoot={{ id: shoot.id, name, screen: 'rodando' }}>
+  <ShootHeader shoot={shoot} screen="rodando" />
+
+  {/* «Rodando en vivo» is an experiment per account (#341): without it, say
+      what it is and that it is in trials, and paint the day as before. */}
+  <section class="border-border bg-card mt-6 rounded-lg border-l-4 border-l-info p-5">
+    <p class="text-meta text-muted-foreground">{liveCopy.notEnabled.kicker}</p>
+    <p class="font-display mt-2 text-xl font-semibold">{liveCopy.notEnabled.title}</p>
+    <p class="mt-2 text-sm text-muted-foreground">{liveCopy.notEnabled.body}</p>
+    <a href="/studio/soporte" class={`${studioButtonVariants({ variant: 'outline' })} mt-4`}>
+      {liveCopy.notEnabled.support} <span aria-hidden="true">→</span>
+    </a>
+  </section>
+  <p class="mt-6 max-w-[75ch] text-sm text-muted-foreground">{liveCopy.notEnabled.below}</p>
+
+  <p class="mt-6 max-w-[75ch] text-sm text-muted-foreground">{copy.onAir.lead}</p>
+  {
+    !isToday && (
+      <p class="mt-4 max-w-[75ch] border-l-2 border-info pl-3 text-sm text-muted-foreground">
+        {copy.onAir.notTodayBefore}
+        <span class="font-mono text-foreground">
+          {formatDate(`${shoot.scheduled_date}T00:00:00`, 'weekdayDayMonthYear', locale)}
+        </span>
+        {copy.onAir.notTodayAfter}
+      </p>
+    )
+  }
+  <ConnectivityReminder shoot={shoot} locale={locale} withLinks class="mt-6" />
+
+  {/* // 01 · The traffic light, and the island that also fills 02 and 04. */}
+  <div class="mt-8">
+    <ShootSkyIsland
+      server:defer
+      shootId={shoot.id}
+      locationId={shoot.location_id}
+      date={shoot.scheduled_date}
+      isNight={shoot.is_night}
+      hasCoords={coords != null}
+      start={windowStart}
+      end={windowEnd}
+      maxHeight={shoot.max_height_m}
+      viabilityNumeral="01"
+      withSky
+      weatherNumeral="02"
+      gnssNumeral="04"
+    >
+      <ViabilitySkeleton slot="fallback" numeral="01" />
+    </ShootSkyIsland>
+  </div>
+
+  {/* // 02 · The sky hour by hour, painted from the island's answer. The
+      placement lives on a WRAPPER: the island REPLACES the slot element. */}
+  <div class="mt-8">
+    <section
+      class="rounded-lg border border-border bg-card p-6"
+      data-sky-slot="weather"
+      data-sky-shoot={shoot.id}
+      data-island-slot
+    >
+      <Kicker n="02" label={weatherCopy.label} />
+      <PendingSection
+        class="mt-4"
+        label={loadingCopy.weather}
+        slow={loadingCopy.slow}
+        reload={loadingCopy.reload}
+        noScript={loadingCopy.noScript}
+      >
+        <div class="mt-4 space-y-3">
+          <Skeleton class="h-5 w-40" />
+          <Skeleton class="h-4 w-full" />
+          <Skeleton class="h-4 w-5/6" />
+          <Skeleton class="h-56 w-full" />
+        </div>
+      </PendingSection>
+    </section>
+  </div>
+
+  {/* // 03 · The light of the day: the bar and its three sentences. */}
+  <div class="mt-8">
+    <ShootLightPanel numeral="03" light={light} hasCoords={coords != null} locale={locale} copy={lightCopy} />
+  </div>
+
+  {/* // 04 · The satellites over the slot (#288). The slot keeps the `#gnss`
+      anchor the traffic light's GNSS row points at. */}
+  <div class="mt-8">
+    <section
+      id="gnss"
+      class="border-border bg-card scroll-mt-24 rounded-lg border p-6"
+      data-sky-slot="gnss"
+      data-sky-shoot={shoot.id}
+      data-island-slot
+    >
+      <Kicker n="04" label={gnssCopy.label} />
+      <p class="mt-2 max-w-3xl text-sm text-muted-foreground">{gnssCopy.lead}</p>
+      <PendingSection
+        class="mt-4"
+        label={loadingCopy.gnss}
+        slow={loadingCopy.slow}
+        reload={loadingCopy.reload}
+        noScript={loadingCopy.noScript}
+      >
+        <div class="mt-4 grid gap-6 lg:grid-cols-2">
+          <div class="space-y-2">
+            <Skeleton class="h-4 w-full" />
+            <Skeleton class="h-4 w-full" />
+            <Skeleton class="h-4 w-5/6" />
+          </div>
+          <Skeleton class="mx-auto aspect-square w-full max-w-72 rounded-full" />
+        </div>
+      </PendingSection>
+    </section>
+  </div>
+
+  {/* // 05 · The lists to run at the point, and // 06 · the paper to carry. */}
+  <div class="mt-8 grid gap-6 md:grid-cols-2">
+    <section class="border-border bg-card rounded-lg border p-5 md:p-6">
+      <Kicker n="05" label={copy.fieldChecklist.kicker} />
+      <p class="mt-2 text-sm text-muted-foreground">{copy.fieldChecklist.body}</p>
+      <a href={`${shootScreenHref(shoot.id, 'checklists')}#campo`} class={`${studioButtonVariants({ variant: 'outline' })} mt-4`}>
+        {copy.fieldChecklist.open} <span aria-hidden="true">→</span>
+      </a>
+    </section>
+    <section class="border-border bg-card rounded-lg border p-5 md:p-6">
+      <Kicker n="06" label={copy.onAir.manualKicker} />
+      <p class="mt-2 text-sm text-muted-foreground">{copy.next.manualBody}</p>
+      <a href={`/studio/rodajes/${shoot.id}/dossier`} class={`${studioButtonVariants({ variant: 'outline' })} mt-4`}>
+        {copy.manual.download} <span aria-hidden="true">↓</span>
+      </a>
+    </section>
+  </div>
+</Studio>
+  )
+}

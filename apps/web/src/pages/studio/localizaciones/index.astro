@@ -1,0 +1,477 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ActionButton from '@/components/ActionButton.astro';
+import ActionPanel from '@/components/ActionPanel.astro';
+import EmptyState from '@/components/EmptyState.astro';
+import Flash from '@/components/Flash.astro';
+import LocationPicker from '@/components/locations/LocationPicker';
+import PageHeader from '@/components/PageHeader.astro';
+import RowDelete from '@/components/RowDelete.astro';
+import Tag from '@/components/Tag.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import { api, type Location, type ProtectedAreaLookup } from '@/lib/api';
+import {
+  errorMessage,
+  fieldValue,
+  keepIfBlank,
+  labelIn,
+  num,
+  optionsIn,
+  optStr,
+  SPAIN_REGIONS,
+  type Submitted,
+  str,
+  submittedValues,
+} from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+
+const token = Astro.locals.session.token;
+/**
+ * The convention this person writes numbers in (issue #226, migration 0096).
+ *
+ * It comes from the SESSION, like the studio's language, and it travels to
+ * `num()` on the way in and to `formatNumber()` on the way out. **Both halves or
+ * neither**: a field painted `1.184` and read as `1,184` is the round trip of
+ * #178 broken again, only in another language.
+ *
+ * **The COORDINATES do not take it, and that is the written exception.** They
+ * are read with whatever separator was typed —nothing is ever lost— and painted
+ * back with a dot, because they are not a quantity somebody reads: they are a
+ * code that gets transcribed into ENAIRE, into Google Maps and into the
+ * Ministry's form, and the map of `SpotPicker` writes that same field from
+ * JavaScript with a dot. That does not depend on anybody's language. See the
+ * header of `packages/numbers`.
+ */
+const locale = Astro.locals.session.locale;
+/**
+ * This screen's words, in that same language (issue #226, phase 3).
+ *
+ * `SPAIN_REGIONS` is NOT translated and never will be: those are the INE's own
+ * long forms and they have to match the ministry form's option text character
+ * for character. The environment vocabulary is not here either — it mirrors
+ * `enums.py` and lives behind `optionsIn`. And the name of a protected area,
+ * its designation and its managing authority arrive from MITECO: data.
+ */
+const copy = copyFor(locale, 'studioLocations');
+const environments = optionsIn('environments', locale);
+let error: string | null = null;
+/** A refused row delete: which row, and the API's reason. */
+let deleteError: { id: string; message: string } | null = null;
+/**
+ * What was TYPED in a POST that came back with an error (issue #255, wave 63).
+ *
+ * One point of truth per screen, read once here and consulted by every field
+ * below through `fieldValue`/`fieldChecked`. `null` means «nothing failed», and
+ * then each field falls back to the row being edited exactly as before.
+ *
+ * **Scoped to the intent that failed**: the row delete posts to this same page,
+ * and its submission carries an `id` and nothing else — repopulating the
+ * creation form from it would be repopulating it from another form.
+ */
+let submitted: Submitted | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  try {
+    if (str(fd, 'intent') === 'delete') {
+      await api.del(`/v1/locations/${str(fd, 'id')}`, token);
+      return Astro.redirect(
+        `/studio/localizaciones?ok=deleted${str(fd, 'name') ? `&que=${encodeURIComponent(str(fd, 'name'))}` : ''}`,
+      );
+    }
+    // PATCH replaces the whole location, so the edit form resends every field.
+    // Sending only what changed would blank the rest.
+    // A pin and a name (#309): the boxes and the floors are MEASURED by the API
+    // on saving, and the edit keeps them — contradicting a measurement is the
+    // location's own page, with a written reason.
+    // An edit whose environment radios matched nothing posted no environment,
+    // and `|| 'RURAL'` rewrote the stored one (2026-10-02 sweep): on an update
+    // a blank keeps what the location has; `RURAL` is only a creation's default.
+    const updating = str(fd, 'intent') === 'update';
+    const stored = updating
+      ? await api.get<Location>(`/v1/locations/${str(fd, 'id')}`, token)
+      : null;
+    const body = {
+      name: str(fd, 'name'),
+      lat: num(fd, 'lat', { label: copy.form.latitude, min: -90, max: 90 }),
+      lon: num(fd, 'lon', { label: copy.form.longitude, min: -180, max: 180 }),
+      environment: keepIfBlank(str(fd, 'environment'), stored?.environment ?? 'RURAL'),
+      region: optStr(fd, 'region'),
+      notes: optStr(fd, 'notes'),
+    };
+    if (updating) {
+      await api.patch(`/v1/locations/${str(fd, 'id')}`, body, token);
+      return Astro.redirect('/studio/localizaciones?ok=updated');
+    }
+    const created = await api.post<Location>('/v1/locations', body, token);
+    // Created from a shoot being planned (#310): back to it, with the new place
+    // chosen. Only an internal studio path is followed — never an address a
+    // link could have put here.
+    const back = str(fd, 'volver');
+    if (back.startsWith('/studio/rodajes?')) {
+      return Astro.redirect(`${back}&localizacion=${created.id}#nueva`);
+    }
+    return Astro.redirect('/studio/localizaciones?ok=created');
+  } catch (e) {
+    // A refused DELETE belongs to its ROW (a location a shoot still uses), not to
+    // the creation form: opening that form for it hid the reason far from where
+    // the owner clicked (seen in the browser, 2026-09-28).
+    if (str(fd, 'intent') === 'delete') {
+      deleteError = { id: str(fd, 'id'), message: errorMessage(e, locale) };
+    } else {
+      error = errorMessage(e, locale);
+      submitted = submittedValues(fd);
+    }
+  }
+}
+
+const locations = await api.get<Location[]>('/v1/locations', token);
+
+// `?edit=<id>` turns the side form into the edit form for that row. One form
+// instead of two keeps the fields — and their explanations — in a single place.
+const editing = locations.find((l) => l.id === Astro.url.searchParams.get('edit')) ?? null;
+
+/** What the island starts from: what was typed if a save came back refused, the
+ *  row being edited otherwise, nothing for a new one. */
+const numberOrNull = (v: string) => (v.trim() === '' || Number.isNaN(Number(v)) ? null : Number(v));
+const pickerInitial = {
+  name: fieldValue(submitted, editing, 'name') || null,
+  lat: numberOrNull(fieldValue(submitted, editing, 'lat')),
+  lon: numberOrNull(fieldValue(submitted, editing, 'lon')),
+  environment: fieldValue(submitted, editing, 'environment') || null,
+  region: fieldValue(submitted, editing, 'region') || null,
+};
+
+/**
+ * Ask MITECO what it knows about each location that has coordinates. This is a
+ * suggestion the operator confirms, never an automatic decision: the regulation
+ * requires authorisation from the manager of the specific space, so the useful
+ * output is which designations apply and who to ask.
+ *
+ * A failed lookup yields `available: false`, which must never be rendered as
+ * "not protected".
+ */
+const geo = new Map<string, ProtectedAreaLookup>();
+await Promise.all(
+  locations
+    .filter((l) => l.lat != null && l.lon != null)
+    .map(async (l) => {
+      try {
+        geo.set(
+          l.id,
+          await api.get<ProtectedAreaLookup>(
+            `/v1/geo/protected-areas?lat=${l.lat}&lon=${l.lon}`,
+            token,
+          ),
+        );
+      } catch {
+        geo.set(l.id, {
+          available: false,
+          lat: l.lat as number,
+          lon: l.lon as number,
+          areas: [],
+          attribution: '',
+          dataset_vintage: null,
+        });
+      }
+    }),
+);
+
+const attribution =
+  [...geo.values()].find((g) => g.available && g.attribution)?.attribution ?? null;
+const vintage = [...geo.values()].find((g) => g.dataset_vintage)?.dataset_vintage ?? null;
+
+/**
+ * Whether the creation panel arrives open (issue #255).
+ *
+ * Three reasons, and the third is the one that is not obvious: the `?nueva=1`
+ * somebody asked for, the row being EDITED —the panel is showing that row's
+ * values, so it cannot be folded away— and a POST that came back with an error,
+ * where closing it would hide the half-typed form behind a summary and read as
+ * if the work had been lost.
+ *
+ * The empty list is deliberately NOT one of them any more. `FormPanel` opened on
+ * an empty list because the form was the only thing there; now the empty state
+ * carries the action itself, which is what issue #255 asks for.
+ */
+const panelOpen = Astro.url.searchParams.has('nueva') || editing != null || error != null;
+/** Where a location created here goes back to (#310), when a shoot asked for it. */
+const returnParam = Astro.url.searchParams.get('volver') ?? '';
+const returnTo = returnParam.startsWith('/studio/rodajes?') ? returnParam : null;
+
+/**
+ * The way out of the empty screen, hoisted (issue #255).
+ *
+ * It is a constant and not an inline `action={{ … }}` because the Astro compiler
+ * refuses a `{{` opening an attribute INSIDE an expression —which is where this
+ * empty state lives, in the list's ternary— with a `CompilerError: Expected ','`
+ * that `astro check` does not see. Measured here on 2026-09-09.
+ */
+/* 61c: the label is the HEADER's, not a second wording. Two `<a>` with
+   `aria-controls` on the same panel and different accessible names is one
+   control announced as two — and the four screens were not even agreeing
+   with each other (`proponer` and `clientes` already used this one). */
+const newLocationAction = { href: '?nueva=1#nueva', label: copy.form.label, open: panelOpen };
+
+const enaireUrl = (loc: Location) =>
+  loc.lat != null && loc.lon != null
+    ? `https://drones.enaire.es/?lat=${loc.lat}&lon=${loc.lon}`
+    : 'https://drones.enaire.es/';
+---
+
+<Studio title={copy.title} section="localizaciones">
+  <PageHeader n="01" kicker={copy.kicker} title={copy.title}>
+    <Fragment slot="acciones">
+      <ActionButton panel="nueva" label={copy.form.label} primary open={panelOpen} />
+    </Fragment>
+  </PageHeader>
+  <Flash locale={locale} />
+  <p class="mt-4 max-w-[60ch] text-sm text-muted-foreground">{copy.lead}</p>
+
+  <ActionPanel
+    id="nueva"
+    n="02"
+    title={editing ? copy.form.editingLabel : copy.form.label}
+    open={panelOpen}
+    closeHref="/studio/localizaciones"
+  >
+    {error && <p class="mb-6 border border-destructive p-3 font-mono text-sm text-destructive">{error}</p>}
+    <form method="POST">
+      <input type="hidden" name="intent" value={editing ? 'update' : 'create'} />
+      {editing && <input type="hidden" name="id" value={editing.id} />}
+      {returnTo && <input type="hidden" name="volver" value={returnTo} />}
+      <LocationPicker
+        client:load
+        copy={copy.picker}
+        locale={locale}
+        environments={environments}
+        regions={
+          /* A stored region outside the INE list stays offered, or «—» was
+             selected and saving cleared it (2026-10-02 sweep). APPENDED: the
+             picker maps the INE code to `regions[code - 1]`. */
+          editing?.region && !(SPAIN_REGIONS as readonly string[]).includes(editing.region)
+            ? [...SPAIN_REGIONS, editing.region]
+            : SPAIN_REGIONS
+        }
+        initial={pickerInitial}
+      />
+      {/* The free text takes the whole row: what somebody writes here is a sentence. */}
+      <div class="col-span-full">
+        <label for="notes">{copy.form.notes}</label>
+        <textarea id="notes" name="notes" rows="3">{fieldValue(submitted, editing, 'notes')}</textarea>
+      </div>
+      <div class="col-span-full flex flex-wrap items-center gap-4">
+        <button type="submit" class="btn-primary">
+          {editing ? copy.form.save : copy.form.create}
+        </button>
+        {
+          editing && (
+            <a href={`/studio/localizaciones/${editing.id}`} class={studioButtonVariants({ variant: 'outline' })}>
+              {copy.correctMeasurement}
+            </a>
+          )
+        }
+        {
+          editing && (
+            <a href="/studio/localizaciones" class={studioButtonVariants({ variant: 'quiet' })}>
+              {copy.form.cancel}
+            </a>
+          )
+        }
+      </div>
+    </form>
+  </ActionPanel>
+
+  <div class="mt-10">
+    <section>
+      {
+        locations.length === 0 ? (
+          /* The same SOLID box as `/studio/vuelos` had: a gap painted like a
+             card with something in it, against the decision written in
+             `components/EmptyState.astro` («una caja sólida dice *aquí hay una
+             cosa*»). The hint's hand-written `font-mono text-sm uppercase` was
+             a second meta-label scale at 14 px; the system's is `.text-meta`. */
+          /* The action comes INSIDE, and the old hint goes. It read «añade la
+             primera en el formulario de al lado», an instruction for a column
+             that no longer exists — and even while it existed, pointing at
+             something on screen is what a screen does when it cannot do the
+             thing itself. Now it can: the same words as the header's button,
+             and the same address. */
+          <EmptyState
+            title={copy.emptyTitle}
+            description={copy.emptyBody}
+            action={newLocationAction}
+          />
+        ) : (
+          <div class="overflow-x-auto">
+            {/* ADR-058: a table wider than the column scrolls inside this box, never the page. */}
+          <table class="table-stack table-stack-actions">
+            <thead>
+              <tr>
+                <th>{copy.columns.name}</th>
+                <th>{copy.columns.environment}</th>
+                <th>{copy.columns.conditions}</th>
+                <th>{copy.columns.coords}</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {locations.map((loc) => (
+                <tr id={`loc-${loc.id}`}>
+                  <td data-label={copy.columns.name}>
+                    {loc.name}
+                    {loc.notes && <p class="mt-1 text-sm text-muted-foreground">{loc.notes}</p>}
+                  </td>
+                  <td data-label={copy.columns.environment}>
+                    <Tag label={labelIn('environments', loc.environment, locale)} />
+                  </td>
+                  <td data-label={copy.columns.conditions} class="space-x-1">
+                    {/* With its floor (#309): a CTR from 305 m over the ground is
+                        not the same fact as one from the ground up, and the tag
+                        alone read the same for both. */}
+                    {loc.in_ctr && (
+                      <Tag
+                        tone="accent"
+                        label={loc.ctr_floor_m != null ? `${copy.ctrTag} ≥ ${loc.ctr_floor_m} m` : copy.ctrTag}
+                      />
+                    )}
+                    {loc.near_aerodrome && (
+                      <Tag
+                        tone="accent"
+                        label={
+                          loc.aerodrome_floor_m != null
+                            ? `${copy.aerodromeTag} ≥ ${loc.aerodrome_floor_m} m`
+                            : copy.aerodromeTag
+                        }
+                      />
+                    )}
+                    {loc.in_protected_area && <Tag tone="accent" label={copy.protectedTag} />}
+                    {!loc.in_ctr && !loc.near_aerodrome && !loc.in_protected_area && (
+                      <span class="font-mono text-sm text-muted-foreground">—</span>
+                    )}
+                    {/* Where these three come from (issue #260). Ticked by hand
+                        is the ordinary state and says nothing; MEASURED and
+                        OVERRIDE are facts about the ANSWER, and a screen that
+                        printed the answer without its provenance would make the
+                        two indistinguishable. */}
+                    {loc.conditions_source !== 'MANUAL' && (
+                      <Tag
+                        tone={loc.conditions_source === 'OVERRIDE' ? 'warn' : 'ok'}
+                        label={copy.measuredTag}
+                      />
+                    )}
+
+                    {/* What MITECO says, next to what the operator ticked.
+                        Shown as a discrepancy rather than applied silently: the
+                        person flying is the one responsible for the call. */}
+                    {(() => {
+                      const g = geo.get(loc.id);
+                      if (!g) return null;
+                      if (!g.available) {
+                        return (
+                          <p class="mt-2 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                            {copy.lookupFailed}
+                          </p>
+                        );
+                      }
+                      const protectedByData = g.areas.length > 0;
+                      if (!protectedByData && !loc.in_protected_area) return null;
+                      return (
+                        <div class="mt-2 space-y-1">
+                          {protectedByData !== loc.in_protected_area && (
+                            <p class="font-mono text-xs uppercase tracking-[0.12em] text-destructive">
+                              {protectedByData ? copy.dataSaysProtected : copy.dataSaysNotProtected}
+                            </p>
+                          )}
+                          {g.areas.map((a) => (
+                            <p class="text-sm text-muted-foreground">
+                              <span class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                                {a.designation_code ?? a.source}
+                              </span>{' '}
+                              {a.name}
+                              {a.authority && (
+                                <span class="block text-muted-foreground">
+                                  {copy.authorityPrefix} {a.authority}
+                                </span>
+                              )}
+                            </p>
+                          ))}
+                        </div>
+                      );
+                    })()}
+                  </td>
+                  <td data-label={copy.columns.coords} class="font-mono text-sm text-muted-foreground">
+                    {loc.lat != null && loc.lon != null
+                      ? `${loc.lat.toFixed(4)}, ${loc.lon.toFixed(4)}`
+                      : '—'}
+                  </td>
+                  <td>
+                    {/* Row actions read as one set: a wrapping flex group so the
+                        three controls never overflow a narrow card. */}
+                    <div class="flex flex-wrap items-center gap-2 md:justify-end">
+                      <a href={`/studio/localizaciones/${loc.id}`} class="btn-row">
+                        {copy.zone}
+                      </a>
+                      <a href={enaireUrl(loc)} target="_blank" rel="noopener" class="btn-row">
+                        ENAIRE ↗
+                      </a>
+                      <a href={`/studio/localizaciones?edit=${loc.id}#nueva`} class="btn-row">
+                        {copy.edit}
+                      </a>
+                      <RowDelete
+                        id={loc.id}
+                        fields={{ intent: 'delete', id: loc.id, name: loc.name }}
+                        label={copy.remove}
+                        question={copy.removeConfirm}
+                        anchor={`loc-${loc.id}`}
+                        locale={locale}
+                        error={deleteError?.id === loc.id ? deleteError.message : null}
+                      />
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          </div>
+        )
+      }
+    </section>
+
+
+    {/* OUTSIDE the panel on purpose, and now literally under the list. Naming
+        MITECO and the dataset vintage is a licence obligation wherever the data
+        is shown, and the data is shown in the LIST — so the credit cannot travel
+        with a form it has nothing to do with, which is what would happen if it
+        had been moved into the panel along with the rest of the old column. */}
+    <aside class="mt-6 space-y-4">
+      {
+        attribution && (
+          <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+            {copy.attributionPrefix} {attribution}
+            {vintage && `${copy.vintagePrefix}${vintage}`}
+          </p>
+        )
+      }
+      {/* «Consulta el estado del espacio aéreo en drones.enaire.es» was ONE
+          sentence with the verb in the prose and the destination underneath it
+          in the same grey: the sentence stays as the sentence, and the way out
+          becomes a control with its frame and its ↗. DESIGN.md, «Jerarquía de
+          acciones» (b) and (d). */}
+      <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+        {copy.enaireBefore} drones.enaire.es
+      </p>
+      <a
+        href="https://drones.enaire.es/"
+        target="_blank"
+        rel="noopener noreferrer"
+        class={`mt-3 ${studioButtonVariants({ variant: 'outline' })}`}
+      >
+        {copy.enaireOpen}
+        <span aria-hidden="true">↗</span>
+        <span class="sr-only">{copy.enaireNewTab}</span>
+      </a>
+    </aside>
+  </div>
+</Studio>

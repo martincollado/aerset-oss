@@ -1,0 +1,94 @@
+/*
+ * CROSS-DOCUMENT VIEW TRANSITIONS for the marketing pages (issue #300).
+ *
+ * The studio already animates between screens: `Base.astro` mounts Astro's
+ * `<ClientRouter />`, which intercepts the navigation and runs a same-document
+ * transition. The marketing layout does NOT mount it, on purpose — a router swap
+ * replaces the hydrated DOM, so every navigation would unmount and remount the
+ * navbar, the footer and every island of the page (read `Marketing.astro`). So
+ * these pages get the NATIVE, cross-document kind instead: the browser does a
+ * real navigation and cross-fades the two documents itself. No router, no
+ * script, no island touched.
+ *
+ * ## Why this lives in its own file, imported by `Marketing.astro` only
+ *
+ * `@view-transition` cannot be scoped by a selector — it applies to the whole
+ * document whose stylesheet carries it, and a transition runs only when BOTH
+ * documents opt in. Putting it in `global.css` would opt in every `Base.astro`
+ * page too, and those do real navigations as well (a `data-astro-reload` link, a
+ * form the router hands back to the browser): the studio would then run TWO
+ * kinds of transition depending on how a screen was reached. Here, only a
+ * marketing page opts in, so only marketing → marketing animates:
+ *
+ *   - marketing → studio: the studio does not opt in, no transition;
+ *   - studio → marketing: the router finds no `<ClientRouter />` on the target
+ *     and does a full load, and the studio (the OLD document) did not opt in;
+ *   - studio → studio: the router's own transition, untouched.
+ *
+ * ## The chrome does not cross-fade
+ *
+ * Banner, logo, navbar and footer carry a `view-transition-name`, which lifts
+ * them out of the root snapshot; their old image is dropped and the new one is
+ * shown at once. So what stays in the same place on both pages stays put, and
+ * only the page's own content fades. The names hang off `data-vt` attributes the
+ * components carry, which do nothing on a page that does not load this file.
+ *
+ * ## Support, measured and not assumed — see CLAUDE.md «Carga y transiciones»
+ *
+ * Chrome/Edge 126+ and Safari 18.2+ animate. Firefox does not implement the
+ * cross-document kind: it ignores the at-rule and navigates as it always did,
+ * which is the whole of the fallback — nothing to polyfill.
+ */
+
+@view-transition {
+  navigation: auto;
+}
+
+/* Less motion asked for: no transition at all, not a shorter one. */
+@media (prefers-reduced-motion: reduce) {
+  @view-transition {
+    navigation: none;
+  }
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 200ms;
+}
+
+[data-vt='banner'] {
+  view-transition-name: ll-banner;
+}
+[data-vt='logo'] {
+  view-transition-name: ll-logo;
+}
+[data-vt='nav'] {
+  view-transition-name: ll-nav;
+}
+[data-vt='mobile-nav'] {
+  view-transition-name: ll-mobile-nav;
+}
+[data-vt='footer'] {
+  view-transition-name: ll-footer;
+}
+
+::view-transition-group(ll-banner),
+::view-transition-group(ll-logo),
+::view-transition-group(ll-nav),
+::view-transition-group(ll-mobile-nav),
+::view-transition-group(ll-footer),
+::view-transition-new(ll-banner),
+::view-transition-new(ll-logo),
+::view-transition-new(ll-nav),
+::view-transition-new(ll-mobile-nav),
+::view-transition-new(ll-footer) {
+  animation: none;
+}
+
+::view-transition-old(ll-banner),
+::view-transition-old(ll-logo),
+::view-transition-old(ll-nav),
+::view-transition-old(ll-mobile-nav),
+::view-transition-old(ll-footer) {
+  display: none;
+}

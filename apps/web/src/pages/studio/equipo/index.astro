@@ -1,0 +1,2256 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatDecimals, formatNumber } from '@numbers';
+import ActionButton from '@/components/ActionButton.astro';
+import ActionPanel from '@/components/ActionPanel.astro';
+import Combobox, { type ComboboxOption } from '@/components/Combobox';
+import EmptyState from '@/components/EmptyState.astro';
+import AircraftRecord from '@/components/equipment/AircraftRecord.astro';
+import BatteryHealthPanel from '@/components/equipment/BatteryHealth.astro';
+import {
+  type BatteryHealth,
+  hasHealth,
+  readBatteryHealth,
+} from '@/components/equipment/battery-health';
+import Flash from '@/components/Flash.astro';
+import Kicker from '@/components/Kicker.astro';
+import ListPanel from '@/components/ListPanel.astro';
+import Notice from '@/components/Notice.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import Tag from '@/components/Tag.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import { formatDate } from '@/lib/dates';
+import { copyFor } from '@/lib/i18n/messages';
+import {
+  type AircraftHours,
+  api,
+  type BatteriesSeen,
+  type CoverageState,
+  type CoveringPolicy,
+  type Equipment,
+  type EquipmentModel,
+  type InventoryEquipment,
+  type MaintenanceLog,
+  type Repair,
+} from '../../../lib/api';
+import { EQUIPMENT_PARAM, isEquipmentId } from '../../../lib/equipment-qr';
+import {
+  errorMessage,
+  fieldChecked,
+  fieldValue,
+  keepCurrentOption,
+  labelIn,
+  num,
+  optionsIn,
+  optStr,
+  type Submitted,
+  str,
+  submittedValues,
+} from '../../../lib/forms';
+
+const token = Astro.locals.session.token;
+/**
+ * The convention this person writes numbers in (issue #226, migration 0096).
+ *
+ * From the SESSION, like the studio's language, and it goes to BOTH halves of
+ * the journey: to `num()` on the way in and to `formatNumber()` on the way out.
+ * Half of it is worse than none — a field painted `1.184` and read back as
+ * `1,184` is #178 all over again, only in another language and with the same
+ * ending: a number that changes value on being re-saved, with no error.
+ *
+ * On this screen it also has to reach the BROWSER, because the catalogue
+ * autofill paints those same fields from a `<script>`. It travels in the form's
+ * `data-locale` and not in a `define:vars` — the rule of `CLAUDE.md`: that
+ * directive makes the compiler drop every other attribute of the tag, the
+ * `nonce` included.
+ */
+const locale = Astro.locals.session.locale;
+/**
+ * This screen's words, in that same language (issue #226, phase 3).
+ *
+ * The CATEGORY and STATUS vocabularies are not here: they mirror `enums.py` and
+ * their translation sits beside the source lists in `lib/forms.ts`, behind
+ * `optionsIn`. Neither is the open-category profile the picker paints, which is
+ * the permit engine's own sentence and arrives with the catalogue row.
+ */
+const copy = copyFor(locale, 'studioEquipment');
+const categories = optionsIn('equipmentCategories', locale);
+const statuses = optionsIn('equipmentStatuses', locale);
+let error: string | null = null;
+/**
+ * WHICH form failed and what was TYPED in it (issue #255, wave 63).
+ *
+ * Two forms with fields post to this screen: the equipment panel and the
+ * per-aircraft maintenance entry, which is one form PER CARD — so the
+ * submission has to be matched to the aircraft as well as to the intent
+ * (`serviceSubmitted`). Without that, an error saving one aircraft's service
+ * would repopulate every other card's blank «añadir» form with it.
+ */
+let failedIntent: string | null = null;
+let submitted: Submitted | null = null;
+
+/** The weight is typed in two places on this screen —the equipment and the
+ *  proposal that comes out of it— and it has to read the same in both. */
+const WEIGHT = { label: copy.form.weight, integer: true, min: 0, locale };
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  try {
+    if (str(fd, 'intent') === 'delete') {
+      await api.del(`/v1/equipment/${str(fd, 'id')}`, token);
+      return Astro.redirect('/studio/equipo?ok=deleted');
+    }
+    if (str(fd, 'intent') === 'delete_maintenance') {
+      await api.del(`/v1/maintenance/${str(fd, 'id')}`, token);
+      return Astro.redirect('/studio/equipo?ok=deleted');
+    }
+    if (str(fd, 'intent') === 'maintenance' || str(fd, 'intent') === 'update_maintenance') {
+      const log = {
+        equipment_id: str(fd, 'equipment_id'),
+        performed_on: str(fd, 'performed_on'),
+        kind: optStr(fd, 'kind'),
+        tasks: optStr(fd, 'tasks'),
+        next_due_date: optStr(fd, 'next_due_date'),
+        next_due_minutes: num(fd, 'next_due_minutes', {
+          label: copy.maintenance.nextMinutes,
+          integer: true,
+          min: 0,
+          locale,
+        }),
+        performed_by: optStr(fd, 'performed_by'),
+        released_by: optStr(fd, 'released_by'),
+        notes: optStr(fd, 'notes'),
+        repair_id: optStr(fd, 'repair_id'),
+      };
+      if (str(fd, 'intent') === 'update_maintenance') {
+        await api.patch(`/v1/maintenance/${str(fd, 'id')}`, log, token);
+        return Astro.redirect('/studio/equipo?ok=updated');
+      }
+      await api.post('/v1/maintenance', log, token);
+      return Astro.redirect('/studio/equipo?ok=maintenance');
+    }
+    /* The class marking belongs to the UNIT, not to the model (issue #232). The
+       same reference was sold before and after certification, so the catalogue
+       can propose the class and never claim that this aircraft carries the
+       label: that is answered by whoever has it in front of them.
+
+       The DEFAULT is unmarked, and it fails closed in both directions: below
+       250 g the transitional regime allows the same as a C0, and above it drops
+       to A3, so taking a label for granted without confirming it never gives an
+       operation away. Without the box ticked `LEGACY` is stored and the aircraft
+       is recorded as what it is known to be.
+
+       The conversion lives here, on the screen's server, and not in the
+       browser: with no JavaScript the form has to decide the same. And the API
+       demands it again on its own — this is the courtesy, not the frontier. */
+    const marking = optStr(fd, 'eas_class');
+    const labelConfirmed =
+      fd.get('class_label_confirmed') === 'on' && !!marking && marking !== 'LEGACY';
+    // 'Sin anotar' is respected and is NOT turned into LEGACY: «no consta» is a
+    // third answer and the engine treats it differently — the city is only
+    // blocked by what is explicitly recorded as unmarked.
+    const classMarking = labelConfirmed ? marking : marking ? 'LEGACY' : null;
+
+    const body = {
+      category: str(fd, 'category'),
+      brand: optStr(fd, 'brand'),
+      model: str(fd, 'model'),
+      serial: optStr(fd, 'serial'),
+      // Optional (issue #276). A native date field posts `YYYY-MM-DD` or
+      // nothing, so there is no separator to read here; blank is `null`, which
+      // is «not recorded». «Not after today» is the API's to refuse.
+      purchased_on: optStr(fd, 'purchased_on'),
+      weight_g: num(fd, 'weight_g', WEIGHT),
+      eas_class: classMarking,
+      class_label_confirmed: labelConfirmed,
+      // A hint, not a promise: the API checks that the weight and the class ARE
+      // STILL that row's before taking the data as verified, and if it is absent
+      // or does not match the equipment is saved anyway. See `routes/equipment.py`.
+      catalog_model_id: optStr(fd, 'catalog_model_id'),
+      // The inventory's only decimal, and the one issue #178 names: a `10,5` of
+      // wind ended up as `null` and the operating verdict was computed with the
+      // generic thresholds as if the manufacturer published nothing at all.
+      max_wind_ms: num(fd, 'max_wind_ms', { label: copy.form.maxWind, min: 0, max: 40, locale }),
+      temp_min_c: num(fd, 'temp_min_c', {
+        label: copy.form.tempMin,
+        integer: true,
+        min: -40,
+        max: 30,
+        locale,
+      }),
+      temp_max_c: num(fd, 'temp_max_c', {
+        label: copy.form.tempMax,
+        integer: true,
+        min: 0,
+        max: 60,
+        locale,
+      }),
+      ip_rating: optStr(fd, 'ip_rating'),
+      status: str(fd, 'status'),
+      notes: optStr(fd, 'notes'),
+      parent_id: optStr(fd, 'parent_id'),
+      registration: optStr(fd, 'registration'),
+      autonomy_min: num(fd, 'autonomy_min', {
+        label: copy.form.autonomy,
+        integer: true,
+        min: 0,
+        locale,
+      }),
+      autopilot: optStr(fd, 'autopilot'),
+      radio_band: optStr(fd, 'radio_band'),
+      color: optStr(fd, 'color'),
+      lights: optStr(fd, 'lights'),
+      payload: optStr(fd, 'payload'),
+      vhf: optStr(fd, 'vhf'),
+      transponder_s: optStr(fd, 'transponder_s'),
+      emergency_equipment: optStr(fd, 'emergency_equipment'),
+      forward_vision: optStr(fd, 'forward_vision'),
+    };
+    if (str(fd, 'intent') === 'update') {
+      await api.patch(`/v1/equipment/${str(fd, 'id')}`, body, token);
+      return Astro.redirect('/studio/equipo?ok=updated');
+    }
+    await api.post('/v1/equipment', body, token);
+
+    /* The bridge to the catalogue: whoever just typed their aircraft in is exactly
+       who has the data, and has already written it. It goes AFTER creating the
+       equipment and never before, because the equipment is what the person came to
+       do: if the proposal falls over —the model was there, the link is missing, it
+       was sent already— the inventory is saved anyway and the notice arrives apart. */
+    if (fd.get('propose') === 'on') {
+      try {
+        await api.post(
+          '/v1/equipment-models/proposals',
+          {
+            brand: optStr(fd, 'brand'),
+            model: str(fd, 'model'),
+            category: str(fd, 'category'),
+            weight_g: num(fd, 'weight_g', WEIGHT),
+            // The inventory writes LEGACY where the catalogue writes empty: they
+            // are the same fact and the proposal uses the catalogue's vocabulary.
+            //
+            // What travels is the TYPED class (`marking`) and not the one stored
+            // in the inventory: they are two different claims (issue #232). The
+            // catalogue describes what certification exists for the model's
+            // current production; the box says whether THIS unit carries the
+            // label. Someone with an old aircraft of a model that IS certified
+            // stores their unit as legacy and proposes the model with its class,
+            // which is the right answer on both sides.
+            eas_class: marking === 'LEGACY' ? null : marking,
+            has_camera: fd.get('has_camera') === 'on',
+            source_url: optStr(fd, 'source_url'),
+          },
+          token,
+        );
+        return Astro.redirect('/studio/equipo?ok=created_proposed');
+      } catch (e) {
+        const msg = errorMessage(e, locale);
+        return Astro.redirect(`/studio/equipo?ok=created&aviso=${encodeURIComponent(msg)}`);
+      }
+    }
+    return Astro.redirect('/studio/equipo?ok=created');
+  } catch (e) {
+    error = errorMessage(e, locale);
+    failedIntent = str(fd, 'intent');
+    submitted = submittedValues(fd);
+  }
+}
+
+const equipment = await api.get<InventoryEquipment[]>('/v1/equipment', token);
+const catalog = await api.get<EquipmentModel[]>('/v1/equipment-models', token);
+// The repairs, a single call for the whole inventory. If it fails, the list comes
+// out empty and the screen says nothing — never «no hay ninguna», which is what a
+// hole would read as and is exactly the opposite of what is known.
+const repairs = await api.get<Repair[]>('/v1/repairs', token).catch(() => [] as Repair[]);
+
+// Airborne hours and service state per aircraft. A failed lookup yields null and
+// the card says nothing rather than implying the aircraft is up to date.
+const drones = equipment.filter((e) => e.category === 'DRONE_FPV' || e.category === 'DRONE_STAB');
+const hours = new Map<string, AircraftHours | null>();
+const services = new Map<string, MaintenanceLog[]>();
+await Promise.all(
+  drones.map(async (d) => {
+    hours.set(
+      d.id,
+      await api.get<AircraftHours>(`/v1/equipment/${d.id}/hours`, token).catch(() => null),
+    );
+    services.set(
+      d.id,
+      await api.get<MaintenanceLog[]>(`/v1/equipment/${d.id}/maintenance`, token).catch(() => []),
+    );
+  }),
+);
+const asHours = (m: number) =>
+  `${Math.floor(m / 60)} ${copy.hourUnit} ${String(m % 60).padStart(2, '0')} ${copy.minuteUnit}`;
+
+/**
+ * DEVELOPMENT ONLY: paint the battery block against the committed fixture.
+ *
+ * Same door and same reason as `pages/studio/vuelos/[id]/reproducir.astro` and the
+ * panel: `GET /v1/equipment/{id}/battery-health` lands beside this screen in this
+ * same wave (agent 58a) and not before it. `import.meta.env.DEV` comes FIRST, so
+ * the branch does not exist in the image.
+ */
+const wantsFixture = import.meta.env.DEV && Astro.url.searchParams.get('fixture') === '1';
+async function readFixtureHealth(): Promise<unknown> {
+  try {
+    const { readFile } = await import('node:fs/promises');
+    return JSON.parse(
+      await readFile(`${process.cwd()}/src/fixtures/battery-health-sample.json`, 'utf-8'),
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * WHAT THE RECORDS SAY ABOUT EACH BATTERY (issue #245, phase 4).
+ *
+ * One read per battery, all of them in parallel, and **`null` on any failure at
+ * all** — the 404 of a route that is still being written included. The card then
+ * says «todavía no consta nada de esta batería», which is the honest sentence and
+ * not an apology: a pack whose flights were all typed in genuinely has nothing to
+ * say about its cells.
+ *
+ * Batteries are `parent_id` accessories of an aircraft, so the inventory already
+ * holds them; what is new is the arithmetic hanging off each one.
+ */
+const batteries = equipment.filter((e) => e.category === 'BATTERY');
+const health = new Map<string, BatteryHealth | null>();
+await Promise.all(
+  batteries.map(async (b) => {
+    const raw = wantsFixture
+      ? await readFixtureHealth()
+      : await api.get<unknown>(`/v1/equipment/${b.id}/battery-health`, token).catch(() => null);
+    health.set(b.id, readBatteryHealth(raw));
+  }),
+);
+/**
+ * EVERY PACK THE RECORDS NAME, registered or not (issue #245, phase 4).
+ *
+ * The block above can only speak about a row of `equipment`. This one groups by
+ * `flights.battery_sn`, which is what EXISTS — and of the owner's 35 real records
+ * the packs they name are in the inventory zero times until somebody types them
+ * in. `[]` on any failure at all, for the reason the reads above use `null`: «no
+ * hay ninguna» and «no lo hemos podido preguntar» are two different sentences and
+ * only one of them is safe to invent.
+ *
+ * ONE call and not one per pack, and it decodes no telemetry: every figure was
+ * computed once by the worker at import and stored on `flights` by 0108. Doing it
+ * the other way was measured — 23 ms of `decode_replay` per flight over a record
+ * of the shape the real ones have — which for 34 flights is 0,8 s of CPU per
+ * request for numbers that never change again.
+ *
+ * **`null` on any failure, and the section is then NOT PAINTED at all**, which is
+ * the same reading `hours` and `health` take one screen up: «no hay ninguna
+ * batería sin registrar» is a claim, and answering it with a hole in the network
+ * would be inventing good news. An empty list is the good news; a failed read is
+ * silence. And the two thresholds are the other half of why it cannot fall back to
+ * an empty object: they are figures this product measured once, and a screen that
+ * invented them would be a screen deciding when a pack is worn out.
+ */
+const seen = await api.get<BatteriesSeen>('/v1/equipment/batteries', token).catch(() => null);
+
+/** The packs the records name and the inventory does not hold. */
+const unregistered = (seen?.batteries ?? []).filter((b) => b.equipment_id === null);
+
+/** What the records say about a REGISTERED pack, by its typed serial. */
+const seenBySerial = new Map(
+  (seen?.batteries ?? [])
+    .filter((b) => b.equipment_id !== null)
+    .map((b) => [b.equipment_id as string, b] as const),
+);
+
+/** The batteries of one aircraft, each with what its records said. */
+const batteriesOf = (id: string) =>
+  childrenOf(id)
+    .filter((e) => e.category === 'BATTERY')
+    .map((equipmentRow) => ({
+      equipment: equipmentRow,
+      health: health.get(equipmentRow.id) ?? null,
+    }));
+
+/**
+ * The repair that closed AFTER this aircraft's last service.
+ *
+ * It is the bridge between the two logs and it is ASKED, not decided. A repair
+ * resets no counter —replacing a snapped propeller is not the 100-hour
+ * service—, but the workshop that takes the breakdown as the chance to do it
+ * exists, and without this the panel would keep asking for a service already
+ * done without anyone knowing why. What the screen does is ask; what moves the
+ * threshold is still the maintenance row, which is a single writer.
+ *
+ * Only looked at with a service due: a notice that always shows is read by nobody.
+ */
+const posteriorALaRevision = (id: string) => {
+  const latest = (services.get(id) ?? []).reduce<string | null>(
+    (a, b) => (a == null || b.performed_on > a ? b.performed_on : a),
+    null,
+  );
+  return repairs.find(
+    (r) =>
+      r.equipment_id === id &&
+      r.closed_on != null &&
+      // With no service recorded at all, any closed repair is later than it.
+      (latest == null || r.closed_on > latest) &&
+      // And only if it is not already recorded as the origin of a service: asking
+      // about something already answered is exactly the noise that hides what matters.
+      !(services.get(id) ?? []).some((l) => l.repair_id === r.id),
+  );
+};
+// Group the picker by equipment category, in the catalog's own order.
+const catalogGroups = categories
+  .map(([key, label]) => ({
+    label,
+    items: catalog.filter((m) => m.category === key),
+  }))
+  .filter((g) => g.items.length > 0);
+// Model id → open-category profile, for the client to render on selection.
+const profiles = Object.fromEntries(
+  catalog.filter((m) => m.open_category).map((m) => [m.id, m.open_category]),
+);
+// The combobox takes flat data, so the specs the picker dumps into the form can
+// no longer travel as `data-*` on each `<option>`: they go in their own JSON
+// block, indexed by id, and the script looks them up on selection.
+const catalogById = Object.fromEntries(
+  catalog.map((m) => [
+    m.id,
+    {
+      category: m.category,
+      brand: m.brand,
+      model: m.model,
+      weight_g: m.weight_g,
+      eas_class: m.eas_class,
+      max_wind_ms: m.max_wind_ms,
+      temp_min_c: m.temp_min_c,
+      temp_max_c: m.temp_max_c,
+      ip_rating: m.ip_rating,
+    },
+  ]),
+);
+const grouped = categories
+  .map(([key, label]) => ({
+    key,
+    label,
+    items: equipment.filter((e) => e.category === key),
+  }))
+  .filter((g) => g.items.length > 0);
+
+// Accessories (controller, batteries, bags) hang off one aircraft, one level deep.
+const nameOf = (e: Equipment) => `${e.brand ?? ''} ${e.model}`.trim();
+const names = new Map(equipment.map((e) => [e.id, nameOf(e)]));
+const children = new Map<string, Equipment[]>();
+for (const item of equipment) {
+  if (!item.parent_id) continue;
+  children.set(item.parent_id, [...(children.get(item.parent_id) ?? []), item]);
+}
+const childrenOf = (id: string) => children.get(id) ?? [];
+const editing = equipment.find((e) => e.id === Astro.url.searchParams.get('edit')) ?? null;
+
+/**
+ * ONE TAP FROM «vista en los registros» TO «en el inventario» (issue #245).
+ *
+ * The section at the bottom links here with the serial the record wrote, and the
+ * form opens with that serial and the category already filled in. **Nothing is
+ * created**: it is the #78/#134 rule — a row in somebody's inventory is a person's
+ * act, so what a one-tap buys is the typing and never the decision. Everything
+ * else about the pack (the brand, the model, which aircraft it belongs to) is
+ * exactly what the record does NOT know, so it is left blank rather than guessed.
+ *
+ * It is read as a plain string and validated against the category vocabulary: a
+ * query parameter is controlled by whoever pasted the link, and a `<select>` whose
+ * default is a value the server will reject is a form that fails on save.
+ */
+const prefillSerial = (Astro.url.searchParams.get('serial') ?? '').trim();
+const wantedCategory = Astro.url.searchParams.get('categoria');
+const prefillCategory = categories.some(([value]) => value === wantedCategory)
+  ? (wantedCategory as string)
+  : null;
+
+/**
+ * Which aircraft is asking for delete confirmation, read from the URL.
+ *
+ * `DESIGN.md`: **a native `confirm()` is walked through with Enter without being
+ * read**, and what is on the other side here is not a row — it is the inventory
+ * that aircraft's flight log and maintenance log hang off. The confirmation goes
+ * in the row itself, with the sentence that says what it takes with it, and the
+ * destructive button NOT where the one just pressed was.
+ *
+ * With no JavaScript and no island: `?borrar=<id>#eq-<id>`, the pattern the
+ * danger zone of `/studio/clientes/[id]` already uses. The anchor returns the
+ * scroll to the row, which in a long inventory is the difference between
+ * confirming what you thought and confirming something else.
+ */
+const borrando = Astro.url.searchParams.get('borrar');
+/** The same for an entry in the maintenance log. */
+const borrandoServicio = Astro.url.searchParams.get('borrar_servicio');
+
+// Sentinel value of the catalogue picker. It never travels to the server: it only
+// tells the page that whoever is there knows their aircraft is not on the list.
+const MANUAL = '__manual__';
+
+// The «no hay nada» text is the EXACT moment when someone finds out their
+// aircraft is not there — and to get there they have typed in the search box,
+// which is what has just hidden the option of entering it by hand. Let the
+// emptiness itself say so: a dead end right here is the closed door this
+// feature comes to open.
+const NO_MATCHES = copy.form.catalogueEmpty;
+
+// Where each aircraft's weight and class come from. Not decoration: they are the
+// two numbers the permit engine reads, so the inventory has to be readable at a
+// glance to see which ones we back ourselves. The tone is never `warn`: entering
+// your own equipment is not an error, it is what has to be possible.
+const SPEC_SOURCES: Record<Equipment['specs_source'], { label: string; tone: 'ok' | 'mute' }> = {
+  CATALOG: { label: copy.specSources.catalog, tone: 'ok' },
+  USER: { label: copy.specSources.user, tone: 'mute' },
+  UNKNOWN: { label: copy.specSources.unknown, tone: 'mute' },
+};
+// Aircraft only. On a battery or a filter the weight decides nothing, and a tag
+// that shows up where it does not matter stops being read where it does.
+const showsSource = (e: Equipment) => e.category === 'DRONE_FPV' || e.category === 'DRONE_STAB';
+
+/* The class marking, with the distinction that changes the regime in plain
+   sight (issue #232). There are three states and not two, and the third is the
+   one that had to be surfaced: a class that came out of the catalogue and that
+   nobody has confirmed on this aircraft. */
+const classMarkingOf = (e: Equipment) => (e.eas_class ?? '').trim().toUpperCase();
+const classIsClaimed = (e: Equipment) => {
+  const raw = classMarkingOf(e);
+  return raw !== '' && raw !== 'LEGACY';
+};
+// What has to be asked again: there is a class claimed and nobody has said this
+// unit carries the label. It also reaches the rows older than migration
+// 0055, which need the question just the same — that is why the marker is this
+// one and not a `specs_source` value, which there means something else.
+const classNeedsAnAnswer = (e: Equipment) =>
+  showsSource(e) && classIsClaimed(e) && e.class_label_confirmed_at == null;
+const classMarkingLabel = (e: Equipment) => {
+  const raw = classMarkingOf(e);
+  if (!raw) return copy.classMarking.unrecorded;
+  if (raw === 'LEGACY') return copy.classMarking.legacy;
+  return e.class_label_confirmed_at
+    ? `${copy.classMarking.confirmedBefore}${raw}${copy.classMarking.confirmedAfter}`
+    : `${copy.classMarking.unconfirmedBefore}${raw}${copy.classMarking.unconfirmedAfter}`;
+};
+const notice = Astro.url.searchParams.get('aviso');
+
+/**
+ * WHAT THE POLICIES ON FILE SAY ABOUT EACH ROW (issue #281).
+ *
+ * The state is the API's (`aerset_domain.insurance_coverage`); this screen
+ * only chooses the chip's tone, and the tone follows `DESIGN.md`: `ok` is
+ * operational state (a policy in force), the red of `warn` is «caducado», the
+ * ink of `accent` is «mira esto» without an alarm, and the two states that are
+ * a GAP —no date on file, nothing on file— go in grey. The words carry the
+ * meaning; the colour never does it alone.
+ *
+ * The chip is painted on every AIRCRAFT, because on an aircraft «ninguna póliza
+ * registrada la nombra» is worth saying; on the rest of the kit only when a
+ * policy does name it, because a battery or a filter with no policy is the
+ * normal case and a grey chip on every row would be read by nobody.
+ */
+const COVERAGE_TONE: Record<CoverageState, 'ok' | 'accent' | 'warn' | 'mute'> = {
+  VALID: 'ok',
+  EXPIRING_SOON: 'accent',
+  UNDATED: 'mute',
+  EXPIRED: 'warn',
+  NONE: 'mute',
+};
+const COVERAGE_CHIP: Record<CoverageState, string> = {
+  VALID: copy.coverage.chips.valid,
+  EXPIRING_SOON: copy.coverage.chips.expiringSoon,
+  UNDATED: copy.coverage.chips.undated,
+  EXPIRED: copy.coverage.chips.expired,
+  NONE: copy.coverage.chips.none,
+};
+const showsCoverage = (e: InventoryEquipment) => showsSource(e) || e.coverage.state !== 'NONE';
+/** A bare `YYYY-MM-DD` read at LOCAL midnight, as the purchase date is. */
+const day = (iso: string) => formatDate(`${iso}T00:00:00`, 'dayMonthYear', locale);
+/** One policy, as a line: who insures, the number, and until when. */
+const policyLine = (p: CoveringPolicy) =>
+  [
+    p.issuer ?? p.title,
+    p.doc_number ? `${copy.coverage.numberBefore}${p.doc_number}` : null,
+    p.expires_on
+      ? `${p.state === 'EXPIRED' ? copy.coverage.expiredBefore : copy.coverage.untilBefore}${day(p.expires_on)}`
+      : copy.coverage.undated,
+    p.expires_on && !p.confirmed ? copy.coverage.unconfirmed : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+/**
+ * THE UNIT A SCANNED LABEL OPENED (issue #281).
+ *
+ * The label's QR encodes `/studio/equipo?pieza=<id>` and nothing else
+ * (`lib/equipment-qr.ts`). The id is checked for SHAPE before it is looked up —
+ * a query parameter is whatever somebody pasted— and looked up only in the list
+ * this studio's session already fetched, so a unit of another studio is simply
+ * absent, never an oracle. Absent is SAID, with the two likely reasons, because
+ * a scan that lands on the top of the inventory with no word reads as a broken
+ * label.
+ */
+const wantedUnit = Astro.url.searchParams.get(EQUIPMENT_PARAM);
+const scanned = isEquipmentId(wantedUnit)
+  ? (equipment.find((e) => e.id === wantedUnit.toLowerCase()) ?? null)
+  : null;
+const scannedMissing = wantedUnit != null && scanned == null;
+
+// Only a top-level aircraft can take accessories — the API refuses deeper trees —
+// and nothing can be its own parent, so the row being edited drops out of its own
+// list instead of being rejected after the save.
+const parentOptions = drones.filter((d) => !d.parent_id && d.id !== editing?.id);
+
+// Maintenance entries are edited in the same per-aircraft form they are added in.
+const editingService =
+  [...services.values()].flat().find((l) => l.id === Astro.url.searchParams.get('edit_service')) ??
+  null;
+
+const statusTone = (s: Equipment['status']) =>
+  s === 'OPERATIONAL' ? 'ok' : s === 'MAINTENANCE' ? 'accent' : 'mute';
+
+// Combobox lists. They are built here, on the server, because they cross the
+// Astro→React boundary as serialisable props: the island cannot receive markup.
+const categoryOptions: ComboboxOption[] = categories.map(([value, label]) => ({
+  value,
+  label,
+}));
+const statusOptions: ComboboxOption[] = statuses.map(([value, label]) => ({
+  value,
+  label,
+}));
+const parentChoices: ComboboxOption[] = [
+  { value: '', label: copy.form.parentLoose },
+  ...parentOptions.map((d) => ({ value: d.id, label: nameOf(d) })),
+];
+const easClassOptions: ComboboxOption[] = [
+  { value: '', label: copy.form.classUnrecorded },
+  ...['C0', 'C1', 'C2', 'C3', 'C4', 'C5', 'C6'].map((c) => ({ value: c, label: c })),
+  { value: 'LEGACY', label: copy.form.classLegacy },
+];
+// The catalogue is grouped by category, with the weight and the class as
+// secondary text: they are the two data points that tell a model from its
+// sibling. The brand goes into `keywords` so that searching «dji» finds it
+// even when the label starts with the model.
+const modelOptions: ComboboxOption[] = [
+  // The first option is the usual one: it works as a label when nothing is
+  // chosen and as a way back when something is.
+  { value: '', label: copy.form.picker },
+  // And the second is the door that was missing. It was open —the fields below
+  // could always be typed into— but nothing said so, so whoever did not find
+  // their aircraft on the list turned around and left. An explicit option costs
+  // one line and turns a dead end into a path.
+  //
+  // WITHOUT a `hint`, and the reason was seen on screen: the secondary text is
+  // `shrink-0` and the label is `truncate`, so a long hint takes the whole
+  // width and leaves the label at 0 px — measured: the option was shown ONLY
+  // with its explanation and without its name. That gap is for «410 g · C1», not
+  // for a sentence; the sentence goes below, in the paragraph that already says it.
+  { value: MANUAL, label: copy.form.pickerManual },
+  ...catalogGroups.flatMap((group) =>
+    group.items.map((m) => ({
+      value: m.id,
+      label: `${m.brand} ${m.model}`,
+      hint: `${m.weight_g} g${m.eas_class ? ` · ${m.eas_class}` : ''}`,
+      group: group.label,
+      keywords: `${m.brand} ${m.model} ${m.eas_class ?? ''} ${group.label}`,
+    })),
+  ),
+];
+
+/**
+ * Whether the panel arrives open (issue #255): asked for by name, showing the
+ * row being EDITED, or holding the values a failed POST came back with. An
+ * empty inventory is deliberately not one of them — the empty state carries the
+ * action itself now.
+ */
+// The prefilled link opens the panel too: landing on a closed panel after tapping
+// «Añadir al inventario» reads as a button that did nothing.
+const panelOpen =
+  Astro.url.searchParams.has('nueva') || editing != null || error != null || prefillSerial !== '';
+
+/**
+ * The equipment panel's own submission (issue #255). The two deletions and the
+ * two maintenance intents are excluded by name: their submissions carry an
+ * `id`, a date and a couple of free-text fields, and repopulating a
+ * thirty-field aircraft form from one of them would be repopulating it from
+ * another form. The creation posts `intent=create`.
+ */
+const equipSubmitted = failedIntent === 'create' || failedIntent === 'update' ? submitted : null;
+
+/** A maintenance entry's submission, matched by INTENT and by AIRCRAFT — that
+ *  form is painted once per card, all of them with the same field names. */
+const serviceSubmitted = (equipmentId: string): Submitted | null =>
+  (failedIntent === 'maintenance' || failedIntent === 'update_maintenance') &&
+  fieldValue(submitted, null, 'equipment_id') === equipmentId
+    ? submitted
+    : null;
+
+/** The way out of the empty screen. Hoisted because the Astro compiler refuses
+ *  a `{{` opening an attribute inside an expression, which is where it goes. */
+/* 61c: the label is the HEADER's, not a second wording. Two `<a>` with
+   `aria-controls` on the same panel and different accessible names is one
+   control announced as two — and the four screens were not even agreeing
+   with each other (`proponer` and `clientes` already used this one). */
+const newEquipmentAction = { href: '?nueva=1#nueva', label: copy.form.label, open: panelOpen };
+---
+
+<Studio title={copy.title} section="equipo">
+  {/* `<h1>EQUIPO</h1>` carried the uppercase written into the source. CSS puts
+      it there: it is accessibility, not typography (`DESIGN.md`). */}
+  <PageHeader n="01" kicker={copy.kicker} title={copy.title}>
+    <Fragment slot="acciones">
+      {/* The sheet of labels is another screen of the studio, so it goes
+          framed and with its glyph (`DESIGN.md`, «Jerarquía de acciones» (b)),
+          beside the one primary this screen has. */}
+      <a href="/studio/equipo/etiquetas" class={studioButtonVariants({ variant: 'outline' })}>
+        {copy.labelsLink}
+        <span aria-hidden="true">→</span>
+      </a>
+      <ActionButton panel="nueva" label={copy.form.label} primary open={panelOpen} />
+    </Fragment>
+  </PageHeader>
+  <Flash locale={locale} />
+  {
+    scanned && (
+      /* A label was scanned: the unit goes on top, with what the policies on
+         file say about it and the way down to its row. `info`, because nothing
+         is wrong — somebody pointed a phone at a case. */
+      <Notice
+        class="mt-4 max-w-[60ch]"
+        kicker={copy.scanned.kicker}
+        title={nameOf(scanned)}
+        description={[
+          scanned.serial
+            ? `${copy.scanned.serialBefore}${scanned.serial}`
+            : copy.scanned.noSerial,
+          showsCoverage(scanned) ? COVERAGE_CHIP[scanned.coverage.state] : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+        actionHref={`/studio/equipo?${EQUIPMENT_PARAM}=${scanned.id}#eq-${scanned.id}`}
+        actionLabel={copy.scanned.goToRow}
+      />
+    )
+  }
+  {
+    scannedMissing && (
+      <Notice
+        class="mt-4 max-w-[60ch]"
+        kicker={copy.scanned.kicker}
+        title={copy.scanned.unknownTitle}
+        description={copy.scanned.unknownBody}
+      />
+    )
+  }
+  {
+    /* The equipment was saved; what did not go out was the proposal to the
+       catalogue. The two are said separately because they are two things:
+       burying the failure would leave someone waiting for a review nobody will do. */
+    notice && (
+      /* It was a `border-destructive/40 bg-destructive/5` panel: `DESIGN.md`
+         measures that a tint of the colour ITSELF behind its text drops
+         `--destructive` from 4,76:1 to **4,36:1** in light, i.e. below the
+         threshold, and that there is nothing left to subtract there. The kit's
+         notice carries no fill — and this one is not an error: it WAS saved. */
+      <Notice
+        class="mt-4 max-w-[60ch]"
+        tone="warn"
+        kicker={copy.halfSavedKicker}
+        title={copy.halfSavedTitle}
+        description={notice}
+      />
+    )
+  }
+  <p class="mt-4 max-w-[60ch] text-sm text-muted-foreground">{copy.leadWeight}</p>
+  <p class="mt-3 max-w-[60ch] text-sm text-muted-foreground">
+    <span class="text-foreground">{copy.ownStrong}</span>{copy.ownMiddle}
+    <span class="text-foreground">{copy.ownDataStrong}</span>{copy.ownAfter}
+  </p>
+
+  <ActionPanel
+    id="nueva"
+    n="02"
+    title={editing ? copy.form.editingLabel : copy.form.label}
+    open={panelOpen}
+    closeHref="/studio/equipo"
+  >
+      {/* The shortcut to the community catalogue. `/studio/equipo/proponer` has
+          existed since the catalogue was opened to proposals and had NOT one
+          inbound link (#211): it was only reachable by typing the URL, so the
+          screen existed for nobody.
+
+          It goes here and not in the section row because the instant somebody
+          misses their aircraft is this one, with the catalogue search box right
+          below — the same reason the «no está en el catálogo» option lives
+          inside the dropdown itself and not in a menu.
+
+          On an edit it is not offered: there the catalogue picker is not even
+          painted —it would change the fields one comes to correct—, so proposing
+          a model is not what anybody is doing on that screen.
+
+          Measured in the browser: in the `lg` grid this panel is 360 px, i.e.
+          312 px of content, and the kicker (154) plus the shortcut (172) plus
+          the gap (24) add up to 350 — so **the shortcut drops to a second line**
+          and the row goes from 17 to 41 px. Accepted knowingly: `SectionHeader`
+          exists precisely so that it wraps with a gap instead of colliding, and
+          the only thing that fits in 134 px is a bare «Proponer», which next to
+          «Añadir equipo» does not say propose WHAT. Below `lg` the panel is full
+          width and the row goes back to a single line. */}
+      {
+        !editing && (
+          <p class="mb-6">
+            <a href="/studio/equipo/proponer" class={studioButtonVariants({ variant: 'quiet' })}>
+              {copy.form.proposeAction}
+              <span aria-hidden="true">&rarr;</span>
+            </a>
+          </p>
+        )
+      }
+      {error && <Notice class="mb-6" tone="critical" kicker={copy.form.errorKicker} title={error} />}
+      {/* `data-locale` and not `define:vars`: that directive makes Astro's
+          compiler DROP every other attribute of the `<script>` tag, the `nonce`
+          included (CLAUDE.md). It is the same route `data-manual` already takes
+          on this form, and it is what lets the autofill below repaint these
+          fields in the SAME convention `num()` reads them in. */}
+      <form
+        method="POST"
+        data-equip-form
+        data-locale={locale}
+        data-open-category={copy.picker.openCategory}
+        data-city={copy.picker.city}
+        data-field={copy.picker.field}
+        data-needs={copy.picker.needs}
+        data-advisory={copy.picker.advisory}
+        data-certified={copy.picker.certifiedBefore}
+        data-no-class={copy.picker.noClass}
+        data-hint-tail={copy.picker.hintTail}
+      >
+        <input type="hidden" name="intent" value={editing ? 'update' : 'create'} />
+        {editing && <input type="hidden" name="id" value={editing.id} />}
+        {/* On an edit the picker is not drawn, so its hidden field is not
+            either, and the PATCH sent `null`: the API then re-derived the link
+            from the brand and model TEXT, so a renamed unit silently lost its
+            catalogue row (2026-10-02 sweep). The stored link goes back as it
+            is; the API still decides what it backs. */}
+        {editing && (
+          <input type="hidden" name="catalog_model_id" value={editing.catalog_model_id ?? ''} />
+        )}
+        {
+          /* The catalog picker overwrites brand/model/weight, so it is only
+             offered when adding: on an edit it would quietly undo the fields
+             the operator came here to correct. */
+          !editing && catalog.length > 0 && (
+            <div class="col-span-full">
+              <label id="model-picker-label" for="model-picker">{copy.form.catalogue}</label>
+              {/* The only one of the five with a search box: it is a catalogue,
+                  not an enumeration, and it grows with every model proposed. The
+                  other four deliberately do without one — in a list of three, a
+                  text box that also raises the keyboard on a phone is a
+                  nuisance. It submits nothing (it has no `name`): it only fills
+                  fields, and the script reaches it by `#model-picker-value`.
+
+                  `client:load` and not `client:visible` on all five: a form
+                  field cannot have a window in which it is already visible but
+                  does not respond yet. A `<select>` had none, and here the lost
+                  click gives no signal at all. Besides, `client:visible` depends
+                  on the IntersectionObserver, which does not fire if the tab is
+                  not painting — measured: in the browser panel
+                  `document.visibilityState` is «hidden» and the five islands
+                  were left unhydrated. */}
+              <Combobox
+                client:load
+                id="model-picker"
+                labelId="model-picker-label"
+                options={modelOptions}
+                value=""
+                searchable
+                searchPlaceholder={copy.form.cataloguePlaceholder}
+                emptyText={NO_MATCHES}
+              />
+              {/* The value that travels to the POST. The search island has no
+                  `name` on purpose (it only fills fields), so the link to the
+                  catalogue needs its own hidden field, which the script sets and
+                  clears. Without it, choosing a model and saving left the
+                  equipment with no way to know which row its data came from. */}
+              <input type="hidden" name="catalog_model_id" value="" />
+              <p class="mt-2 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground" data-picker-hint>
+                {copy.form.pickerHint}
+              </p>
+              {/* Here and not in a menu: this is the exact instant when somebody
+                  searches for their model, does not find it and is left not
+                  knowing what to do. A link on another screen never reaches it. */}
+              <p class="mt-2 text-sm text-muted-foreground">
+                {copy.form.notThereBefore}{' '}
+                <span class="text-foreground">{copy.form.notThereStrong}</span>{' '}
+                {copy.form.notThereAfter}
+              </p>
+              {/* Filled by the client with the drone's open-category profile. */}
+              <div data-profile hidden class="mt-4 border border-border bg-background p-4" />
+            </div>
+          )
+        }
+        <script
+          type="application/json"
+          data-profiles
+          set:html={JSON.stringify(profiles)}
+        />
+        <script
+          type="application/json"
+          data-catalog
+          set:html={JSON.stringify(catalogById)}
+        />
+        <div>
+          <label id="category-label" for="category">{copy.form.category}</label>
+          <Combobox
+            client:load
+            id="category"
+            labelId="category-label"
+            name="category"
+            options={categoryOptions}
+            value={fieldValue(
+              equipSubmitted,
+              editing,
+              'category',
+              prefillCategory ?? categoryOptions[0].value,
+            )}
+          />
+        </div>
+        {
+          parentOptions.length > 0 && (
+            <div>
+              <label id="parent_id-label" for="parent_id">{copy.form.parent}</label>
+              <Combobox
+                client:load
+                id="parent_id"
+                labelId="parent_id-label"
+                name="parent_id"
+                options={parentChoices}
+                value={fieldValue(equipSubmitted, editing, 'parent_id')}
+              />
+              <p class="mt-1 font-mono text-xs text-muted-foreground">{copy.form.parentHelp}</p>
+            </div>
+          )
+        }
+        <div>
+          <label for="brand">{copy.form.brand}</label>
+          <input id="brand" name="brand" value={fieldValue(equipSubmitted, editing, 'brand')} />
+        </div>
+        <div>
+          <label for="model">{copy.form.model}</label>
+          <input
+            id="model"
+            name="model"
+            required
+            value={fieldValue(equipSubmitted, editing, 'model')}
+          />
+        </div>
+        <div>
+          <label for="serial">{copy.form.serial}</label>
+          <input
+            id="serial"
+            name="serial"
+            value={fieldValue(equipSubmitted, editing, 'serial', prefillSerial)}
+          />
+        </div>
+        <div>
+          <label for="purchased_on">{copy.form.purchasedOn}</label>
+          <input
+            id="purchased_on"
+            name="purchased_on"
+            type="date"
+            aria-describedby="purchased_on-help"
+            value={fieldValue(equipSubmitted, editing, 'purchased_on')}
+          />
+          <p id="purchased_on-help" class="mt-1 font-mono text-xs text-muted-foreground">
+            {copy.form.purchasedOnHelp}
+          </p>
+        </div>
+        <div>
+          <label for="weight_g">{copy.form.weight}</label>
+          <input
+            id="weight_g"
+            name="weight_g"
+            type="text"
+            inputmode="numeric"
+            value={fieldValue(
+              equipSubmitted,
+              null,
+              'weight_g',
+              formatNumber(editing?.weight_g, locale),
+            )}
+          />
+        </div>
+        <div>
+          <label id="eas_class-label" for="eas_class">{copy.form.classMarking}</label>
+          <Combobox
+            client:load
+            id="eas_class"
+            labelId="eas_class-label"
+            name="eas_class"
+            options={easClassOptions}
+            value={fieldValue(equipSubmitted, editing, 'eas_class')}
+          />
+          {/* The question that was missing (issue #232). It goes RIGHT NEXT to the
+              field and not in a separate block because it is what decides what gets
+              stored in it: unticked, the class chosen above is stored as «sin marcado».
+
+              A checkbox and not two buttons: the default has to be the safe side
+              and a checkbox is born off. And without `required`, which would block
+              the WHOLE form silently (`DESIGN.md`) over a question whose blank
+              answer is already the right one. */}
+          {/* `whitespace-normal` sobre `.check`, que lleva `white-space: nowrap`
+              en `global.css`. Ahí es correcto para «Lleva cámara»; esto es una
+              FRASE de cuarenta y siete caracteres, así que no cabe y empuja la
+              página. Medido a 375 px con el panel abierto: pedía 358 px de una
+              columna de 327 y la página se iba 32 px en horizontal. En la columna
+              de 360 px de antes desbordaba igual, dentro del `<aside>`; lo que
+              cambia es que ahora se ve. */}
+          <label class="check mt-2 whitespace-normal">
+            <input
+              type="checkbox"
+              name="class_label_confirmed"
+              checked={fieldChecked(
+                equipSubmitted,
+                null,
+                'class_label_confirmed',
+                editing?.class_label_confirmed_at != null,
+              )}
+            />
+            <span>{copy.form.classConfirm}</span>
+          </label>
+          <p class="mt-1 font-mono text-xs text-muted-foreground">{copy.form.classHelp}</p>
+        </div>
+
+        {
+          /* The own-equipment block. It is shown on choosing «no está en el
+             catálogo» —and from the start when there is no catalogue to choose
+             from, because then there is nothing to uncover it—. Two things and
+             in this order: first what it means for permits, which is what has to
+             be known before saving; then the bridge to the catalogue, optional.
+
+             On an edit it does not appear: neither does the picker, and the
+             provenance recomputes itself on save. */
+          !editing && (
+            <div data-manual={MANUAL} hidden={catalog.length > 0} class="col-span-full border-t border-border pt-4">
+              <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                {copy.form.ownLabel}
+              </p>
+              <p class="mt-2 text-sm text-muted-foreground">
+                {copy.form.ownBody}<span class="text-foreground">{copy.form.ownDataStrong}</span>
+                {copy.form.ownAfter}
+              </p>
+
+              <label class="check mt-4">
+                <input
+                  type="checkbox"
+                  name="propose"
+                  data-propose
+                  checked={fieldChecked(equipSubmitted, null, 'propose')}
+                />
+                {copy.form.propose}
+              </label>
+              <div data-propose-fields hidden class="mt-3">
+                <label for="source_url">{copy.form.whereRead}</label>
+                {/* `type="text"` and no `required` on purpose: a native
+                    constraint that is not met BLOCKS THE WHOLE FORM, and this
+                    field is for something optional. Whoever does not tick the
+                    box cannot be left unable to save their drone over a badly
+                    typed link. The API validates it, and answers in words. */}
+                <input
+                  id="source_url"
+                  name="source_url"
+                  type="text"
+                  inputmode="url"
+                  placeholder="https://www.dji.com/…/specs"
+                  value={fieldValue(equipSubmitted, null, 'source_url')}
+                />
+                <label class="check mt-3">
+                  <input
+                    type="checkbox"
+                    name="has_camera"
+                    checked={fieldChecked(equipSubmitted, null, 'has_camera')}
+                  />
+                  {copy.form.hasCamera}
+                </label>
+                {/* The `{' '}` at the end of the line is not an oversight: Astro
+                    eats the whole line break instead of collapsing it to a
+                    space, so without it «se ve enel estado» gets painted. It is
+                    the anti-pattern `DESIGN.md` enumerates.
+
+                    This checkbox sends the proposal and until now that was where
+                    it all ended: the status —under review, approved, rejected
+                    and why— is only visible on the orphan screen of #211, so
+                    proposing was writing to a mailbox with no reply. */}
+                <p class="mt-2 text-sm text-muted-foreground">
+                  {copy.form.proposeHelpBefore}{' '}
+                  <a href="/studio/equipo/proponer" class="text-foreground">{copy.form.proposeHelpLinkLabel}</a>.
+                </p>
+              </div>
+            </div>
+          )
+        }
+
+        {/* The manufacturer's limits. With them the weather report stops talking
+            about "un multirrotor típico" and talks about this aircraft. Blank
+            does not mean "sin límite": it means it is not on record, and the
+            generic thresholds are used. */}
+        <div>
+          <label for="max_wind_ms">{copy.form.maxWind}</label>
+          {/* `text` + `inputmode`, never `type="number"`: that control with a
+              comma submits the EMPTY string, so «10,5» was lost here without
+              anything failing. The range is checked by `num()`. See `packages/numbers`. */}
+          <input
+            id="max_wind_ms"
+            name="max_wind_ms"
+            type="text"
+            inputmode="decimal"
+            placeholder="10,5"
+            value={fieldValue(
+              equipSubmitted,
+              null,
+              'max_wind_ms',
+              formatNumber(editing?.max_wind_ms, locale),
+            )}
+          />
+          <p class="mt-1 font-mono text-xs text-muted-foreground">{copy.form.maxWindHelp}</p>
+        </div>
+        <div>
+          <label for="ip_rating">{copy.form.ipRating}</label>
+          <input
+            id="ip_rating"
+            name="ip_rating"
+            maxlength="12"
+            placeholder="IP43"
+            value={fieldValue(equipSubmitted, editing, 'ip_rating')}
+          />
+        </div>
+        <div>
+          <label for="temp_min_c">{copy.form.tempMin}</label>
+          <input
+            id="temp_min_c"
+            name="temp_min_c"
+            type="text"
+            inputmode="numeric"
+            value={fieldValue(
+              equipSubmitted,
+              null,
+              'temp_min_c',
+              formatNumber(editing?.temp_min_c, locale),
+            )}
+          />
+        </div>
+        <div>
+          <label for="temp_max_c">{copy.form.tempMax}</label>
+          <input
+            id="temp_max_c"
+            name="temp_max_c"
+            type="text"
+            inputmode="numeric"
+            value={fieldValue(
+              equipSubmitted,
+              null,
+              'temp_max_c',
+              formatNumber(editing?.temp_max_c, locale),
+            )}
+          />
+        </div>
+        <div>
+          <label id="status-label" for="status">{copy.form.status}</label>
+          <Combobox
+            client:load
+            id="status"
+            labelId="status-label"
+            name="status"
+            options={statusOptions}
+            value={fieldValue(equipSubmitted, editing, 'status', statusOptions[0].value)}
+          />
+        </div>
+        <div class="col-span-full">
+          <label for="notes">{copy.form.notes}</label>
+          <textarea id="notes" name="notes" rows="2"
+            >{fieldValue(equipSubmitted, editing, 'notes')}</textarea
+          >
+        </div>
+
+        {/* UAS technical fields the MIR communication asks for. Only relevant on
+            drones, so tucked away — the picker fills brand/model/weight above. */}
+        <details class="col-span-full border-t border-border pt-4">
+          <summary class="text-meta text-muted-foreground hover:text-foreground cursor-pointer">
+            {copy.form.mirDetails}
+          </summary>
+          <div class="mt-4 grid grid-cols-2 gap-4">
+            <div>
+              <label for="registration">{copy.form.registration}</label>
+              <input
+                id="registration"
+                name="registration"
+                value={fieldValue(equipSubmitted, editing, 'registration')}
+              />
+            </div>
+            <div>
+              <label for="autonomy_min">{copy.form.autonomy}</label>
+              <input
+                id="autonomy_min"
+                name="autonomy_min"
+                type="text"
+                inputmode="numeric"
+                value={fieldValue(
+                  equipSubmitted,
+                  null,
+                  'autonomy_min',
+                  formatNumber(editing?.autonomy_min, locale),
+                )}
+              />
+            </div>
+            <div>
+              <label for="autopilot">{copy.form.autopilot}</label>
+              <input
+                id="autopilot"
+                name="autopilot"
+                placeholder={copy.form.yes}
+                value={fieldValue(equipSubmitted, editing, 'autopilot')}
+              />
+            </div>
+            <div>
+              <label for="radio_band">{copy.form.radioBand}</label>
+              <input
+                id="radio_band"
+                name="radio_band"
+                placeholder="2.4 / 5.8 GHz"
+                value={fieldValue(equipSubmitted, editing, 'radio_band')}
+              />
+            </div>
+            <div>
+              <label for="color">{copy.form.colour}</label>
+              <input id="color" name="color" value={fieldValue(equipSubmitted, editing, 'color')} />
+            </div>
+            <div>
+              <label for="lights">{copy.form.lights}</label>
+              <input
+                id="lights"
+                name="lights"
+                placeholder={copy.form.yes}
+                value={fieldValue(equipSubmitted, editing, 'lights')}
+              />
+            </div>
+            <div>
+              <label for="payload">{copy.form.payload}</label>
+              <input
+                id="payload"
+                name="payload"
+                placeholder={copy.form.camera}
+                value={fieldValue(equipSubmitted, editing, 'payload')}
+              />
+            </div>
+            <div>
+              <label for="vhf">{copy.form.vhf}</label>
+              <input
+                id="vhf"
+                name="vhf"
+                placeholder="No"
+                value={fieldValue(equipSubmitted, editing, 'vhf')}
+              />
+            </div>
+            <div>
+              <label for="transponder_s">{copy.form.transponder}</label>
+              <input
+                id="transponder_s"
+                name="transponder_s"
+                placeholder="No"
+                value={fieldValue(equipSubmitted, editing, 'transponder_s')}
+              />
+            </div>
+            <div>
+              <label for="emergency_equipment">{copy.form.emergency}</label>
+              <input
+                id="emergency_equipment"
+                name="emergency_equipment"
+                placeholder="No"
+                value={fieldValue(equipSubmitted, editing, 'emergency_equipment')}
+              />
+            </div>
+            <div class="col-span-2">
+              <label for="forward_vision">{copy.form.forwardVision}</label>
+              <input
+                id="forward_vision"
+                name="forward_vision"
+                placeholder={copy.form.forwardVisionExample}
+                value={fieldValue(equipSubmitted, editing, 'forward_vision')}
+              />
+            </div>
+          </div>
+        </details>
+
+        <div class="col-span-full flex flex-wrap items-center gap-4">
+          <button type="submit" class={studioButtonVariants()}>
+            {editing ? copy.form.save : copy.form.create}
+          </button>
+          {editing && (
+            /* Each screen's «cancelar» was written by hand and the size wobbled
+               between `text-sm` and `text-xs`; `quiet` is the fourth level of the
+               hierarchy and exists precisely for this. */
+            <a href="/studio/equipo" class={studioButtonVariants({ variant: 'quiet' })}>
+              {copy.form.cancel}
+            </a>
+          )}
+        </div>
+      </form>
+  </ActionPanel>
+
+  <div class="mt-10">
+    <section class="space-y-10">
+      {
+        grouped.length === 0 ? (
+          /* A solid box with a bare `border p-6`: the gap of what does not
+             exist painted the same as a card with something inside. The kit's
+             empty state carries a dashed border. */
+          /* The action comes INSIDE. The hint used to read «El formulario está
+             al lado», which described a column that no longer exists. */
+          <EmptyState
+            title={copy.emptyTitle}
+            description={copy.emptyBody}
+            action={newEquipmentAction}
+          />
+        ) : (
+          grouped.map((group) => (
+            <div>
+              <Kicker label={group.label} />
+              <ListPanel class="mt-3">
+                <table class="table-stack table-stack-actions">
+                <thead>
+                  <tr>
+                    <th>{copy.columns.model}</th>
+                    <th>{copy.columns.serial}</th>
+                    <th>{copy.columns.weight}</th>
+                    <th>{copy.columns.status}</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {group.items.map((item) => (
+                    /* The unit a scanned label opened is marked by FILL and
+                       `aria-current`, never by a colour (`DESIGN.md`). */
+                    <tr
+                      id={`eq-${item.id}`}
+                      class={scanned?.id === item.id ? 'bg-accent' : undefined}
+                      aria-current={scanned?.id === item.id ? 'true' : undefined}
+                    >
+                      <td data-label={copy.columns.model}>
+                        {item.brand && <span class="text-muted-foreground">{item.brand} </span>}
+                        {item.model}
+                        {item.notes && <p class="mt-1 text-sm text-muted-foreground">{item.notes}</p>}
+                        {item.parent_id && (
+                          <p class="mt-1 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                            {copy.belongsToBefore}{names.get(item.parent_id) ?? copy.belongsToUnknown}
+                          </p>
+                        )}
+                        {childrenOf(item.id).length > 0 && (
+                          <p class="mt-1 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                            {copy.carriesBefore}{childrenOf(item.id).map(nameOf).join(' · ')}
+                          </p>
+                        )}
+                        {/* Only when its owner gave one (issue #276): an absent
+                            date is «not recorded» and says nothing. Parsed at
+                            LOCAL midnight, as `incidencias` does, because a bare
+                            `YYYY-MM-DD` is read as UTC and slips a day west of it. */}
+                        {item.purchased_on && (
+                          <p class="mt-1 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                            {copy.purchasedOnBefore}
+                            {formatDate(`${item.purchased_on}T00:00:00`, 'dayMonthYear', locale)}
+                          </p>
+                        )}
+                        {/* The marking, on the card and not only in the column:
+                            the difference between carrying the label and not
+                            carrying it changes the regime, so it is on screen. */}
+                        {showsSource(item) && (
+                          <p class="mt-1 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                            {classMarkingLabel(item)}
+                          </p>
+                        )}
+                        {/* Migration 0090's notice, with its action beside it.
+                            Never a silent reclassification (the rule of the
+                            0066): the class stays as it is and whoever has the
+                            aircraft in front of them is asked. */}
+                        {/* The policies on file that NAME this unit (#281),
+                            one line each, best first — the list the API
+                            ordered. On an aircraft nothing names, the gap is
+                            said with the way to close it. */}
+                        {item.coverage.policies.map((p) => (
+                          <p class="mt-1 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                            {policyLine(p)}
+                          </p>
+                        ))}
+                        {showsSource(item) && item.coverage.state === 'NONE' && (
+                          <p class="mt-1 max-w-[60ch] text-sm text-muted-foreground">
+                            {copy.coverage.noneAircraft}
+                          </p>
+                        )}
+                        {classNeedsAnAnswer(item) && (
+                          <p class="mt-1 text-sm text-muted-foreground">
+                            {copy.inheritedClassBefore} {' '}
+                            <a class="underline" href={`/studio/equipo?edit=${item.id}#nueva`}>
+                              {copy.inheritedClassLinkLabel}
+                            </a>{copy.inheritedClassAfter}
+                          </p>
+                        )}
+                      </td>
+                      <td data-label={copy.columns.serial} class="font-mono text-sm text-muted-foreground">{item.serial ?? '—'}</td>
+                      <td data-label={copy.columns.weight} class="font-mono text-sm">
+                        {item.weight_g ? `${item.weight_g} g` : '—'}
+                        {showsSource(item) && (
+                          <span class="mt-1 block">
+                            <Tag
+                              tone={SPEC_SOURCES[item.specs_source].tone}
+                              label={SPEC_SOURCES[item.specs_source].label}
+                            />
+                          </span>
+                        )}
+                      </td>
+                      <td data-label={copy.columns.status}>
+                        <Tag
+                          tone={statusTone(item.status)}
+                          label={labelIn('equipmentStatuses', item.status, locale)}
+                        />
+                        {/* Two different claims, not one: the status is declared
+                            by the operator and the breakdown is told by the
+                            repairs register. An aircraft can be in the workshop
+                            for its scheduled service with no breakdown at all,
+                            and it can be broken and still show as operational.
+                            Both are shown. */}
+                        {showsCoverage(item) && (
+                          <span class="mt-1 block">
+                            <Tag
+                              tone={COVERAGE_TONE[item.coverage.state]}
+                              label={COVERAGE_CHIP[item.coverage.state]}
+                            />
+                          </span>
+                        )}
+                        {item.open_repairs > 0 && (
+                          <span class="mt-1 block">
+                            <Tag
+                              tone="warn"
+                              label={
+                                item.open_repairs === 1
+                                  ? copy.openRepairOne
+                                  : `${copy.openRepairManyBefore}${item.open_repairs}${copy.openRepairManyAfter}`
+                              }
+                            />
+                          </span>
+                        )}
+                      </td>
+                      {/* Row actions align right on the table, left once the row
+                          becomes a stacked card on a phone — where the cell is
+                          full width and a right-hugged button reads as detached. */}
+                      <td>
+                        {borrando === item.id ? (
+                          /* The confirmation goes in the ROW ITSELF and the
+                             destructive button NOT where the one just pressed
+                             was: «Borrar» was the last of the three, so
+                             «Cancelar» goes there. See `borrando` in the header. */
+                          <form method="POST" class="flex flex-wrap items-center gap-2 md:justify-end">
+                            <input type="hidden" name="intent" value="delete" />
+                            <input type="hidden" name="id" value={item.id} />
+                            <span class="text-muted-foreground mr-auto text-sm">
+                              {copy.deleteWarning}
+                            </span>
+                            <button type="submit" class={studioButtonVariants({ variant: 'danger' })}>
+                              {copy.remove}
+                            </button>
+                            <a
+                              href={`/studio/equipo#eq-${item.id}`}
+                              class={studioButtonVariants({ variant: 'row' })}
+                            >
+                              {copy.cancel}
+                            </a>
+                          </form>
+                        ) : (
+                          <div class="flex flex-wrap gap-2 md:justify-end">
+                            <a
+                              href={`/studio/equipo?edit=${item.id}#nueva`}
+                              class={studioButtonVariants({ variant: 'row' })}
+                            >
+                              {copy.edit}
+                            </a>
+                            <a
+                              href={`/studio/equipo/reparaciones?equipo=${item.id}#nueva`}
+                              class={studioButtonVariants({ variant: 'row' })}
+                            >
+                              {copy.breakdown}
+                            </a>
+                            <a
+                              href={`/studio/equipo/etiquetas?${EQUIPMENT_PARAM}=${item.id}`}
+                              class={studioButtonVariants({ variant: 'row' })}
+                            >
+                              {copy.label}
+                              <span aria-hidden="true">→</span>
+                            </a>
+                            <a
+                              href={`/studio/equipo?borrar=${item.id}#eq-${item.id}`}
+                              class={studioButtonVariants({ variant: 'rowDanger' })}
+                            >
+                              {copy.remove}
+                            </a>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  </tbody>
+                </table>
+              </ListPanel>
+            </div>
+          ))
+        )
+      }
+    </section>
+
+  </div>
+
+  <section class="mt-16">
+    <div class="flex flex-wrap items-baseline justify-between gap-4">
+      <Kicker n="04" label={copy.maintenance.label} />
+      {/* The section shortcut, framed like every other one since wave 69 — this
+          one is written by hand instead of through `SectionHeader.astro` because
+          the kicker here carries no numeral slot of its own. DESIGN.md (b). */}
+      <a href="/studio/equipo/reparaciones" class={studioButtonVariants({ variant: 'outline' })}>
+        {copy.maintenance.repairsLink}
+        <span aria-hidden="true">→</span>
+      </a>
+    </div>
+    <p class="mt-3 max-w-[60ch] text-sm text-muted-foreground">
+      {copy.maintenance.leadBefore}{' '}
+      <a href="/studio/vuelos" class="text-foreground">{copy.maintenance.leadLinkLabel}</a>
+      {copy.maintenance.leadAfter}
+    </p>
+
+    {
+      drones.length === 0 ? (
+        /* The title alone said what to do and not why it is the only way in:
+           the hours are NOT typed, they are added up by the logbook, so an
+           empty maintenance book is not a screen waiting for an entry — it is
+           a screen with no aircraft to hang an entry off. */
+        <EmptyState
+          class="mt-6"
+          title={copy.maintenance.emptyTitle}
+          description={copy.maintenance.emptyBody}
+        />
+      ) : (
+        <div class="mt-6 space-y-8">
+          {drones.map((d) => {
+            const h = hours.get(d.id) ?? null;
+            const logs = services.get(d.id) ?? [];
+            // One entry is being corrected: `svc` is that entry when it belongs
+            // to THIS aircraft, so every other card keeps showing its own blank
+            // "add" form instead of someone else's data.
+            const svc = editingService?.equipment_id === d.id ? editingService : null;
+            return (
+              <article class="border-border bg-card rounded-lg border p-6">
+                <div class="flex flex-wrap items-baseline justify-between gap-4">
+                  <h3 class="text-lg">{`${d.brand ?? ''} ${d.model}`.trim()}</h3>
+                  {h ? (
+                    <p class="font-mono text-sm uppercase text-muted-foreground">
+                      {asHours(h.total_minutes)} · {h.flights}{h.flights === 1 ? copy.maintenance.flightsSuffixOne : copy.maintenance.flightsSuffix}
+                    </p>
+                  ) : (
+                    <p class="font-mono text-sm uppercase text-muted-foreground">
+                      {copy.maintenance.hoursUnavailable}
+                    </p>
+                  )}
+                </div>
+
+                {h?.service_due && (
+                  /* It was a whole red box. `DESIGN.md`: the red is carried by
+                     the kicker and the hairline; a solid box reads as a failure
+                     of the application and this is a notice about an aircraft.
+                     And this way it matches the grey QUESTION just below, which
+                     is the pair that #113 deliberately placed one on top of the
+                     other. */
+                  <Notice
+                    class="mt-4"
+                    tone="critical"
+                    kicker={copy.maintenance.dueKicker}
+                    title={`${
+                      h.next_due_minutes != null
+                        ? `${copy.maintenance.dueAtHoursBefore}${asHours(h.next_due_minutes)}`
+                        : h.next_due_date
+                          ? `${copy.maintenance.dueOnDateBefore}${h.next_due_date}`
+                          : copy.maintenance.duePerPlan
+                    }`}
+                  />
+                )}
+
+                {/* In grey and without `destructive`: nothing is broken here,
+                    there is a question. The red of the block above means «esto
+                    te impide volar» and a second red box would dilute it. */}
+                {h?.service_due && posteriorALaRevision(d.id) && (
+                  <div class="mt-4 border-l-2 border-border py-1 pl-3">
+                    <p class="text-meta text-muted-foreground">{copy.maintenance.beforeRepeating}</p>
+                    <p class="mt-1.5 max-w-[65ch] text-sm text-muted-foreground">
+                      {copy.maintenance.repairAfterBefore}{' '}
+                      <span class="font-mono">{posteriorALaRevision(d.id)?.closed_on}</span>{' '}
+                      {copy.maintenance.repairAfterAfter}
+                    </p>
+                  </div>
+                )}
+
+                {/* What the imported records add to this aircraft (issue #245):
+                    the hours that came out of a REGISTER against the ones somebody
+                    typed, the firmware versions the records saw with their dates,
+                    and the batteries hanging off it with their health summarised.
+
+                    It goes ABOVE the archive and BELOW the two notices, which is
+                    the order of who has the authority: a service due is something
+                    to act on today, this is what the aircraft's own logs say about
+                    it, and the seven-column history is the filing cabinet. */}
+                <AircraftRecord
+                  hours={h}
+                  batteries={batteriesOf(d.id)}
+                  aircraft={d}
+                  copy={copy.fleet}
+                  locale={locale}
+                  asHours={asHours}
+                  unknownValue={copy.battery.unknownValue}
+                />
+
+                {/* The log is the archive, not the state: what the operator has
+                    to act on — hours flown and whether a service is due — is
+                    already on the card above. A seven-column table per aircraft,
+                    open on arrival, buried that signal. It opens on its own when
+                    one of its entries is being corrected. */}
+                {logs.length > 0 && (
+                  <details class="mt-5 border-t border-border pt-4" open={svc != null}>
+                    <summary class="text-meta text-muted-foreground hover:text-foreground cursor-pointer">
+                      {copy.maintenance.historyBefore}{logs.length}{' '}
+                      {logs.length === 1 ? copy.maintenance.entryOne : copy.maintenance.entryMany} ·{' '}
+                      {copy.maintenance.lastEntry}{' '}
+                      {logs.reduce((a, b) => (a.performed_on > b.performed_on ? a : b)).performed_on}
+                    </summary>
+                    <ListPanel class="mt-4">
+                      <table class="table-stack table-stack-actions">
+                      <thead>
+                        <tr>
+                          <th>{copy.maintenance.columns.date}</th>
+                          <th>{copy.maintenance.columns.kind}</th>
+                          <th>{copy.maintenance.columns.hours}</th>
+                          <th>{copy.maintenance.columns.tasks}</th>
+                          <th>{copy.maintenance.columns.next}</th>
+                          <th>{copy.maintenance.columns.released}</th>
+                          <th />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {logs.map((l) => (
+                          <tr id={`svc-row-${l.id}`}>
+                            <td data-label={copy.maintenance.columns.date} class="whitespace-nowrap font-mono">
+                              {l.performed_on}
+                            </td>
+                            <td data-label={copy.maintenance.columns.kind}>{l.kind ?? '—'}</td>
+                            <td data-label={copy.maintenance.columns.hours} class="whitespace-nowrap font-mono">
+                              {l.total_minutes_at != null ? asHours(l.total_minutes_at) : '—'}
+                            </td>
+                            <td data-label={copy.maintenance.columns.tasks} class="text-muted-foreground">{l.tasks ?? '—'}</td>
+                            <td data-label={copy.maintenance.columns.next} class="whitespace-nowrap font-mono text-muted-foreground">
+                              {l.next_due_date ?? ''}
+                              {l.next_due_minutes != null && ` ${asHours(l.next_due_minutes)}`}
+                              {!l.next_due_date && l.next_due_minutes == null && '—'}
+                            </td>
+                            <td data-label={copy.maintenance.columns.released}>{l.released_by ?? '—'}</td>
+                            <td>
+                              {borrandoServicio === l.id ? (
+                                /* Same rule as the inventory: the confirmation
+                                   goes in the row and «Cancelar» takes the slot
+                                   of «Borrar», which is the button that has just
+                                   been pressed. */
+                                <form
+                                  method="POST"
+                                  class="flex flex-wrap items-center gap-2 md:justify-end"
+                                >
+                                  <input type="hidden" name="intent" value="delete_maintenance" />
+                                  <input type="hidden" name="id" value={l.id} />
+                                  <span class="text-muted-foreground mr-auto text-sm">
+                                    {copy.maintenance.deleteEntryBefore}{l.performed_on}.
+                                  </span>
+                                  <button
+                                    type="submit"
+                                    class={studioButtonVariants({ variant: 'danger' })}
+                                  >
+                                    {copy.maintenance.remove}
+                                  </button>
+                                  <a
+                                    href={`/studio/equipo#svc-row-${l.id}`}
+                                    class={studioButtonVariants({ variant: 'row' })}
+                                  >
+                                    {copy.maintenance.cancel}
+                                  </a>
+                                </form>
+                              ) : (
+                                <div class="flex flex-wrap gap-2 md:justify-end">
+                                  <a
+                                    href={`/studio/equipo?edit_service=${l.id}#svc-${d.id}`}
+                                    class={studioButtonVariants({ variant: 'row' })}
+                                  >
+                                    {copy.maintenance.edit}
+                                  </a>
+                                  <a
+                                    href={`/studio/equipo?borrar_servicio=${l.id}#svc-row-${l.id}`}
+                                    class={studioButtonVariants({ variant: 'rowDanger' })}
+                                  >
+                                    {copy.maintenance.remove}
+                                  </a>
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </ListPanel>
+                  </details>
+                )}
+
+                <details
+                  id={`svc-${d.id}`}
+                  class="mt-5"
+                  open={svc != null || serviceSubmitted(d.id) != null}
+                >
+                  <summary class="text-meta text-muted-foreground hover:text-foreground cursor-pointer">
+                    {svc ? copy.maintenance.editEntry : copy.maintenance.addEntry}
+                  </summary>
+                  <form method="POST" class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <input
+                      type="hidden"
+                      name="intent"
+                      value={svc ? 'update_maintenance' : 'maintenance'}
+                    />
+                    {svc && <input type="hidden" name="id" value={svc.id} />}
+                    <input type="hidden" name="equipment_id" value={d.id} />
+                    <div>
+                      <label for={`performed_on-${d.id}`}>{copy.maintenance.date}</label>
+                      <input
+                        id={`performed_on-${d.id}`}
+                        name="performed_on"
+                        type="date"
+                        required
+                        value={fieldValue(serviceSubmitted(d.id), svc, 'performed_on')}
+                      />
+                    </div>
+                    <div>
+                      <label for={`kind-${d.id}`}>{copy.maintenance.kind}</label>
+                      <input
+                        id={`kind-${d.id}`}
+                        name="kind"
+                        placeholder={copy.maintenance.kindPlaceholder}
+                        value={fieldValue(serviceSubmitted(d.id), svc, 'kind')}
+                      />
+                    </div>
+                    <div class="md:col-span-2">
+                      <label for={`tasks-${d.id}`}>{copy.maintenance.tasks}</label>
+                      <textarea id={`tasks-${d.id}`} name="tasks" rows="2"
+                        >{fieldValue(serviceSubmitted(d.id), svc, 'tasks')}</textarea
+                      >
+                    </div>
+                    <div>
+                      <label for={`next_due_date-${d.id}`}>{copy.maintenance.nextDate}</label>
+                      <input
+                        id={`next_due_date-${d.id}`}
+                        name="next_due_date"
+                        type="date"
+                        value={fieldValue(serviceSubmitted(d.id), svc, 'next_due_date')}
+                      />
+                    </div>
+                    <div>
+                      <label for={`next_due_minutes-${d.id}`}>{copy.maintenance.nextMinutes}</label>
+                      <input
+                        id={`next_due_minutes-${d.id}`}
+                        name="next_due_minutes"
+                        type="text"
+                        inputmode="numeric"
+                        value={fieldValue(
+                          serviceSubmitted(d.id),
+                          null,
+                          'next_due_minutes',
+                          formatNumber(svc?.next_due_minutes, locale),
+                        )}
+                      />
+                    </div>
+                    <div>
+                      <label for={`performed_by-${d.id}`}>{copy.maintenance.performedBy}</label>
+                      <input
+                        id={`performed_by-${d.id}`}
+                        name="performed_by"
+                        value={fieldValue(serviceSubmitted(d.id), svc, 'performed_by')}
+                      />
+                    </div>
+                    <div>
+                      <label for={`released_by-${d.id}`}>{copy.maintenance.releasedBy}</label>
+                      <input
+                        id={`released_by-${d.id}`}
+                        name="released_by"
+                        value={fieldValue(serviceSubmitted(d.id), svc, 'released_by')}
+                      />
+                    </div>
+                    {/* The only bridge between the two logs, and it goes in this
+                        direction: this row moves the threshold, so here is where
+                        it says which breakdown it came from — not the reverse. */}
+                    <div class="md:col-span-2">
+                      <label for={`repair_id-${d.id}`}>{copy.maintenance.fromRepair}</label>
+                      <select id={`repair_id-${d.id}`} name="repair_id">
+                        <option value="">{copy.maintenance.fromRepairNone}</option>
+                        {/* The stored link is always an option: `repairs` is
+                            read with `.catch(() => [])`, and a failed read left
+                            «de ninguna» selected, so correcting a service
+                            unlinked it from its repair (2026-10-02 sweep). */}
+                        {keepCurrentOption(
+                          repairs
+                            .filter((r) => r.equipment_id === d.id)
+                            .map((r) => [r.id, `${r.reported_on} · ${r.failure}`] as const),
+                          svc?.repair_id,
+                          copy.maintenance.fromRepairLinked,
+                        ).map(([value, label]) => (
+                          <option
+                            value={value}
+                            selected={fieldValue(serviceSubmitted(d.id), svc, 'repair_id') === value}
+                          >
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                      <p class="mt-1 text-sm text-muted-foreground">{copy.maintenance.fromRepairHelp}</p>
+                    </div>
+                    <div class="md:col-span-2 flex items-center gap-4">
+                      <button
+                        type="submit"
+                        class={studioButtonVariants({ variant: 'outline' })}
+                      >
+                        {svc ? copy.maintenance.save : copy.maintenance.create}
+                      </button>
+                      {svc && (
+                        <a
+                          href="/studio/equipo"
+                          class={studioButtonVariants({ variant: 'quiet' })}
+                        >
+                          {copy.maintenance.cancel}
+                        </a>
+                      )}
+                    </div>
+                  </form>
+                </details>
+              </article>
+            );
+          })}
+        </div>
+      )
+    }
+  </section>
+
+  <section class="mt-16">
+    <Kicker n="05" label={copy.battery.label} />
+    <p class="mt-3 max-w-[60ch] text-sm text-muted-foreground">{copy.battery.lead}</p>
+    {
+      /* THREE states and not two, and each is a different sentence.
+
+         No battery in the inventory at all → the first action is not on this block,
+         it is recording the pack with its serial, which is what lets a record pair
+         up on its own at import time.
+
+         A battery with nothing on record → «todavía no consta nada». That is not a
+         failure: a pack whose flights were all typed in has no cells to talk about,
+         and this is the state the whole fleet will be in until somebody imports a
+         DJI record.
+
+         The guard lives HERE, in the screen, so it is inside the sweep of
+         `test_empty_states.py` — which only reads `pages/studio/**`. */
+      batteries.length === 0 ? (
+        <EmptyState
+          class="mt-6"
+          title={copy.battery.emptyTitle}
+          description={copy.battery.emptyBody}
+        />
+      ) : (
+        <div class="mt-6 space-y-8">
+          {batteries.map((b) => {
+            const reading = health.get(b.id) ?? null;
+            return (
+              <article id={`bat-${b.id}`} class="border-border bg-card rounded-lg border p-6">
+                <div class="flex flex-wrap items-baseline justify-between gap-4">
+                  <h3 class="text-lg">{`${b.brand ?? ''} ${b.model}`.trim()}</h3>
+                  <p class="font-mono text-sm uppercase text-muted-foreground">
+                    {b.parent_id
+                      ? `${copy.belongsToBefore}${names.get(b.parent_id) ?? copy.belongsToUnknown}`
+                      : copy.form.parentLoose}
+                  </p>
+                </div>
+                {hasHealth(reading) && reading !== null ? (
+                  <BatteryHealthPanel
+                    class="mt-5"
+                    health={reading}
+                    copy={copy.battery}
+                    locale={locale}
+                    asHours={asHours}
+                    inventorySerial={b.serial}
+                  />
+                ) : (
+                  <EmptyState
+                    class="mt-5"
+                    title={copy.battery.noHealthTitle}
+                    description={copy.battery.noHealthBody}
+                  />
+                )}
+                {
+                  /* THE GAP ONLY A BACKFILL CAN CLOSE (issue #245).
+
+                     `flights.battery_id` is written when a flight is confirmed and
+                     nothing rewrites it afterwards, so a pack registered AFTER its
+                     records were imported has a stored link of NULL over its whole
+                     history — and the health block above, which joins on that
+                     claim, shows fewer flights than the records hold. The
+                     difference is published rather than hidden: a number on the
+                     screen instead of a block that looks thin for no stated
+                     reason. It is a note and NOT a `Notice`: nothing is broken and
+                     nothing is at risk, it is an explanation of an arithmetic. */
+                  (() => {
+                    const row = seenBySerial.get(b.id);
+                    if (!row || row.linked_flights >= row.flights) return null;
+                    return (
+                      <p class="mt-4 max-w-[70ch] border-l-2 border-border pl-3 text-sm text-muted-foreground">
+                        <span class="text-foreground">{copy.batteriesSeen.gapTitle}</span>{' '}
+                        {copy.batteriesSeen.gapBodyBefore}
+                        {formatNumber(row.flights - row.linked_flights, locale)}
+                        {copy.batteriesSeen.gapBodyAfter}
+                      </p>
+                    );
+                  })()
+                }
+              </article>
+            );
+          })}
+        </div>
+      )
+    }
+  </section>
+
+  {seen && (
+  <section class="mt-16">
+    <Kicker n="06" label={copy.batteriesSeen.label} />
+    <p class="mt-3 max-w-[60ch] text-sm text-muted-foreground">{copy.batteriesSeen.lead}</p>
+    {
+      /* TWO states, and the empty one is GOOD NEWS rather than an absence.
+
+         «Every serial the records named has its own entry» is a finished
+         inventory, so it is said out loud instead of leaving a blank — and the
+         guard lives HERE, in the screen, so it is inside the sweep of
+         `test_empty_states.py`, which only reads `pages/studio/**`. */
+      unregistered.length === 0 ? (
+        <EmptyState
+          class="mt-6"
+          title={copy.batteriesSeen.emptyTitle}
+          description={copy.batteriesSeen.emptyBody}
+        />
+      ) : (
+        <div class="mt-6 space-y-4">
+          {unregistered.map((pack) => {
+            /* Millivolts on screen and volts on the wire, converted here for the
+               same reason `components/equipment/battery-health.ts` converts: the
+               stored column is `numeric(4,3)`, so a millivolt is exactly one
+               quantisation step and a cell spread is read in millivolts by
+               everyone who reads one. `Math.round` because 0.049 * 1000 is
+               48.99999999999999 through binary floats. */
+            const mv = (volts: number | null) =>
+              volts === null ? copy.battery.unknownValue : `${Math.round(volts * 1000)}`;
+            const figures: { label: string; value: string }[] = [
+              {
+                label: copy.battery.health,
+                value:
+                  pack.health_pct === null
+                    ? copy.battery.unknownValue
+                    : `${formatDecimals(pack.health_pct, 1, copy.battery.unknownValue, locale)} %`,
+              },
+              {
+                label: copy.battery.cycles,
+                value: formatDecimals(pack.cycles, 0, copy.battery.unknownValue, locale),
+              },
+              {
+                label: copy.battery.spread,
+                value:
+                  pack.cell_deviation_last_v === null
+                    ? copy.battery.unknownValue
+                    : `${mv(pack.cell_deviation_last_v)} ${copy.battery.spreadUnit}`,
+              },
+              {
+                label: copy.battery.temperature,
+                value:
+                  pack.max_temperature_c === null
+                    ? copy.battery.unknownValue
+                    : `${formatDecimals(pack.max_temperature_c, 1, copy.battery.unknownValue, locale)} °C`,
+              },
+              {
+                label: copy.battery.flights,
+                value: formatNumber(pack.flights, locale),
+              },
+              {
+                label: copy.battery.time,
+                value: asHours(pack.total_minutes),
+              },
+            ];
+            return (
+              <article class="border-border bg-card rounded-lg border p-6">
+                <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
+                  <div>
+                    <p class="text-meta text-muted-foreground">
+                      {copy.batteriesSeen.serialLabel}
+                    </p>
+                    <h3 class="mt-1 font-mono text-lg uppercase">{pack.battery_sn}</h3>
+                  </div>
+                  <p class="text-meta text-muted-foreground">{copy.batteriesSeen.badge}</p>
+                </div>
+
+                <div class="mt-5 grid gap-px sm:grid-cols-3 lg:grid-cols-6 overflow-hidden rounded-lg border border-border bg-border">
+                  {figures.map((cell) => (
+                    <div class="bg-card p-4">
+                      <p class="text-meta text-muted-foreground">{cell.label}</p>
+                      <p class="mt-1.5 font-display text-xl">{cell.value}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <p class="mt-4 font-mono text-xs text-muted-foreground">
+                  {copy.batteriesSeen.firstSeen} {pack.first_flown_on} ·{' '}
+                  {copy.batteriesSeen.lastSeen} {pack.last_flown_on}
+                </p>
+
+                <div class="mt-5 flex flex-wrap items-center gap-4">
+                  {/* It GOES somewhere —it opens the form— so it is a framed
+                      secondary and not the fourth level, which DESIGN.md reserves
+                      for what goes nowhere. Nothing is created by following it:
+                      the row is still a person's act (#78, #134). */}
+                  <a
+                    href={`/studio/equipo?nueva=1&categoria=BATTERY&serial=${encodeURIComponent(pack.battery_sn)}#nueva`}
+                    class={studioButtonVariants({ variant: 'outline' })}
+                  >
+                    {copy.batteriesSeen.add}
+                  </a>
+                  <p class="max-w-[48ch] text-sm text-muted-foreground">
+                    {copy.batteriesSeen.addHint}
+                  </p>
+                </div>
+              </article>
+            );
+          })}
+          {seen.omitted > 0 && (
+            <p class="text-meta text-muted-foreground">
+              {copy.batteriesSeen.omittedBefore}
+              {formatNumber(seen.omitted, locale)}
+              {copy.batteriesSeen.omittedAfter}
+            </p>
+          )}
+        </div>
+      )
+    }
+    <p class="mt-5 max-w-[65ch] text-sm text-muted-foreground">{copy.batteriesSeen.advisory}</p>
+  </section>
+  )}
+</Studio>
+
+{/* Pick a model → autofill category/brand/model/weight from the catalog. The
+    fields stay editable: the catalog weight is the manufacturer spec, but the
+    engine keys on the real unit's weight, so the user can override. */}
+<script>
+  import { formatNumber, numberLocale } from '@numbers';
+
+  /* Re-run after every view transition. The client router swaps the document,
+     so a script that only ran on first load would leave this page's controls
+     dead the moment the user navigates away and back. */
+  function init() {
+
+    type OpenCategory = {
+      summary: string;
+      subcategories: string[];
+      city: string;
+      field: string;
+      requirements: string[];
+    };
+
+    type CatalogModel = {
+      category: string;
+      brand: string;
+      model: string;
+      weight_g: number | null;
+      eas_class: string | null;
+      max_wind_ms: number | null;
+      temp_min_c: number | null;
+      temp_max_c: number | null;
+      ip_rating: string | null;
+    };
+
+    const form = document.querySelector<HTMLFormElement>('[data-equip-form]');
+    // In what convention this person writes numbers (issue #226). It arrives as
+    // TEXT —a `data-` attribute is `string | undefined`— so it goes back into
+    // the closed union through `numberLocale`, which falls to Spanish and never
+    // throws: the worst case is a field painted the way it was painted before
+    // this parameter existed. What matters is that it is the SAME one `num()`
+    // reads with on the server, or the autofill paints a value the save cannot
+    // read back.
+    const locale = numberLocale(form?.dataset.locale);
+    /* The eight sentences this script paints, in the session's language.
+       They travel in `data-` attributes for the same reason the locale does: a
+       page script cannot read the catalogue, and `define:vars` would make the
+       compiler drop every other attribute of the tag, the `nonce` included
+       (CLAUDE.md). The fallback is the EMPTY string and never a Spanish one —
+       the route `data-manual` already takes on this same form: a sentence
+       written here would be a second copy, which is what the whole catalogue
+       exists to prevent, and the `.astro` always writes all eight. */
+    const words = {
+      openCategory: form?.dataset.openCategory ?? '',
+      city: form?.dataset.city ?? '',
+      field: form?.dataset.field ?? '',
+      needs: form?.dataset.needs ?? '',
+      advisory: form?.dataset.advisory ?? '',
+      certified: form?.dataset.certified ?? '',
+      noClass: form?.dataset.noClass ?? '',
+      hintTail: form?.dataset.hintTail ?? '',
+    };
+    // The catalogue search box is a React island: what stays in the DOM and
+    // holds the chosen model is its hidden input, which signals with `change`
+    // just as the `<select>` it replaces did.
+    const picker = document.querySelector<HTMLInputElement>('#model-picker-value');
+    const hint = form?.querySelector<HTMLElement>('[data-picker-hint]');
+    const profileBox = form?.querySelector<HTMLElement>('[data-profile]');
+    const defaultHint = hint?.textContent ?? '';
+    // The own-equipment block, and the sentinel that uncovers it. The value
+    // travels in the `data-` instead of being written here: that way the string
+    // is written ONCE, in the `.astro`, and cannot drift halfway through an edit.
+    const manualBox = form?.querySelector<HTMLElement>('[data-manual]');
+    const MANUAL = manualBox?.dataset.manual ?? '';
+    const linkField = form?.querySelector<HTMLInputElement>('[name="catalog_model_id"]');
+    const labelCheck = form?.querySelector<HTMLInputElement>('[name="class_label_confirmed"]');
+    const proposeBox = form?.querySelector<HTMLInputElement>('[data-propose]');
+    const proposeFields = form?.querySelector<HTMLElement>('[data-propose-fields]');
+
+    // The propose checkbox uncovers its fields. Hidden until then because
+    // proposing is optional and the form is long already.
+    proposeBox?.addEventListener('change', () => {
+      if (proposeFields) proposeFields.hidden = !proposeBox.checked;
+    });
+
+    function json<T>(selector: string): Record<string, T> {
+      try {
+        return JSON.parse(document.querySelector(selector)?.textContent || '{}');
+      } catch {
+        return {};
+      }
+    }
+
+    const profiles = json<OpenCategory>('[data-profiles]');
+    const catalog = json<CatalogModel>('[data-catalog]');
+
+    function set(name: string, value: string) {
+      const field = form?.querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${name}"]`);
+      if (!field) return;
+      // Writing `.value` to a combobox would change what is submitted but not
+      // what is read on screen: the field would say «Sin anotar» and send «C1».
+      // It is told by event and it repaints its own label.
+      if ('combobox' in field.dataset) {
+        field.dispatchEvent(new CustomEvent('combobox:set', { detail: { value } }));
+        return;
+      }
+      field.value = value;
+    }
+
+    function el(tag: string, cls: string, text?: string): HTMLElement {
+      const node = document.createElement(tag);
+      node.className = cls;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    function renderProfile(p: OpenCategory | undefined) {
+      if (!profileBox) return;
+      if (!p) {
+        profileBox.hidden = true;
+        profileBox.replaceChildren();
+        return;
+      }
+      const kicker = el(
+        'p',
+        'font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground',
+        `${words.openCategory}${p.subcategories.join(' / ') || '—'}`,
+      );
+      const summary = el('p', 'mt-1 text-sm text-foreground', p.summary);
+      const city = el('p', 'mt-3 text-sm text-muted-foreground');
+      city.append(el('span', 'font-mono text-xs uppercase text-muted-foreground', words.city), document.createTextNode(p.city));
+      const field = el('p', 'mt-1 text-sm text-muted-foreground');
+      field.append(el('span', 'font-mono text-xs uppercase text-muted-foreground', words.field), document.createTextNode(p.field));
+
+      const reqTitle = el('p', 'mt-3 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground', words.needs);
+      const list = el('ul', 'mt-1 space-y-1');
+      for (const r of p.requirements) {
+        const li = el('li', 'text-sm text-muted-foreground');
+        li.append(el('span', 'text-foreground', '· '), document.createTextNode(r));
+        list.append(li);
+      }
+      const note = el(
+        'p',
+        'mt-3 border-t border-border pt-2 font-mono text-xs uppercase text-muted-foreground',
+        words.advisory,
+      );
+      profileBox.replaceChildren(kicker, summary, city, field, reqTitle, list, note);
+      profileBox.hidden = false;
+    }
+
+    picker?.addEventListener('change', () => {
+      const m = catalog[picker.value];
+      // Choosing a model is the only thing that links to the catalogue. The
+      // sentinel and the empty option unlink it: the API looks at brand and
+      // model again on its own, so whoever types a model that IS in the catalogue
+      // with its same numbers is not penalised for not having used the search.
+      if (linkField) linkField.value = m ? picker.value : '';
+      // The own-equipment block stays open once opened: closing it on the way
+      // back would hide a checkbox that may already be ticked.
+      if (manualBox && picker.value === MANUAL) manualBox.hidden = false;
+      if (!m) {
+        // Going back to the empty option leaves the fields as they are
+        // —maybe they were corrected by hand— but the card and the footnote have
+        // to stop talking about a model that is no longer chosen.
+        renderProfile(undefined);
+        if (hint) hint.textContent = defaultHint;
+        return;
+      }
+      set('category', m.category);
+      set('brand', m.brand);
+      set('model', m.model);
+      if (m.weight_g != null) set('weight_g', formatNumber(m.weight_g, locale));
+      // The catalogue's class is PROPOSED into the field, which is what it
+      // knows: what certification exists for that model's current production.
+      set('eas_class', m.eas_class || 'LEGACY');
+      // And the confirmation is turned OFF with every model chosen (issue #232).
+      // The label belongs to a specific airframe, so an answer given about one
+      // model cannot survive the change to another — and that is why it is also
+      // turned off when the same one is chosen again: whoever goes back to the
+      // dropdown is reopening the question. Without this, ticking the box and
+      // then changing aircraft would store a confirmed label nobody has looked at.
+      if (labelCheck) labelCheck.checked = false;
+      // The manufacturer's operating limits travel with the model: picking
+      // "Mavic 3 Pro" should bring its 12 m/s rather than sending the operator
+      // to the datasheet. Only written when the catalogue HAS the figure — an
+      // empty value would overwrite something the operator typed themselves.
+      // With `String()` this wrote «10.5» into a field the person sees and
+      // resubmits. The field reads both forms, but painting it with a dot leaves
+      // the same gap with two looks, depending on typing or picking the catalogue.
+      if (m.max_wind_ms != null) set('max_wind_ms', formatNumber(m.max_wind_ms, locale));
+      if (m.temp_min_c != null) set('temp_min_c', formatNumber(m.temp_min_c, locale));
+      if (m.temp_max_c != null) set('temp_max_c', formatNumber(m.temp_max_c, locale));
+      if (m.ip_rating) set('ip_rating', m.ip_rating);
+      if (hint) {
+        // The sentence says WHAT the catalogue talks about, which is half of the
+        // issue #232: a bare «clase C0» reads as a property of this aircraft.
+        const cls = m.eas_class ? `${words.certified}${m.eas_class}` : words.noClass;
+        hint.textContent = `${m.brand} ${m.model} · ${m.weight_g} g · ${cls}${words.hintTail}`;
+      }
+      renderProfile(profiles[picker.value]);
+    });
+  }
+  document.addEventListener('astro:page-load', init);
+</script>
+

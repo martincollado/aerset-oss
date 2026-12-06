@@ -1,0 +1,57 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import HomePage from '@/components/marketing/HomePage.astro';
+import Marketing from '@/layouts/Marketing.astro';
+import { localizedPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+import { marketingGraph } from '@/lib/page-graph';
+
+/**
+ * `/en` — the home page in English.
+ *
+ * ## Why the mock-up in the hero is translated and the screenshots are not
+ *
+ * The first batch of the pages phase left this page out with a written reason:
+ * the hero mounts `mockups/dashboard.tsx`, and a mock-up looked like a
+ * PHOTOGRAPH of a product that is served in Spanish. The owner decided on
+ * 2026-08-20 that it is not one — it is marketing FICTION, and no pixel of that
+ * file comes from a running screen — so its copy travels as a property like the
+ * chrome's. What IS a photograph is the six `.webp` captures of `Capacidades`,
+ * and those are exactly what is not translated: they stay as they are and only
+ * their labels move.
+ *
+ * ## Why the address is `/en` and not `/en/home`
+ *
+ * `localizedPath` prefixes and does nothing else, so `/` and `/en` are provably
+ * the same document and the `hreflang` pair can say so. Same rule as
+ * `/en/precios`, and the same property that keeps a third language cheap.
+ */
+const t = copyFor('en', 'home');
+const here = '/';
+
+/**
+ * The structured data of this page (wave 83). Composed by `lib/page-graph.ts` so
+ * the Spanish and the English route cannot publish two different graphs for the
+ * same document — every translated page in this tree is two files.
+ */
+const nodes = marketingGraph({
+  origin: Astro.url.origin,
+  locale: 'en',
+  url: new URL(localizedPath('en', here), Astro.url.origin).href,
+});
+---
+
+<Marketing
+  title={t.title}
+  alternates={[
+    {
+      locale: 'es',
+      href: new URL(localizedPath('es', here), Astro.site ?? Astro.url).href,
+      isDefault: true,
+    },
+    { locale: 'en', href: new URL(localizedPath('en', here), Astro.site ?? Astro.url).href },
+  ]}
+  jsonLd={nodes}
+>
+  <HomePage locale="en" />
+</Marketing>

@@ -1,0 +1,856 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import EmptyState from '@/components/EmptyState.astro';
+import Kicker from '@/components/Kicker.astro';
+import ShootHeader from '@/components/shoot/ShootHeader.astro';
+import Tag from '@/components/Tag.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import { copyFor } from '@/lib/i18n/messages';
+import { MIR_FORM_URL, toDMS } from '@/lib/mir';
+import { backToShootList, shootName } from '@/lib/shoots';
+import { shootScreenHref } from '@/lib/studio-nav';
+import {
+  api,
+  DRAFTABLE_RULES,
+  type Location,
+  type Shoot,
+  type SpecFact,
+} from '../../../../lib/api';
+import {
+  daysUntil,
+  deadlineTone,
+  errorMessage,
+  labelIn,
+  optionsIn,
+  str,
+} from '../../../../lib/forms';
+
+/**
+ * «TRÁMITES» since #338 (the address is still `/operaciones`: it is in mails,
+ * notices and bookmarks, and an internal identifier does not move over a
+ * change of label — the rule #235 applied to `/dossier`).
+ *
+ * The owner, 2026-09-30, split the shoot into screens reached from the rail:
+ * the paper stayed here —the filings with their deadlines, the normative
+ * checklist, the communication to Interior, the flight manual, who signs and
+ * the assistant's briefing— and the AIRSPACE half (the map and its zones, the
+ * operation's height and slot, NOTAM, obstacles, aerodromes, VOLMET) moved
+ * whole to «Sitio y espacio aéreo» (`/sitio`). So this page no longer asks
+ * ENAIRE in its render, which was 8,75 s of p95 in production before a byte.
+ *
+ * What follows is the history of the page both halves came from.
+ *
+ * OPERACIONES: legalising the flight (F4 of the redesign, the split asked for
+ * on 2026-08-03 because the single 1.278-line record was unmanageable).
+ *
+ * Everything that decides whether the flight IS legal lives here: permits with
+ * their deadlines, the operation data the MIR asks for, the whole airspace
+ * (zones, NOTAM, obstacles, aerodromes), the normative checklist and the
+ * assistant's briefing. Production —gear, weather, field checklist, moving the
+ * shoot— stays in the shoot's record. The sections were moved LITERALLY: every
+ * piece of safety copy (fail-closed, attributions, «no significa despejado») is
+ * here word for word.
+ *
+ * ── Bento grid (issue #100, 2026-08-12) ─────────────────────────────────────
+ *
+ * Before this there were two columns and the right-hand one was everything.
+ * Measured in the browser with a shoot loaded: the side column gave **4.238 px
+ * against 1.398 px** of the main one, that is, 62% of the page had half a
+ * screen empty on the left while the airspace —the safety part— was squeezed
+ * into 380 px. Its `lg:sticky` **fixed nothing**: an element taller than its
+ * container has no room to scroll, so the «fija» bar had not been one for a
+ * long time.
+ *
+ * What decided the split is NOT the size of each block, it is **what is read
+ * against what**. The two pairs the issue names were half a page apart,
+ * measured: the maximum height (`#max_height_m`) came out at 4.501 px and the
+ * four «Te afecta a 118 m» it produces at 1.705–1.973 px — **2.528 px of
+ * scroll between the number and its consequence**; and the NOTAM window, 1.790
+ * px from the hour that filters it. Hence `// 03 · La operación` is stuck to
+ * the map, and NOTAM and Obstáculos on the next row: the field that changes the
+ * verdict and the verdict are seen at once.
+ *
+ * The size IS decided by the hierarchy: what says «hoy no vueles»
+ * —impediments and expired deadlines— goes full width above the grid, and the
+ * map, which is how one sees whether the point falls in a UAS zone, is the
+ * biggest piece of the first row.
+ *
+ * ── The language of the screen (issue #226, the studio's phase 2) ───────────
+ *
+ * The same `locale` that decides the number convention decides the WORDS, and
+ * it comes from the SESSION rather than from the address: `/studio` carries no
+ * locale prefix and must not. What this screen says of its own it reads from
+ * the catalogue; what a server hands it —a permit's title and authority, an
+ * error's `detail`, a NOTAM's text, an attribution, a location's name— it
+ * prints as it arrives, because a page that re-words a server sentence is a
+ * second authority on what happened. The assistant's five words travel to the
+ * browser as `data-` attributes for the reason written beside the script.
+ */
+const token = Astro.locals.session.token;
+/** In what convention this person writes numbers (issue #226, migration 0096).
+ *  From the SESSION, and it goes to BOTH halves of the journey: `num()` on the
+ *  way in and `formatNumber()`/`formatDecimals()` on the way out. Half of it is
+ *  worse than none — a value painted in one convention and read back in another
+ *  is #178 again. See the header of `equipo/index.astro`. */
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioOperations');
+const { id } = Astro.params;
+let error: string | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const intent = str(fd, 'intent');
+  try {
+    if (intent === 'checklist') {
+      await api.patch(
+        `/v1/shoots/${id}/checklist/${str(fd, 'item_id')}?state=${str(fd, 'state')}`,
+        {},
+        token,
+      );
+    }
+    if (intent === 'permit') {
+      await api.patch(
+        `/v1/shoots/${id}/permits/${str(fd, 'request_id')}`,
+        {
+          status: str(fd, 'status'),
+          reference: str(fd, 'reference') || null,
+          notes: str(fd, 'notes') || null,
+        },
+        token,
+      );
+    }
+    if (intent === 'evaluate') {
+      await api.post(`/v1/shoots/${id}/evaluate`, {}, token);
+    }
+    return Astro.redirect(`/studio/rodajes/${id}/operaciones?ok=${intent}`);
+  } catch (e) {
+    error = errorMessage(e, locale);
+  }
+}
+
+let shoot: Shoot;
+try {
+  shoot = await api.get<Shoot>(`/v1/shoots/${id}`, token);
+} catch (e) {
+  // Failing to OPEN a shoot is not a deletion. See `backToShootList`.
+  return Astro.redirect(backToShootList(e, locale));
+}
+
+const location = await api
+  .get<Location>(`/v1/locations/${shoot.location_id}`, token)
+  .catch(() => null);
+const coords =
+  location != null && location.lat != null && location.lon != null
+    ? { lat: location.lat, lon: location.lon }
+    : null;
+
+const dms = coords ? `${toDMS(coords.lat, true)} ${toDMS(coords.lon, false)}` : null;
+
+const today = new Date();
+
+// Blocking rules are impediments, not procedures: the operation as planned is
+// not legal. They are shown apart, above everything, and never as a checklist
+// task. Mixing them into the paperwork would read as "one more form to file".
+const BLOCKING_CODES = new Set(['URBAN_CLASS_MARKING']);
+const active = shoot.permit_requests.filter((p) => p.status !== 'NOT_REQUIRED');
+const blockers = active.filter((p) => BLOCKING_CODES.has(p.rule_code));
+const permits = active.filter((p) => !BLOCKING_CODES.has(p.rule_code));
+// A shoot with no drone gets the most restrictive permit set (the engine fails
+// closed on unknown weight), so the UI has to explain why.
+const noDrone = !shoot.equipment.some(
+  (e) => e.category === 'DRONE_FPV' || e.category === 'DRONE_STAB',
+);
+const openPermits = permits.filter((p) => p.status === 'PENDING');
+const overdue = openPermits.filter((p) => p.deadline && daysUntil(p.deadline, today) < 0);
+
+/* Where the data all this was decided with comes from.
+ *
+ * An aircraft does NOT have to be in our catalogue (#78) — an old drone or a
+ * home-built rig flies just the same. But then the weight and the class are put
+ * in by its owner, and those are exactly the two numbers that decide whether the
+ * filing to Interior is needed or the operation is ruled out outright in a city.
+ * The verdict stays the same; what changes is what it leans on, and that is said.
+ *
+ * Same discipline as a spot's GIS verdict and as the corpus citations:
+ * credibility is the attribution, not the adjective.
+ */
+const listar = (facts: SpecFact[]) => {
+  const t = facts.map((f) => copy.factLabels[f] ?? f);
+  return t.length <= 1 ? (t[0] ?? '') : `${t.slice(0, -1).join(', ')}${copy.factsAnd}${t.at(-1)}`;
+};
+// The aircraft whose data we have not verified, by name and surname: without
+// this, «el peso no está verificado» forces a guess as to which of the three.
+const unverifiedAircraft = shoot.equipment.filter(
+  (e) =>
+    (e.category === 'DRONE_FPV' || e.category === 'DRONE_STAB') && e.specs_source !== 'CATALOG',
+);
+
+const permitItems = shoot.checklist_items.filter((c) => c.section === 'PERMITS');
+const doneP = permitItems.filter((c) => c.state === 'DONE').length;
+const totalP = permitItems.length;
+
+const enaireUrl = 'https://drones.enaire.es/';
+const permitTone = (s: string) =>
+  s === 'APPROVED' ? 'ok' : s === 'REJECTED' ? 'warn' : s === 'SUBMITTED' ? 'accent' : 'default';
+
+/* The crew of #114, on the screen that files the paperwork.
+ *
+ * Nobody is assigned HERE —that is done on the shoot's record, which is where
+ * the roll and the dropdown are—, but who flies IS said, because **the prior
+ * filing is submitted in the name of one specific person** and this is the
+ * screen it is submitted from. Before this, Operaciones did not read
+ * `shoot.crew` once: the MIR form could be opened with two pilots assigned,
+ * none of them marked as the signatory and one of them with no competency
+ * certificate, without any of that being mentioned.
+ *
+ * The gaps NAME the person, which is the rule #114 left written down: a
+ * «falta algo» with two pilots in front of you tells nobody what to do.
+ */
+const pilots = shoot.crew.filter((c) => c.role === 'PILOT');
+const signer = shoot.crew.find((c) => c.signs) ?? null;
+const pilotsWithoutCert = pilots.filter((c) => !c.competency_cert);
+
+/* One card of the grid. Its own hairline on each: the `gap-px bg-border` trick
+ * paints grey every gap no card takes up, and here the number of cards is
+ * decided by ENAIRE and by the shoot's data. See
+ * `DESIGN.md`.
+ *
+ * Padding drops to `p-4` on mobile: stacked at 375 px the twelve cards are
+ * twelve full widths, so every pixel of padding is paid for twice and on the
+ * screen with the least height. */
+const TILE = 'border border-border bg-card p-4 sm:p-5';
+/** The assistant: one paragraph and one button, beside who signs (#338). */
+const spanAsistente = 'md:col-span-2 xl:col-span-3';
+const name = shootName(shoot);
+---
+
+<Studio title={`${name} · ${copy.title}`} section="rodajes" shoot={{ id: shoot.id, name, screen: 'tramites' }}>
+  <ShootHeader shoot={shoot} screen="tramites" />
+  <p class="mt-6 max-w-[75ch] text-sm text-muted-foreground">
+    {copy.leadBefore}{' '}
+    <a href={shootScreenHref(shoot.id, 'sitio')} data-astro-prefetch="false" class="text-foreground underline underline-offset-4">{copy.leadLinkLabel}</a>{copy.leadAfter}
+  </p>
+
+  {/* The status strip — its filings' half (#338; the airspace half is on «Sitio».
+      The side bar was made sticky back in the day so it would not be lost on
+      the way down, and measured on 2026-08-12 it had long since stopped fixing
+      anything: `position: sticky` on an element taller than its container has
+      no travel. What really had to be kept in view on the way down was not a
+      whole column, it was the VERDICT — how many impediments, how many expired
+      deadlines, how many zones reach you and with what height and what window
+      all of that was computed. That fits on one line, and one line really can
+      be pinned. It queries nothing: it sums up what is already computed.
+
+      Measured at 375 px, the long wording took 160 px of 812, that is, 20% of
+      the screen where it is needed most, so the sentence gets shorter and the
+      `ml-auto` only comes in from `sm` up: on a phone the height and the window
+      flow on the same line instead of forcing one of their own. What is NOT
+      done is hiding chips on mobile — what is lost from view on the way down is
+      exactly what this exists to keep. */}
+  <div
+    class="sticky top-0 z-20 -mx-6 mt-6 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-border bg-background/95 px-6 py-2.5 backdrop-blur"
+  >
+    {blockers.length > 0 && <Tag tone="warn" label={`${blockers.length} ${blockers.length === 1 ? copy.strip.impedimentOne : copy.strip.impedimentMany}`} />}
+    {overdue.length > 0 && <Tag tone="warn" label={`${overdue.length} ${overdue.length === 1 ? copy.strip.overdueOne : copy.strip.overdueMany}`} />}
+    <span class="text-meta text-muted-foreground">
+      {openPermits.length > 0
+        ? `${openPermits.length} ${copy.strip.toFile}`
+        : permits.length > 0
+          ? `${permits.length} ${copy.strip.inProgress}`
+          : copy.strip.nothingComputed}
+    </span>
+  </div>
+
+  {error && <p class="mt-6 border border-destructive p-3 font-mono text-sm text-destructive">{error}</p>}
+
+  {
+    blockers.length > 0 && (
+      <div class="mt-6 border-2 border-destructive p-5">
+        {/* «Requisitos que no cumple» and NOT «no es legal»: what the engine
+            checks are rules against this date, this location, this height and
+            this aircraft, and that can be stated whole. The ruling on legality
+            we do not give —the manual de vuelo's disclaimer says so— and here
+            the same sentence as there is used so that the screen and the paper
+            do not contradict. The long why is in `dossier.py::_estado`. */}
+        <p class="font-mono text-sm uppercase tracking-[0.12em] text-destructive">
+          {copy.blockers.title}
+        </p>
+        {blockers.map((b) => (
+          <>
+            <p class="mt-3 text-foreground">{b.title}</p>
+            {/* Here more than anywhere else: this is not paperwork, it is a «no
+                puedes volar», and it leans on a datum its owner may have typed
+                in. Whoever reads an impediment has a right to know what it
+                stands on before changing the aircraft or the location. */}
+            {b.unverified_inputs.length > 0 && (
+              <p class="mt-2 text-sm text-muted-foreground">
+                {copy.blockers.leansOnBefore}{' '}
+                <span class="text-foreground">{listar(b.unverified_inputs)}</span>{copy.blockers.leansOnAfter}
+              </p>
+            )}
+          </>
+        ))}
+        <p class="mt-3 text-sm text-muted-foreground">
+          {copy.blockers.notPaperwork}
+        </p>
+      </div>
+    )
+  }
+
+  {
+    overdue.length > 0 && (
+      <p class="mt-6 border border-destructive p-4 font-mono text-sm uppercase text-destructive">
+        {overdue.length === 1
+          ? copy.overdueBanner.one
+          : `${overdue.length} ${copy.overdueBanner.manyAfter}`}
+      </p>
+    )
+  }
+
+
+  {/* The grid.
+      `gap-4` with the hairline on EACH card, never `gap-px bg-border`: the
+      number of cards is decided by ENAIRE (zones, NOTAM, obstacles) and by the
+      shoot's data, so every gap no card took up would come out grey. It is the
+      anti-pattern that has already bitten twice (`DESIGN.md`), and a bento grid
+      with conditional cards is the worst case: the gap is not half a row, it
+      can be a whole row.
+      `items-start`: the cards measure what their content measures. Stretching
+      them to the row's height would force a scroll inside the card, and a list
+      of NOTAM silently cut short is exactly the failure this screen cannot
+      afford.
+      No `grid-flow-dense`: the DOM order is the stacked order on mobile, and
+      that order is a safety decision. */}
+  <div class="mt-10 grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-6">
+
+    {/* // 01 · The filings. Full width because it is the longest list on the
+        screen and because that way each row fits on one line —code and title on
+        the left, deadline and status on the right, the action underneath—
+        instead of stacking inside a 380 px column. */}
+    <section id="permisos" class={`${TILE} col-span-full scroll-mt-24`}>
+        <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+          <Kicker n="01" label={copy.permits.label} />
+          <form method="POST">
+            <input type="hidden" name="intent" value="evaluate" />
+            <button type="submit" class={studioButtonVariants({ variant: 'row' })}>
+              {copy.permits.recalculate}
+            </button>
+          </form>
+        </div>
+
+        <p class="mt-3 max-w-[70ch] text-sm text-muted-foreground">
+          {copy.permits.leadBefore}
+          <strong class="text-foreground">{copy.permits.leadStrong}</strong>{copy.permits.leadMiddle}{' '}
+          <a
+            href={enaireUrl}
+            target="_blank"
+            rel="noopener"
+            class="text-foreground underline decoration-line underline-offset-4 hover:decoration-fg"
+            >ENAIRE Drones</a
+          >{copy.permits.leadAfter}
+        </p>
+
+        {
+          /* No drone assigned: the engine cannot know the weight, so it assumes
+             the most restrictive case rather than dropping requirements. Say so,
+             or the extra paperwork looks like a bug. */
+          noDrone && (
+            <p class="mt-6 border border-destructive p-4 text-sm text-muted-foreground">
+              <span class="font-mono text-sm uppercase tracking-[0.12em] text-destructive">
+                {copy.permits.noDroneTitle}
+              </span>
+              <span class="mt-2 block">
+                {copy.permits.noDroneBefore}{' '}
+                <a href={`${shootScreenHref(shoot.id, 'equipo')}#equipo`} class="text-foreground">
+                  {copy.permits.noDroneLinkLabel}
+                </a>{' '}
+                {copy.permits.noDroneAfter}
+              </span>
+            </p>
+          )
+        }
+
+        {
+          /* Once and up top, as well as on each filing: a datum from the
+             operator can PREVENT a rule from firing —a hand-typed class removes
+             the urban impediment— and then there would be no filing to hang the
+             notice on. The border is not `destructive`: entering your own gear
+             is not an error, it is what has to be possible. */
+          shoot.unverified_specs.length > 0 && (
+            <div class="mt-6 border border-border bg-background p-4">
+              <p class="text-meta text-muted-foreground">
+                {copy.permits.dataOriginLabel}
+              </p>
+              <p class="mt-2 text-sm text-muted-foreground">
+                {copy.permits.dataOriginBefore}{' '}
+                <span class="text-foreground">{listar(shoot.unverified_specs)}</span>{' '}
+                {copy.permits.dataOriginAfter}
+              </p>
+              {unverifiedAircraft.length > 0 && (
+                <ul class="mt-3 space-y-1">
+                  {unverifiedAircraft.map((e) => (
+                    <li class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                      {`${e.brand ?? ''} ${e.model}`.trim()} ·{' '}
+                      {e.weight_g ? `${e.weight_g} g` : copy.permits.noWeight} ·{' '}
+                      {e.eas_class ?? copy.permits.noClassRecorded} ·{' '}
+                      {e.specs_source === 'USER' ? copy.permits.ownFigures : copy.permits.originNotRecorded}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p class="mt-3 text-sm text-muted-foreground">
+                <a href="/studio/equipo" class="text-foreground">{copy.permits.reviewGearLinkLabel}</a>{' '}
+                {copy.permits.reviewGearAfter}
+              </p>
+            </div>
+          )
+        }
+
+        {
+          permits.length === 0 ? (
+            <p class="mt-6 border border-dashed border-border p-6 font-mono text-sm uppercase text-muted-foreground">
+              {copy.permits.noneApplicable}
+            </p>
+          ) : (
+            /* `divide-y` and not `space-y-px bg-border`: the hairline painted
+               with the container's background is `DESIGN.md`'s anti-pattern,
+               and here the container is already `bg-card` on top of that. */
+            <div class="mt-6 divide-y divide-border border-t border-border">
+              {permits.map((p) => {
+                const overdueHere = p.status === 'PENDING' && p.deadline && daysUntil(p.deadline, today) < 0;
+                return (
+                  <article class="py-5">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                      <div class="min-w-0">
+                        <span class="text-meta text-muted-foreground">
+                          {p.rule_code}
+                        </span>
+                        <h3 class="mt-1 text-base normal-case">{p.title}</h3>
+                        <p class="mt-1 text-sm text-muted-foreground">{p.authority}</p>
+                        {/* Frozen on the row when it was computed, not redone
+                            on read: this filing is looked at days later, and a
+                            warning that changes on its own under whoever is
+                            acting on it is worse than not having it. */}
+                        {p.unverified_inputs.length > 0 && (
+                          <p class="mt-2 text-sm text-muted-foreground">
+                            {copy.permits.leansOnBefore}{' '}
+                            <span class="text-foreground">{listar(p.unverified_inputs)}</span>{copy.permits.leansOnAfter}
+                          </p>
+                        )}
+                      </div>
+                      <div class="flex shrink-0 flex-wrap items-center gap-2">
+                        {p.deadline && (
+                          <Tag
+                            tone={deadlineTone(p.deadline, today)}
+                            label={
+                              overdueHere
+                                ? `${copy.permits.expiredOn} ${p.deadline}`
+                                : `${copy.permits.dueBy} ${p.deadline}`
+                            }
+                          />
+                        )}
+                        <Tag tone={permitTone(p.status)} label={labelIn('permitStatuses', p.status, locale)} />
+                      </div>
+                    </div>
+
+                    {/* The action taken on a pending procedure is almost always
+                        the same one, so it is a single button rather than a form
+                        to fill in. Everything else lives behind "detalle". */}
+                    <div class="mt-4 flex flex-wrap items-center gap-3">
+                      {p.status === 'PENDING' && (
+                        <form method="POST">
+                          <input type="hidden" name="intent" value="permit" />
+                          <input type="hidden" name="request_id" value={p.id} />
+                          <input type="hidden" name="status" value="SUBMITTED" />
+                          <button type="submit" class="btn-line">{copy.permits.markFiled}</button>
+                        </form>
+                      )}
+                      {p.status === 'SUBMITTED' && (
+                        <form method="POST">
+                          <input type="hidden" name="intent" value="permit" />
+                          <input type="hidden" name="request_id" value={p.id} />
+                          <input type="hidden" name="status" value="APPROVED" />
+                          <button type="submit" class="btn-line">{copy.permits.markApproved}</button>
+                        </form>
+                      )}
+                      {DRAFTABLE_RULES.has(p.rule_code) && p.status !== 'APPROVED' && (
+                        <a
+                          href={`/studio/rodajes/${id}/correo?tramite=${p.id}`}
+                          class={studioButtonVariants({ variant: p.status === 'PENDING' ? 'default' : 'outline' })}
+                        >
+                          {p.rule_code === 'CTR_COORDINATION' ? copy.permits.draftPortal : copy.permits.draftEmail}
+                        </a>
+                      )}
+                      {p.reference && (
+                        <span class="font-mono text-sm text-muted-foreground">{copy.permits.referencePrefix} {p.reference}</span>
+                      )}
+                    </div>
+
+                    <details class="mt-4 border-t border-border pt-4">
+                      <summary class="cursor-pointer font-mono text-sm uppercase text-muted-foreground hover:text-foreground">
+                        {copy.permits.detailSummary}
+                      </summary>
+                      <form method="POST" class="mt-4 grid gap-4 md:grid-cols-4">
+                        <input type="hidden" name="intent" value="permit" />
+                        <input type="hidden" name="request_id" value={p.id} />
+                        <div>
+                          <label for={`st-${p.id}`}>{copy.permits.statusLabel}</label>
+                          <select id={`st-${p.id}`} name="status">
+                            {optionsIn('permitStatuses', locale).map(([value, label]) => (
+                              <option value={value} selected={p.status === value}>
+                                {label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label for={`ref-${p.id}`}>{copy.permits.referenceLabel}</label>
+                          <input id={`ref-${p.id}`} name="reference" value={p.reference ?? ''} />
+                        </div>
+                        <div class="md:col-span-2">
+                          <label for={`nt-${p.id}`}>{copy.permits.notesLabel}</label>
+                          <input id={`nt-${p.id}`} name="notes" value={p.notes ?? ''} />
+                        </div>
+                        <div class="md:col-span-4">
+                          <button type="submit" class="btn-line">{copy.permits.save}</button>
+                        </div>
+                      </form>
+                    </details>
+                  </article>
+                );
+              })}
+            </div>
+          )
+        }
+
+    </section>
+
+    {/* // 02 · The checklist of the filings above, right underneath them. */}
+    <section class={`${TILE} md:col-span-1 xl:col-span-2`}>
+      <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+        <Kicker n="02" label={copy.checklist.label} />
+        <span class="font-mono text-sm text-muted-foreground">{doneP}/{totalP}</span>
+      </div>
+      {/* With no filings there is nothing to tick, and this used to paint a
+          0/0 over an empty `<ul>` with its top hairline — a list-shaped box
+          with no list and no sentence, directly under `// 06`, which does say
+          out loud that nothing applies. The empty state names where these
+          points come from and offers the only action that can fill them:
+          recalculating, which is the same POST `// 06` carries. It states
+          nothing about the flight itself (#223): «no ha salido ningún trámite»
+          is a fact about our catalogue and these data, not a permission. */}
+      {totalP === 0 ? (
+        <EmptyState
+          class="mt-4"
+          title={copy.checklist.emptyTitle}
+          description={copy.checklist.emptyBody}
+        >
+          <form method="POST">
+            <input type="hidden" name="intent" value="evaluate" />
+            <button type="submit" class="btn-line">
+              {copy.checklist.emptyCta}
+            </button>
+          </form>
+        </EmptyState>
+      ) : (
+      <ul class="mt-4 divide-y divide-border border-t border-border">
+        {
+          permitItems.map((item) => (
+            <li class="flex items-center justify-between gap-4 py-3">
+              <span
+                class={
+                  item.state === 'DONE'
+                    ? 'text-muted-foreground line-through'
+                    : item.state === 'N_A'
+                      ? 'text-muted-foreground'
+                      : ''
+                }
+              >
+                {item.label}
+              </span>
+              <form method="POST" class="flex shrink-0 gap-2">
+                <input type="hidden" name="intent" value="checklist" />
+                <input type="hidden" name="item_id" value={item.id} />
+                <input type="hidden" name="state" value={item.state === 'DONE' ? 'TODO' : 'DONE'} />
+                <button type="submit" class={studioButtonVariants({ variant: 'row' })}>
+                  {item.state === 'DONE' ? copy.checklist.done : copy.checklist.mark}
+                </button>
+              </form>
+            </li>
+          ))
+        }
+      </ul>
+      )}
+    </section>
+
+    {/* // 03 · The prior communication to Interior (the MIR form): the
+        coordinates in DMS the form asks for, the region and the form itself.
+        It was the lower half of «La operación», which stayed beside the map on
+        «Sitio y espacio aéreo» (#338). */}
+    <section class={`${TILE} md:col-span-1 xl:col-span-2`}>
+      <Kicker n="03" label={copy.operation.interiorLabel} />
+      <div>
+        {/* The deadline is not asserted bare: it says where it comes from and
+            links to the catalogue, which is where it lives with its source and
+            its review date. A loose number on a screen reads as our own ruling
+            (issue #223). */}
+        <p class="mt-3 text-sm text-muted-foreground">
+          {copy.operation.interiorBefore}{' '}
+          <a href="/studio/normativa" class="text-foreground underline">
+            {copy.operation.interiorLinkLabel}
+          </a>{' '}
+          {copy.operation.interiorAfter}
+        </p>
+        {
+          dms && (
+            <p class="mt-3 font-mono text-sm text-muted-foreground">
+              {copy.operation.coordinatesLabel} <span class="text-foreground">{dms}</span>
+            </p>
+          )
+        }
+        <a href={MIR_FORM_URL} target="_blank" rel="noopener" class="btn-line mt-4 inline-block">
+          {copy.operation.openMirForm}
+          <span aria-hidden="true">↗</span>
+        </a>
+      </div>
+      <p class="mt-4 font-mono text-xs text-muted-foreground">
+        {copy.operation.regionLabel}{' '}
+        {location?.region ? (
+          <span class="text-foreground">{location.region}</span>
+        ) : (
+          <a href="/studio/localizaciones" class="text-foreground">{copy.operation.regionLinkLabel}</a>
+        )}
+      </p>
+    </section>
+
+    {/* // 04 · The manual de vuelo. The physical output of everything above.
+        Here and not only on the record: whoever is looking at the filings is
+        the one who is going to need the paper. The route is still `/dossier` —
+        an internal identifier, issue #235. */}
+    <section class={`${TILE} md:col-span-1 xl:col-span-2`}>
+      <Kicker n="04" label={copy.flightManual.label} />
+      <p class="mt-3 text-sm text-muted-foreground">
+        {copy.flightManual.lead}
+      </p>
+      <a href={`/studio/rodajes/${shoot.id}/dossier`} class="btn-primary mt-4 inline-block">
+        {copy.flightManual.download}
+      </a>
+    </section>
+
+    {/* // 05 · Who flies and under what number. #114 brought several pilots,
+        observers and the outside operator, and this screen —the one that files
+        the prior notice— read none of that. Assigning is DONE on the shoot's
+        record, which is where the roll is; here it is said, because the filing
+        is submitted in the name of one specific person. */}
+    <section class={`${TILE} md:col-span-2 xl:col-span-3`}>
+      <Kicker n="05" label={copy.crew.label} />
+      {
+        shoot.crew.length === 0 ? (
+          <p class="mt-3 text-sm text-muted-foreground">
+            {copy.crew.noCastBefore}{' '}
+            <a href="/studio/mir" class="text-foreground">{copy.crew.noCastLinkLabel}</a>{copy.crew.noCastAfter}
+          </p>
+        ) : (
+          <ul class="mt-4 divide-y divide-border border-t border-border">
+            {shoot.crew.map((c) => (
+              <li class="py-3">
+                <p class="text-sm text-foreground">
+                  {c.name}
+                  {c.signs && (
+                    <span class="ml-2 text-meta text-muted-foreground">{copy.crew.signs}</span>
+                  )}
+                </p>
+                <p class="mt-1 text-meta text-muted-foreground">
+                  {labelIn('crewRoles', c.role, locale)}
+                  {c.doc_number && ` · ${c.doc_number}`}
+                </p>
+                {/* The gap NAMES the person: with two pilots in front of you, a
+                    «falta un certificado» tells nobody what to do. */}
+                {c.role === 'PILOT' && !c.competency_cert && (
+                  <p class="mt-1 text-sm text-destructive">
+                    {copy.crew.noCertificate}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+        )
+      }
+
+      {
+        pilots.length > 1 && !signer && (
+          <p class="mt-4 border-l-2 border-destructive py-1 pl-3 text-sm text-muted-foreground">
+            {copy.crew.noSignerBefore} {pilots.length} {copy.crew.noSignerAfter}
+          </p>
+        )
+      }
+
+      {/* Flying under another operator's number changes who answers to the
+          authority, so it is said on the filing screen and not only in the PDF.
+          By default it is you; what is here is the exception. */}
+      <p class="mt-4 border-t border-border pt-4 text-sm text-muted-foreground">
+        {
+          shoot.operator_name
+            ? `${copy.crew.operatorBefore} ${shoot.operator_name}${shoot.operator_registration ? ` (${shoot.operator_registration})` : ''}${copy.crew.operatorAfter}`
+            : copy.crew.ownRegistration
+        }
+      </p>
+
+      <a
+        href={`${shootScreenHref(shoot.id, 'equipo')}#tripulacion`}
+        class="btn-line mt-4 inline-block"
+      >
+        {pilotsWithoutCert.length > 0 || (pilots.length > 1 && !signer)
+          ? copy.crew.fixTheCast
+          : copy.crew.changeTheCast}
+      </a>
+    </section>
+
+    {/* // 06 · The assistant, last: it explains, it does not decide.
+        Its five words travel as `data-` attributes because the script below is
+        a module of the BROWSER: an island that imported the catalogue would
+        drag `es.ts` and `en.ts` into the client bundle, page copy included, and
+        property lookups do not tree-shake. Same decision as the studio chrome's
+        three islands, one size down. */}
+    <section
+      id="briefing"
+      data-shoot-id={shoot.id}
+      data-copy-preliminary={copy.assistant.preliminary}
+      data-copy-sources={copy.assistant.sources}
+      data-copy-generating={copy.assistant.generating}
+      data-copy-failed={copy.assistant.failed}
+      data-copy-unexpected={copy.assistant.unexpected}
+      class={`${TILE} ${spanAsistente}`}
+    >
+      <Kicker n="06" label={copy.assistant.label} />
+      <p class="mt-3 max-w-[70ch] text-sm text-muted-foreground">
+        {copy.assistant.leadBefore}
+        <strong class="text-foreground">{copy.assistant.leadStrong}</strong>{copy.assistant.leadAfter}
+      </p>
+
+      <button type="button" data-briefing-btn class="btn-line mt-4">
+        {copy.assistant.cta}
+      </button>
+
+      <div data-briefing-out hidden class="mt-6"></div>
+    </section>
+  </div>
+</Studio>
+
+{/* The briefing is a generation, not a mutation: fetched live from the
+    same-origin proxy so it renders in place without reloading the page or
+    re-POSTing on refresh. All rendering uses textContent — the answer and
+    citations are never trusted as HTML. */}
+<script>
+  type Citation = {
+    n: number;
+    source: string;
+    title: string;
+    url: string | null;
+    doc_type: string | null;
+    vintage: string | null;
+  };
+  type Briefing = {
+    answer: string;
+    backend: string;
+    citations: Citation[];
+    disclaimer: string;
+  };
+
+  const root = document.getElementById('briefing');
+  const btn = root?.querySelector<HTMLButtonElement>('[data-briefing-btn]');
+  const out = root?.querySelector<HTMLElement>('[data-briefing-out]');
+  const shootId = root?.dataset.shootId;
+
+  /* The five words this script writes, in the account's language.
+   *
+   * They arrive as attributes and NOT through an import: a client module that
+   * imports the message catalogue drags both locales into the browser's bundle,
+   * page copy included, and property lookups do not tree-shake. The fallback is
+   * the empty string on purpose — a missing attribute is a bug of the markup
+   * above, not a language to guess at. */
+  const words = {
+    preliminary: root?.dataset.copyPreliminary ?? '',
+    sources: root?.dataset.copySources ?? '',
+    generating: root?.dataset.copyGenerating ?? '',
+    failed: root?.dataset.copyFailed ?? '',
+    unexpected: root?.dataset.copyUnexpected ?? '',
+  };
+
+  function el(tag: string, cls: string, text?: string): HTMLElement {
+    const node = document.createElement(tag);
+    node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function show(node: HTMLElement) {
+    if (!out) return;
+    out.replaceChildren(node);
+    out.hidden = false;
+  }
+
+  function renderBriefing(data: Briefing) {
+    const box = el('div', 'border border-border bg-card p-6 space-y-5');
+
+    if (data.backend === 'stub') {
+      box.append(el('p', 'text-meta text-muted-foreground', words.preliminary));
+    }
+
+    box.append(el('div', 'text-sm leading-relaxed text-foreground whitespace-pre-line', data.answer));
+
+    if (data.citations.length) {
+      const cites = el('div', 'space-y-2 border-t border-border pt-4');
+      cites.append(el('p', 'text-meta text-muted-foreground', words.sources));
+      for (const c of data.citations) {
+        const meta = [c.source, c.doc_type, c.vintage].filter(Boolean).join(' · ');
+        const line = el('p', 'text-sm text-muted-foreground');
+        line.append(el('span', 'font-mono text-foreground', `[${c.n}] `));
+        if (c.url) {
+          const a = document.createElement('a');
+          a.href = c.url;
+          a.target = '_blank';
+          a.rel = 'noopener';
+          a.className = 'text-foreground underline decoration-line underline-offset-4 hover:decoration-fg';
+          a.textContent = c.title;
+          line.append(a);
+        } else {
+          line.append(el('span', 'text-foreground', c.title));
+        }
+        if (meta) line.append(el('span', 'text-muted-foreground', `  ${meta}`));
+        cites.append(line);
+      }
+      box.append(cites);
+    }
+
+    box.append(
+      el('p', 'border-t border-border pt-4 font-mono text-sm text-muted-foreground', data.disclaimer),
+    );
+    show(box);
+  }
+
+  function renderState(cls: string, text: string) {
+    show(el('p', `border border-border p-4 font-mono text-sm ${cls}`, text));
+  }
+
+  btn?.addEventListener('click', async () => {
+    if (!shootId) return;
+    btn.disabled = true;
+    renderState('text-muted-foreground', words.generating);
+    try {
+      const res = await fetch(`/studio/rodajes/${shootId}/briefing`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? words.failed);
+      renderBriefing(data as Briefing);
+    } catch (e) {
+      renderState('text-destructive border-destructive', e instanceof Error ? e.message : words.unexpected);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+</script>

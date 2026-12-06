@@ -1,0 +1,205 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import MeridianAction from '@/components/MeridianAction.astro';
+import LogStream from '@/components/mockups/log-stream';
+import WatchAlert from '@/components/mockups/watch-alert';
+import CtaFinal from '@/components/sections/home/CtaFinal.astro';
+import MobileApp from '@/components/sections/home/MobileApp.astro';
+import Asistente from '@/components/sections/producto/Asistente';
+import Embudo from '@/components/sections/producto/Embudo.astro';
+import ParaQuien from '@/components/sections/producto/ParaQuien.astro';
+import Superficies, { type SurfaceFigures } from '@/components/sections/producto/Superficies';
+import { SIGNUP_CTA } from '@/lib/alta';
+import { getFunnelZones } from '@/lib/gis-funnel';
+import { isDraftLocale, type Locale, pathIn } from '@/lib/i18n';
+import { CATALOGUE, chromeFor, copyFor, sharedFor } from '@/lib/i18n/messages';
+import { getStats, miles } from '@/lib/stats';
+
+/**
+ * `/producto`: el recorrido de un rodaje real, de la localización al portfolio.
+ * Con su copia en el catálogo desde la #226 (fase de páginas, segundo bocado).
+ *
+ * Los mockups son los de Meridian reetiquetados con la semántica de Aerset —
+ * el log-stream es la traza de lo que el motor hace al evaluar un rodaje, y el
+ * reloj es el aviso de caducidad. Estático salvo las tres islas de secciones:
+ * aquí no se monta ninguna más mientras no haya comportamiento.
+ *
+ * ## Lo que la desbloqueó: la CITA se queda en castellano
+ *
+ * El primer bocado dejó esta página fuera por una razón concreta: la sección
+ * del asistente CITA la norma, y una cita no entra en el catálogo —
+ * `test_i18n_frontier.py` la rechaza a propósito. **El dueño decidió el
+ * 2026-08-20 que el pasaje se cita en el idioma en que lo publicó su autoridad
+ * (#218) y que la prosa inglesa de alrededor lo dice.** El pasaje vive en
+ * `lib/quotations.ts`, la frase que lo explica es
+ * `product.assistant.assistantAsPublished` —vacía en castellano, donde no hay
+ * nada que explicar—, y la frontera sigue verde porque nada de esto pasa por el
+ * catálogo.
+ */
+interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+const t = copyFor(locale, 'product');
+const shared = sharedFor(locale);
+const signupLabel = chromeFor(locale).signupCta[SIGNUP_CTA.key];
+const draftNotice = isDraftLocale(locale) ? CATALOGUE[locale].draftNotice : '';
+
+// El tamaño del corpus lo cita el asistente, así que se pide a la API en vez
+// de escribirlo: crece cada vez que se indexa un documento nuevo.
+//
+// Y desde la #106 se pide una segunda cosa EN PARALELO: los polígonos que ENAIRE
+// publica de verdad sobre el punto del embudo. Las dos llamadas salen juntas
+// porque son independientes y encadenarlas sumaría su latencia al servidor —
+// medido contra la pila local, la de zonas tarda de 180 a 310 ms en frío y
+// prácticamente cero con la caché de la ruta caliente. Ninguna de las dos puede
+// tumbar la página: las dos devuelven `null` cuando hoy no se puede saber.
+const [stats, funnelZones] = await Promise.all([getStats(), getFunnelZones()]);
+
+/**
+ * Las cuatro cifras del cajetín del diorama, de la base.
+ *
+ * Se eligen las que hablan del TRABAJO PREVIO —lo que hay cargado antes de que
+ * llegue nadie—, porque eso es lo que la sección demuestra: las pantallas ya
+ * tienen contra qué contestar. Sin API se pasa lista vacía y el cajetín no se
+ * pinta: cuatro huecos con sus bordes se leen como un fallo de carga.
+ */
+const surfaceFigures: SurfaceFigures = stats
+  ? [
+      { value: miles(stats.reglas), label: t.figures.catalogueRows },
+      { value: miles(stats.aerodromos), label: t.figures.aerodromes },
+      { value: miles(stats.areas_protegidas), label: t.figures.protectedAreas },
+      { value: miles(stats.corpus_documentos), label: t.figures.documents },
+    ]
+  : [];
+---
+
+{/* `isPageHeading`: esta seccion abre la pagina, asi que su titular ES el `h1`
+    de `/producto`. Sin eso, sus cinco `h2` preceden al `h1` de mas abajo — el
+    orden de encabezados que midio la revision de SEO (geo-dossier, §6). Solo se
+    mueve la ETIQUETA: las clases no se tocan y la pagina se ve igual. */}
+<Superficies
+  ctaAlta={{ label: signupLabel, href: pathIn(locale, SIGNUP_CTA.href) }}
+  isPageHeading
+  client:visible
+  cifras={surfaceFigures}
+  reglas={stats ? miles(stats.reglas) : null}
+  copy={t.surfaces}
+  dashboard={shared.dashboard}
+  logStream={t.logStream}
+  watchAlert={t.watchAlert}
+/>
+
+<section class="container pt-16 pb-16">
+  {
+    draftNotice && (
+      <p class="border-warn/40 bg-warn/5 text-warn mb-10 rounded-lg border px-4 py-3 text-sm">
+        {draftNotice}
+      </p>
+    )
+  }
+  <p class="text-meta text-muted-foreground">// 01 · {t.journey.kicker}</p>
+  {/* `h2` y no `h1`: el `h1` de esta pagina lo abre `Superficies`, que va
+      arriba. Las clases se quedan tal cual — la jerarquia visual no cambia, y
+      esto sigue leyendose como el titular de su seccion. */}
+  <h2 class="font-display mt-4 max-w-[16ch] text-5xl leading-[0.95] tracking-tight text-balance md:text-7xl">
+    {t.journey.headingBefore} <span class="text-chrome">{t.journey.headingAccent}</span>
+  </h2>
+  <p class="text-muted-foreground mt-6 max-w-2xl text-base leading-relaxed md:text-lg">
+    {t.journey.lead}
+  </p>
+</section>
+
+<section class="container pb-16">
+  <div class="grid gap-10 lg:grid-cols-2 lg:items-center">
+    <div class="space-y-8">
+      {
+        t.journey.steps.slice(0, 2).map((p, i) => (
+          <div class="border-border border-l-2 pl-6">
+            <p class="text-meta text-muted-foreground">{String(i + 1).padStart(2, '0')}</p>
+            <h2 class="font-display mt-2 text-2xl tracking-tight md:text-3xl">{p.title}</h2>
+            <p class="text-muted-foreground mt-3 max-w-xl text-sm leading-relaxed">{p.text}</p>
+            <p class="text-meta-xs text-muted-foreground mt-3">{p.source}</p>
+          </div>
+        ))
+      }
+    </div>
+    {/* La traza REAL del motor: cada línea es un paso que el producto da de
+        verdad al evaluar un rodaje. Sección oscura para que el stream respire. */}
+    <div class="dark bg-background rounded-lg p-6 md:p-8">
+      <LogStream copy={t.logStream} />
+    </div>
+  </div>
+</section>
+
+<section class="border-border border-t">
+  <div class="container py-16">
+    <div class="grid gap-10 lg:grid-cols-2 lg:items-center">
+      <div class="dark bg-background order-last rounded-lg p-6 md:p-10 lg:order-first">
+        <WatchAlert copy={t.watchAlert} />
+      </div>
+      <div class="space-y-8">
+        {
+          t.journey.steps.slice(2).map((p, i) => (
+            <div class="border-border border-l-2 pl-6">
+              <p class="text-meta text-muted-foreground">{String(i + 3).padStart(2, '0')}</p>
+              <h2 class="font-display mt-2 text-2xl tracking-tight md:text-3xl">{p.title}</h2>
+              <p class="text-muted-foreground mt-3 max-w-xl text-sm leading-relaxed">{p.text}</p>
+              <p class="text-meta-xs text-muted-foreground mt-3">{p.source}</p>
+            </div>
+          ))
+        }
+        <div class="pl-6">
+          <MeridianAction href={pathIn(locale, '/extension')} variant="secondary">
+            {t.journey.extensionCta}
+          </MeridianAction>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+{/* El embudo va justo DETRÁS del recorrido porque abre su primer paso: ahí se
+    dice «el mapa te enseña si el punto cae en zona UAS» en una línea, y aquí se
+    enseña de dónde sale eso, capa por capa y con los datos de verdad de la
+    primera. Al entrar, la columna se renumera entera (`DESIGN.md`, #114): 01 el
+    recorrido, 02 el embudo, 03 «Para quién» y 04 el cierre.
+
+    La tabla de tipos de zona de ENAIRE se pasa DESDE AQUÍ y sale de
+    `replay.context.zoneKinds`, que es donde ya vive: `REQ_AUTHORIZATION` →
+    «Requiere autorización» es vocabulario del servicio de ENAIRE, no de esta
+    página, y una segunda copia en `product.*` sería el segundo sitio donde el
+    producto traduce lo mismo — exactamente lo que la #221 acabó de quitar de la
+    tabla de veredictos. Viaja como propiedad y no se importa desde la isla,
+    igual que las demás porciones del catálogo. */}
+<Embudo
+  aerodromes={stats ? miles(stats.aerodromos) : null}
+  copy={t.funnel}
+  locale={locale}
+  numeral="02"
+  protectedAreas={stats ? miles(stats.areas_protegidas) : null}
+  zoneKinds={copyFor(locale, 'replay').context.zoneKinds}
+  zones={funnelZones}
+/>
+
+{/* El asistente va DESPUÉS del recorrido a propósito: primero se entiende
+    qué decide el motor —que es lo auditable— y solo entonces aparece la IA,
+    que explica. Al revés parecería que contesta una IA y punto. */}
+<Asistente
+  client:visible
+  fragmentos={stats ? miles(stats.corpus_fragmentos) : null}
+  copy={t.assistant}
+/>
+
+{/* La app va DESPUÉS del asistente y antes de «Para quién»: el recorrido y el
+    asistente cuentan qué decide el producto, y esta sección dice desde dónde se
+    mira eso en el campo. Sin numeral, por lo mismo que en la portada: aquí son
+    01 (el recorrido), 02 («Para quién») y 03 (el cierre). */}
+<MobileApp copy={shared.mobileApp} locale={locale} />
+
+<ParaQuien copy={t.audiences} locale={locale} numeral="03" signupLabel={signupLabel} />
+
+{/* 04 desde la #106: el recorrido es la 01, el embudo la 02 y «Para quién» la
+    03. Era la 03 cuando esta página tenía tres secciones numeradas. */}
+<CtaFinal n="04" copy={shared.closing} locale={locale} />

@@ -1,0 +1,125 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatDecimals } from '@numbers';
+/**
+ * «¿Dónde quieres volar?» at the top of the studio's home (issue #314).
+ *
+ * The owner: «para encontrar un recomendador de spots hay que hacer un máster…
+ * es lo que quiero, que la gente vuele». The recommender already existed —
+ * «Volar», four clicks deep in the rail— and this puts its search where the
+ * studio opens: a place (or «cerca de mí») and it answers on that screen. Under
+ * it, when the studio has a shoot coming with a point, the best spots near it,
+ * each one able to become a planned flight in one press.
+ *
+ * Plain HTML and one tiny script (the position): no map here, so a phone gets
+ * the same cards and nothing heavy. The verdict colour and words come from
+ * `difficulty.ts`, the one table of tones, and they are ADVICE with its sources
+ * (#223) — the cards say what ENAIRE and MITECO publish, never that it is legal.
+ */
+import { toneFor } from '@/components/spots/difficulty';
+import NearMeButton from '@/components/spots/NearMeButton.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import type { Locale } from '@/lib/i18n';
+import type { StudioFlyMessages } from '@/lib/i18n/messages';
+
+export interface HeroSuggestion {
+  slug: string;
+  name: string;
+  lat: number;
+  lon: number;
+  difficulty: string;
+  rating_avg: number | null;
+  rating_count: number;
+  distance_km: number;
+  access_minutes: number | null;
+}
+
+interface Props {
+  copy: StudioFlyMessages;
+  locale: Locale;
+  suggestions: HeroSuggestion[];
+  /** The place the suggestions are near, e.g. the next shoot's location. */
+  near: string | null;
+  nearHref: string | null;
+}
+
+const { copy, locale, suggestions, near, nearHref } = Astro.props;
+const h = copy.home;
+---
+
+<section class="mt-8 overflow-hidden rounded-xl border border-border bg-card" data-where-to-fly>
+  <div class="grid gap-8 p-6 md:p-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-10">
+    <div class="flex flex-col justify-center">
+      <p class="text-meta text-muted-foreground">{h.kicker}</p>
+      <h2 class="font-display mt-2 text-3xl leading-[1.05] tracking-tight text-balance md:text-5xl">{h.title}</h2>
+      <p class="mt-3 max-w-[52ch] text-muted-foreground">{h.lead}</p>
+      <form method="GET" action="/studio/volar" class="mt-6 flex flex-wrap gap-3">
+        <label for="where-to-fly" class="sr-only">{h.title}</label>
+        <input
+          id="where-to-fly"
+          name="lugar"
+          required
+          autocomplete="off"
+          placeholder={h.placeholder}
+          class="min-w-0 flex-1 basis-56 text-base"
+        />
+        <button type="submit" class={studioButtonVariants()}>{h.search}</button>
+      </form>
+      <NearMeButton label={copy.nearMe} failed={copy.nearMeFailed} class="mt-3 block" />
+    </div>
+
+    {
+      suggestions.length > 0 && (
+        <div>
+          <div class="flex items-baseline justify-between gap-3">
+            <p class="text-meta text-muted-foreground">
+              {h.suggestionsBefore}
+              {near}
+            </p>
+            {nearHref && (
+              <a href={nearHref} class="text-meta text-foreground underline decoration-border underline-offset-4">
+                {h.more}
+              </a>
+            )}
+          </div>
+          <ul class="mt-3 divide-y divide-border rounded-lg border border-border bg-background">
+            {suggestions.map((s) => {
+              const tone = toneFor(s.difficulty, locale);
+              return (
+                <li class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 p-4">
+                  <div class="min-w-0 flex-1 basis-56">
+                    <a
+                      href={`/studio/spots/${s.slug}`}
+                      class="font-display block text-lg leading-tight tracking-tight hover:underline"
+                    >
+                      {s.name}
+                    </a>
+                    <p class="mt-1 flex flex-wrap items-center gap-x-2 font-mono text-xs text-muted-foreground tabular-nums">
+                      <span class="inline-flex items-center gap-1.5">
+                        <span
+                          aria-hidden="true"
+                          class="inline-block size-2 rounded-full"
+                          style={`background-color:${tone.color}`}
+                        />
+                        {tone.label}
+                      </span>
+                      <span>· {formatDecimals(s.distance_km, 0, '—', locale)} km</span>
+                      {s.rating_count > 0 && <span>· ★ {formatDecimals(s.rating_avg, 1, '—', locale)}</span>}
+                      {s.access_minutes != null && s.access_minutes > 0 && <span>· {s.access_minutes} min</span>}
+                    </p>
+                  </div>
+                  <form method="POST" action="/studio/api/planificar-aqui" class="shrink-0">
+                    <input type="hidden" name="name" value={s.name} />
+                    <input type="hidden" name="lat" value={s.lat} />
+                    <input type="hidden" name="lon" value={s.lon} />
+                    <button type="submit" class={studioButtonVariants({ variant: 'row' })}>{copy.planHere}</button>
+                  </form>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )
+    }
+  </div>
+</section>

@@ -1,0 +1,70 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Light/dark switch. Light is the default, so this only ever adds or removes
+ * the `dark` class on <html> and remembers the choice.
+ *
+ * The two glyphs are both rendered and swapped in CSS: the button shows the
+ * theme you would switch TO, and doing it without JavaScript means the label
+ * is already correct on first paint.
+ *
+ * The label follows the page's language (finding A3 of the 49c review: the one
+ * Spanish attribute on every English public page). Spanish is the default so
+ * the eleven Spanish mounts did not have to change a line.
+ */
+interface Props {
+  locale?: 'es' | 'en';
+}
+const { locale = 'es' } = Astro.props;
+const label = locale === 'en' ? 'Switch theme' : 'Cambiar tema';
+---
+
+<button
+  type="button"
+  class="theme-toggle"
+  data-theme-toggle
+  aria-label={label}
+  title={label}
+>
+  <span class="icon-to-dark" aria-hidden="true">☽</span>
+  <span class="icon-to-light" aria-hidden="true">☀</span>
+</button>
+
+<style>
+  .theme-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 0;
+    color: var(--muted-foreground);
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+    transition:
+      border-color 150ms,
+      color 150ms;
+  }
+
+  .theme-toggle:hover {
+    border-color: var(--foreground);
+    color: var(--foreground);
+  }
+
+  /* Show the destination, not the current state. */
+  .icon-to-light {
+    display: none;
+  }
+
+  :global(:root.dark) .icon-to-dark {
+    display: none;
+  }
+
+  :global(:root.dark) .icon-to-light {
+    display: inline;
+  }
+</style>

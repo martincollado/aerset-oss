@@ -1,0 +1,45 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import NoticeUnsubscribePage from '@/components/public/NoticeUnsubscribePage.astro';
+import Public from '@/layouts/Public.astro';
+import { localizedPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+import { runNoticeUnsubscribe } from '@/lib/notice-unsubscribe';
+
+/**
+ * Switch the notice mail off, with one real click. Issue #262.
+ *
+ * The `GET` acts — see `lib/notice-unsubscribe.ts` for why that is the opposite
+ * of what `/lista-de-espera/confirmar` does, and why the two are consistent
+ * rather than contradictory.
+ *
+ * It needs NO session, and that is the whole point: the person reaching this is
+ * reading a mail, not using the studio. What identifies them is the signed
+ * token in the link (`aerset_domain/notices.py`, verified in
+ * `lib/account-notices.ts`), and nothing else.
+ *
+ * The address is registered in `aerset_domain/public_links.py`, which is what
+ * lets the worker compose it in the reader's language; `test_public_link_paths.py`
+ * crosses the registry against `TRANSLATED_PATHS` and against this very file.
+ */
+export const prerender = false;
+
+const here = '/avisos/baja';
+const t = copyFor('es', 'noticeUnsubscribe');
+const { state, failure } = await runNoticeUnsubscribe(Astro);
+---
+
+<Public
+  title={t.title}
+  description={t.description}
+  alternates={[
+    {
+      locale: 'es',
+      href: new URL(localizedPath('es', here), Astro.site ?? Astro.url).href,
+      isDefault: true,
+    },
+    { locale: 'en', href: new URL(localizedPath('en', here), Astro.site ?? Astro.url).href },
+  ]}
+>
+  <NoticeUnsubscribePage locale="es" state={state} failure={failure} />
+</Public>

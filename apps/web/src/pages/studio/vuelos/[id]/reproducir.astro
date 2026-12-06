@@ -1,0 +1,520 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatDecimals } from '@numbers';
+import Breadcrumb from '@/components/Breadcrumb.astro';
+import EmptyState from '@/components/EmptyState.astro';
+import ReplayScreen from '@/components/replay/ReplayScreen';
+import Studio from '@/layouts/Studio.astro';
+import { aircraftFromCatalogue, catalogueRowFor } from '@/lib/aircraft3d/models';
+import type { EquipmentModel } from '@/lib/api';
+import {
+  ApiError,
+  api,
+  type Flight,
+  flightLabel,
+  getFlightContext,
+  getFlightPapers,
+  getFlightTelemetry,
+  recomputeFlightContext,
+} from '@/lib/api';
+import { formatDate } from '@/lib/dates';
+import { errorMessage } from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+import { addressedForStudio } from '@/lib/replay/addresses';
+import {
+  type FlightContext,
+  type FlightPapers,
+  readContext,
+  readPapers,
+} from '@/lib/replay/context';
+import type { ReplayPayload } from '@/lib/replay/types';
+
+/**
+ * REPRODUCIR EL VUELO — the black box's screen (issue #243).
+ *
+ * ## The page fetches, the island draws
+ *
+ * The browser holds no API token and never talks to the API directly, so the
+ * telemetry is read here, in the frontmatter, with the caller's session — like
+ * every other studio screen. What is different is what happens to it
+ * afterwards: `replay.v1` is 1,6 MB of JSON, so it does NOT travel as an island
+ * property (it would be stringified and HTML-escaped into an `astro-island`
+ * attribute) but as a `<script type="application/json">` the island parses.
+ *
+ * ## The header is SERVER-rendered and the map is not
+ *
+ * The eight figures at the top are the flight and they do not move, so they go
+ * out with the document: the first paint has the answer to «which flight is
+ * this» before a byte of JavaScript runs. Everything that is BEHAVIOUR — the
+ * cursor, the charts, the map — is the island.
+ *
+ * ## The three states that are not «here is your flight»
+ *
+ * A flight typed by hand or imported from a CSV carries no telemetry at all
+ * (`flightlog.py` reads samples, not sticks), and that is a normal state and
+ * not a half-finished import: it gets an empty state that says so and points at
+ * the import. A DJI log that is encrypted gets its own wording, because
+ * «pending paperwork» and «we broke» are different sentences (ADR-026). And a
+ * contract this screen cannot read is loud rather than an empty map.
+ *
+ * ## `?fixture=1` does not exist in production
+ *
+ * The screen was built against the real anonymised fixture before the API had
+ * the endpoint. That path is behind `import.meta.env.DEV`, which Vite replaces
+ * with `false` at build time, so the branch — and the file it reads — are dead
+ * code the bundler removes. It reads from disk rather than importing the JSON
+ * so that the 1,6 MB cannot end up in a chunk by accident.
+ *
+ * ## THE CONTEXT AND THE PAPERS (issue #244): three more reads, none of them fatal
+ *
+ * `GET /v1/flights/{id}/context` and `GET /v1/flights/{id}/papers` are read here
+ * too, and **every failure of theirs is `null` and nothing else**. That is not
+ * laziness about error handling, it is the shape of the panel: `null` means
+ * «nobody has crossed this flight yet», the panel says so in words and offers the
+ * button, and a 404 from an endpoint that does not exist yet lands in exactly the
+ * same place as a flight nobody has computed. The telemetry is what this screen
+ * cannot open without; a crossing is not.
+ *
+ * They travel as ISLAND PROPERTIES and not as a second `<script>`: between them
+ * they are a few kilobytes, and the reason the telemetry could not be a property —
+ * 1,6 MB stringified and HTML-escaped into an attribute — does not apply at this
+ * size.
+ *
+ * ## The recompute is a POST TO THIS PAGE, and then a redirect to itself
+ *
+ * The browser holds no API token, so `POST /v1/flights/{id}/context/recompute`
+ * cannot be called from the island. This page answers the POST with the caller's
+ * session, then answers **303 to its own address** — Post/Redirect/Get, the
+ * pattern twenty studio screens already use — so the reader lands on a GET whose
+ * reload cannot re-run an eight-second crossing. The failure of that POST comes
+ * back as `?recompute=failed`, which the panel prints; the success comes back as
+ * the bare address, because the answer to «did it work» is the panel itself.
+ *
+ * It is a real `<form>` in the island and not a `fetch` for one more reason: the
+ * wait is the browser's own, which is the only kind of wait that cannot lie.
+ */
+
+const token = Astro.locals.session.token;
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'replay');
+/**
+ * THE THREE BLOCKS THIS SCREEN BORROWS (waves 59, issues #248 and #239).
+ *
+ * Sharing, exporting and the two words the event timeline needs to start a
+ * report. They are resolved HERE and handed to the island as properties, like
+ * `replay` itself: an island that imports the catalogue drags both languages of
+ * every page into the browser bundle, which is measured in `messages.ts`.
+ *
+ * They are three blocks and not three more keys of `replay` because two of them
+ * are read somewhere else as well — the export words on the logbook, half the
+ * share words on the PUBLIC page at the other end of the link — and a sentence
+ * written twice is a sentence corrected once.
+ */
+const shareCopy = copyFor(locale, 'flightShare');
+const exportCopy = copyFor(locale, 'flightExport');
+const occurrenceCopy = copyFor(locale, 'occurrence');
+/**
+ * THE ANALYSIS VIEW'S WORDS (issue #254), borrowed the same way.
+ *
+ * This screen paints two things out of that block: the link to
+ * `/studio/vuelos/{id}/analisis` and the strip of record-wide figures the header
+ * did not have. It is that screen's vocabulary and this one only borrows it, so
+ * the sentence is written once and corrected once — the same reasoning as the
+ * export and the share blocks above.
+ */
+const analysisCopy = copyFor(locale, 'flightAnalysis');
+/* The session's locale IS a number convention: `Locale` ('es' | 'en') is a
+   subset of `NumberLocale`, so it is passed straight through rather than
+   converted. That also keeps the word `locale` inside every call, which is the
+   signal `test_spanish_decimals.py` reads — a screen has to be able to say which
+   convention it paints in, and here it says it seven times. */
+const { id } = Astro.params;
+
+/** DEVELOPMENT ONLY. See the header. */
+const wantsFixture = import.meta.env.DEV && Astro.url.searchParams.get('fixture') === '1';
+
+/**
+ * THE RECOMPUTE, answered before anything else is read (issue #244).
+ *
+ * A POST to this address means one thing and one only — «cross this flight
+ * again» — so there is no field to read and no body to parse: the submission IS
+ * the message, which is also why the form in the panel carries no named input.
+ *
+ * It returns before the telemetry is fetched. Reading 1,6 MB of samples to then
+ * throw the whole render away in a redirect would be a second of work for a
+ * document nobody sees.
+ *
+ * `303` and not `302`: the method has to become a GET on the way back, which is
+ * the whole point of Post/Redirect/Get, and 302 leaves that to the browser's
+ * discretion.
+ */
+if (Astro.request.method === 'POST') {
+  const here = `/studio/vuelos/${id}/reproducir`;
+  try {
+    await recomputeFlightContext(String(id), token);
+    return Astro.redirect(here, 303);
+  } catch {
+    // The panel prints its own sentence for this. It travels in the address
+    // rather than in a cookie because it is about THIS request and nothing has
+    // changed on the server — the same reasoning the flash of the other twenty
+    // screens applies in reverse.
+    return Astro.redirect(`${here}?recompute=failed`, 303);
+  }
+}
+
+const recomputeFailed = Astro.url.searchParams.get('recompute') === 'failed';
+
+/**
+ * The statuses that mean «the record exists and cannot be read RIGHT NOW».
+ *
+ * Three and not one, because the reason lives at three different heights and the
+ * reader's answer is the same in all three: the log is there, we cannot open it,
+ * it is nobody's mistake and it may work later. `409` is the conflict the API
+ * raises for a record it holds and cannot decode; `423` is the locked resource;
+ * `503` is the dependency being unavailable — which is literally what
+ * `dji.unavailable` says when DJI's key service cannot be reached. Anything else
+ * is `broken`, i.e. «we do not know», and says so.
+ */
+const UNAVAILABLE = new Set([409, 423, 503]);
+
+type State = 'ready' | 'no-telemetry' | 'unavailable' | 'broken';
+
+let payload: ReplayPayload | null = null;
+let state: State = 'ready';
+/**
+ * The sentence the API sent with its refusal, when it sent one.
+ *
+ * **This is what keeps the degraded state from being generic.** A refusal of this
+ * API carries `detail` out of the SAME refusal catalogue as everything else
+ * (`aerset_domain.messages`), already in the reader's language: for an
+ * encrypted DJI record that is the `dji.unavailable` wording, written by the
+ * people who know why it cannot be read. Ours is a fallback for the case where
+ * there is no sentence at all, not a paraphrase of theirs — the rule of #223 one
+ * floor down: say what happened, in the words of whoever knows.
+ *
+ * It is NOT read for the 404. «This flight has no telemetry» is a state and not a
+ * failure, and the API's own not-found sentence names a resource
+ * (`FlightTelemetry`) rather than explaining that a CSV does not carry sticks.
+ */
+let refusal: string | null = null;
+
+if (wantsFixture) {
+  const { readFile } = await import('node:fs/promises');
+  // From `process.cwd()` and not from `import.meta.url`: Vite gives
+  // `new URL('./x', import.meta.url)` special treatment and would emit the
+  // fixture as a build asset, which is exactly what this branch avoids.
+  const raw = await readFile(`${process.cwd()}/src/fixtures/replay-sample.json`, 'utf-8');
+  payload = JSON.parse(raw) as ReplayPayload;
+} else {
+  try {
+    // The pictures' addresses onto THIS site's doors (`addresses.ts`): the
+    // browser cannot fetch the API's `/v1/…` paths.
+    payload = addressedForStudio(await getFlightTelemetry(String(id), token), String(id));
+  } catch (error) {
+    if (error instanceof ApiError) refusal = errorMessage(error, locale) || null;
+    if (error instanceof ApiError && error.status === 404) {
+      state = 'no-telemetry';
+      // See `refusal`: the not-found sentence names a resource, and this state is
+      // explained better by our own words.
+      refusal = null;
+    } else if (error instanceof ApiError && UNAVAILABLE.has(error.status)) {
+      state = 'unavailable';
+    } else {
+      state = 'broken';
+    }
+  }
+}
+
+/**
+ * THE ROW, which is read on EVERY path and not only on the degraded ones.
+ *
+ * There is no `GET /v1/flights/{id}` — the logbook publishes the list, the CSV
+ * and the sheet — so the row is picked out of the list, which is the same call
+ * the index makes. It fails quietly: a header is not worth a broken screen.
+ *
+ * **It used to be read only when there was no telemetry, and it is read always
+ * since wave 56b.** The reason is that the name, the colour and the notes of a
+ * flight live on `flights` (migration 0106) and NOT in `replay.v1`: the telemetry
+ * payload is what the aircraft measured, and those three are what a person wrote.
+ * A payload that carried them would be a second copy of a fact the row already
+ * holds, free to drift the moment somebody renames a flight from the logbook.
+ */
+let row: Flight | null = null;
+try {
+  const flights = await api.get<Flight[]>('/v1/flights', token);
+  row = flights.find((f) => f.id === id) ?? null;
+} catch {
+  row = null;
+}
+/* The three editable facts, through the ONE reader that decides what an empty
+   name is and which colours reach a `style` attribute (`flightLabel`). */
+const written = row ? flightLabel(row) : { name: null, color: null };
+
+/**
+ * THE CROSSING AND THE PAPERWORK (issue #244).
+ *
+ * Read on every path that is not the fixture's, in parallel with each other, and
+ * **`null` on any failure at all**. See the header: `null` is the panel's «nobody
+ * has crossed this flight yet», and a 404 from an endpoint that is still being
+ * written lands in the same place. Nothing here is worth a broken screen.
+ *
+ * `readContext` and `readPapers` are what turn `unknown` into something typed —
+ * field by field, with a section that moved degrading to «no consultable» rather
+ * than to an empty answer. `lib/api.ts` deliberately does not bless these shapes;
+ * that module says why.
+ */
+let context: FlightContext | null = null;
+let papers: FlightPapers | null = null;
+
+if (wantsFixture) {
+  const { readFile } = await import('node:fs/promises');
+  // Two more anonymised fixtures beside the telemetry's, read the same way and
+  // for the same reason. They are small enough to import, and they are still read
+  // from disk so that the three files behave identically in development.
+  const read = async (name: string): Promise<unknown> => {
+    try {
+      return JSON.parse(await readFile(`${process.cwd()}/src/fixtures/${name}`, 'utf-8'));
+    } catch {
+      return null;
+    }
+  };
+  context = readContext(await read('replay-context-sample.json'));
+  papers = readPapers(await read('replay-papers-sample.json'));
+} else {
+  const [rawContext, rawPapers] = await Promise.all([
+    getFlightContext(String(id), token).catch(() => null),
+    getFlightPapers(String(id), token).catch(() => null),
+  ]);
+  context = readContext(rawContext);
+  papers = readPapers(rawPapers);
+}
+
+const flight = payload?.flight ?? null;
+const dash = copy.unknownValue;
+const flownOn = flight?.flown_on ?? row?.flown_on ?? null;
+const startTime = flight?.start_time ?? row?.start_time ?? null;
+const duration = flight?.duration_min ?? row?.duration_min ?? null;
+
+/**
+ * A stored date is a calendar day, so it is parsed at LOCAL midnight: read as
+ * UTC it prints the day before west of Greenwich.
+ *
+ * It is also what the PAPERS are judged against (#244): the panel prints it beside
+ * every «vigente» and «caducado», because a standing with no date beside it is a
+ * claim about today. It travels as the same string the header shows and is not
+ * formatted a second time down there — two spellings of one flight's date on one
+ * screen is the #65 failure.
+ */
+const dateText = flownOn
+  ? formatDate(new Date(`${flownOn}T00:00:00`), 'dayMonthYear', locale)
+  : dash;
+
+const figures: { label: string; value: string }[] = [
+  { label: copy.aircraftLabel, value: flight?.aircraft_name ?? dash },
+  { label: copy.dateLabel, value: dateText },
+  { label: copy.timeLabel, value: startTime ?? dash },
+  {
+    label: copy.durationLabel,
+    value: duration == null ? dash : `${formatDecimals(duration, 0, dash, locale)} min`,
+  },
+  {
+    label: copy.travelledLabel,
+    value:
+      flight?.travelled_m == null
+        ? dash
+        : `${formatDecimals(flight.travelled_m, 0, dash, locale)} m`,
+  },
+  {
+    label: copy.maxDistanceLabel,
+    value: (() => {
+      const metres = flight?.max_distance_m ?? row?.max_distance_m ?? null;
+      return metres == null ? dash : `${formatDecimals(metres, 0, dash, locale)} m`;
+    })(),
+  },
+  {
+    label: copy.maxHeightLabel,
+    value: (() => {
+      const metres = flight?.max_altitude_m ?? row?.max_altitude_m ?? null;
+      return metres == null ? dash : `${formatDecimals(metres, 0, dash, locale)} m`;
+    })(),
+  },
+  {
+    label: copy.maxSpeedLabel,
+    value:
+      flight?.max_speed_kmh == null
+        ? dash
+        : `${formatDecimals(flight.max_speed_kmh, 1, dash, locale)} km/h`,
+  },
+  {
+    label: copy.batteryLabel,
+    value: batteryArc(payload?.series?.battery ?? null, dash),
+  },
+  {
+    label: copy.photosLabel,
+    value: formatDecimals(flight?.photo_count ?? null, 0, dash, locale),
+  },
+  {
+    label: copy.videosLabel,
+    value: videoClock(flight?.video_seconds ?? null, dash),
+  },
+];
+
+/**
+ * «96 % → 31 %», out of the battery column itself.
+ *
+ * It is the FIRST and the LAST real reading and not `battery[0]` and
+ * `battery[n-1]`: a hole is `null` on the wire and a log whose first sample has
+ * no pack reading yet — which happens, the aircraft answers before the battery
+ * does — would print «— → 31 %» for a flight that started at 96. The pair is one
+ * figure on purpose: what somebody reads here is how much of the pack the flight
+ * cost, and neither end says that alone.
+ *
+ * There is no derived «consumido»: 96 → 31 is 65 points of a pack whose real
+ * capacity this screen does not know, and calling that a percentage of anything
+ * would be a number that looks like a measurement without being one — the same
+ * rule ADR-026 applies to the altitude.
+ */
+function batteryArc(column: (number | null)[] | null, fallback: string): string {
+  if (!column) return fallback;
+  let first: number | null = null;
+  let last: number | null = null;
+  for (const value of column) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+    if (first === null) first = value;
+    last = value;
+  }
+  if (first === null || last === null) return fallback;
+  // `locale` is the page's own, read once in the frontmatter: the convention a
+  // figure is written in is the READER's and never the runtime's (issue #178).
+  const start = formatDecimals(first, 0, fallback, locale);
+  const end = formatDecimals(last, 0, fallback, locale);
+  return `${start} % → ${end} %`;
+}
+
+/** `m:ss` of recorded video, or the dash. A count would be the wrong number:
+ *  the API publishes seconds, derived from the frames (see `types.ts`). */
+function videoClock(seconds: number | null, fallback: string): string {
+  if (seconds === null || !Number.isFinite(seconds)) return fallback;
+  const m = Math.floor(seconds / 60);
+  const s = Math.round(seconds % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+const DATA_ID = 'replay-data';
+/**
+ * THE 3D MODEL OF THIS AIRFRAME (issue #273), resolved here and not in the
+ * island: the catalogue is a list the server already reads for `/studio/catalogo`,
+ * and matching the record's `aircraft_name` against it is a fold of two strings
+ * that belongs where the token is. A catalogue that cannot be read is no model,
+ * never an error: the replay does not need it to be a replay.
+ */
+const catalogue = token
+  ? await api.get<EquipmentModel[]>('/v1/equipment-models', token).catch(() => [])
+  : [];
+const aircraftRow = payload
+  ? catalogueRowFor(payload.flight?.aircraft_name ?? null, catalogue)
+  : null;
+const aircraft3d = aircraftRow ? aircraftFromCatalogue(aircraftRow) : null;
+---
+
+<Studio title={copy.title} section="vuelos" fullBleed>
+  <div class="absolute inset-0 flex flex-col">
+    {/* The heading exists for whoever does not see the screen. On screen it
+        would repeat what the figures below already say. */}
+    <h1 class="sr-only">{copy.srHeading}</h1>
+
+    <header class="shrink-0 border-b border-border bg-card px-3 py-3 md:px-4">
+      <div class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
+        {/* The way back is the breadcrumb (wave 60d): «Operación › Vuelos › 3 oct
+            2022» is what the owner missed on this screen. `text-meta`, so it
+            costs the full-bleed layout no height. */}
+        <Breadcrumb section="vuelos" trail={[{ label: dateText }]} />
+        {
+          wantsFixture && (
+            <span class="text-meta text-warn">{copy.fixtureNotice}</span>
+          )
+        }
+      </div>
+      {/* On a phone this is ONE scrolling strip and not ten wrapped rows: wrapped,
+          the header alone took 290 px of an 812 px screen and left the map with
+          nothing. The scroll is INSIDE the strip, so the page itself never
+          scrolls sideways. */}
+      <div class="mt-2 flex gap-x-6 gap-y-2 overflow-x-auto pb-1 md:flex-wrap md:overflow-x-visible md:pb-0">
+        {
+          figures.map((figure) => (
+            <div class="flex shrink-0 flex-col">
+              <span class="text-meta text-muted-foreground">{figure.label}</span>
+              <span class="font-mono text-sm text-foreground">{figure.value}</span>
+            </div>
+          ))
+        }
+      </div>
+      <p class="mt-2 max-w-[80ch] text-[11px] text-muted-foreground">{copy.heightNote}</p>
+    </header>
+
+    {
+      state === 'ready' && payload ? (
+        /* `[&>astro-island]:contents` is load-bearing and cost a collapsed map to
+           find: Astro wraps a hydrated component in `<astro-island>`, an unknown
+           element, so the browser lays it out as `display: inline`. Inside a
+           column flex box that leaves the island's own `flex-1` measuring against
+           a parent with no height, and the map ends up a hundred pixels tall with
+           nothing on screen saying why. `display: contents` makes the island's
+           children the flex items they were written to be. */
+        <div class="flex min-h-0 flex-1 flex-col [&>astro-island]:contents">
+          {/* The payload, as data and not as a property. `type="application/json"`
+              is inert: the browser does not execute it, and the CSP does not have
+              to admit it — it is not a script. */}
+          <script id={DATA_ID} type="application/json" is:inline set:html={JSON.stringify(payload)} />
+          <ReplayScreen
+            client:load
+            aircraft3d={aircraft3d}
+            copy={copy}
+            locale={locale}
+            dataId={DATA_ID}
+            identity={{
+              /* From the ADDRESS. See `FlightIdentityFacts.id`: under `?fixture=1`
+                 the payload carries the reference flight's id, not this row's. */
+              id: String(id),
+              name: written.name,
+              color: written.color,
+              notes: row?.notes ?? null,
+            }}
+            context={context}
+            papers={papers}
+            flightDateText={dateText}
+            recomputeFailed={recomputeFailed}
+            share={shareCopy}
+            exportCopy={exportCopy}
+            occurrence={{ action: occurrenceCopy.eventAction, hint: occurrenceCopy.eventHint }}
+            analysis={analysisCopy}
+            analysisHref={`/studio/vuelos/${id}/analisis`}
+          />
+        </div>
+      ) : (
+        <div class="flex flex-1 items-center justify-center p-6 md:p-10">
+          <div class="w-full max-w-[60ch]">
+            {state === 'no-telemetry' && (
+              <EmptyState title={copy.noTelemetryTitle} description={copy.noTelemetryBody}>
+                <a
+                  href="/studio/vuelos"
+                  class="rounded-md border border-border px-3 py-1.5 text-sm text-foreground hover:bg-accent"
+                  >{copy.noTelemetryCta}</a
+                >
+              </EmptyState>
+            )}
+            {state === 'unavailable' && (
+              <EmptyState
+                title={copy.unavailableTitle}
+                description={refusal ?? copy.unavailableBody}
+              />
+            )}
+            {state === 'broken' && (
+              <EmptyState title={copy.brokenTitle} description={copy.brokenBody} />
+            )}
+          </div>
+        </div>
+      )
+    }
+  </div>
+</Studio>

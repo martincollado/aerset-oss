@@ -1,0 +1,584 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ActionButton from '@/components/ActionButton.astro';
+import ActionPanel from '@/components/ActionPanel.astro';
+import EmptyState from '@/components/EmptyState.astro';
+import Flash from '@/components/Flash.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import SectionHeader from '@/components/SectionHeader.astro';
+import Tag from '@/components/Tag.astro';
+import Studio from '@/layouts/Studio.astro';
+import { api, type CrewMember, type FlightOperator } from '@/lib/api';
+import {
+  errorMessage,
+  fieldValue,
+  optStr,
+  type Submitted,
+  str,
+  submittedValues,
+} from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * Who one films with and under whom one flies (issue #114).
+ *
+ * Until now the product knew about ONE person —the `pil_*` block of the MIR
+ * settings— and about ONE operator, the account holder. A commercial shoot
+ * breaks both things: two pilots splitting the day between them, observers with
+ * a name and a document, and sometimes another company's registration number.
+ *
+ * **A block is looked for in shadcnblocks before writing anything**
+ * (`pnpm dlx shadcn@latest search @shadcnblocks -q "team"`): the 2.348 results
+ * are MARKETING sections —portraits, biographies, a jobs button— and all of
+ * them revolve around an avatar that does not exist here and is not going to.
+ * `table-table-team-1` is a table with stacked avatars, same thing. The studio's
+ * own registry is already built (`PageHeader`, `ActionPanel`, `.table-stack`,
+ * `EmptyState`) and speaks the language of these screens; see `DESIGN.md`, where
+ * the same decision is written down for the button.
+ *
+ * **Two resources on one screen and not two entries in the row.** They answer
+ * the same question split in two —who answers for this flight— and the row of
+ * sections has a written cap (`layouts/Studio.astro`): putting two in would be
+ * spending on this the slot of two product areas.
+ *
+ * **And it carries no plan counter because there is no quota.** The decision,
+ * with its argument, is in `entitlements.py`'s header: naming the observers of
+ * an EVLOS is what makes the operation communicable, and the cap on the people
+ * who need ACCESS already exists and is called `members`.
+ */
+
+const token = Astro.locals.session.token;
+/** In what language this person is being served (issue #226, migration 0096).
+ *  From the SESSION and never from the address: `/studio` carries no prefix. */
+const locale = Astro.locals.session.locale;
+/**
+ * This screen's words, in that same language (issue #226, phase 3).
+ *
+ * The document-type CODES are the ministry's —`DNI`, `NIE`, `NIF`, `PAS`— and
+ * do not translate; only the two that are words do. And the advisory under a
+ * name (`p.warnings[0].mensaje`) is composed by `identity.py` and painted as it
+ * arrives.
+ */
+const copy = copyFor(locale, 'studioCrew');
+let error: string | null = null;
+/**
+ * WHICH of the two forms failed, so that only that one comes back open.
+ *
+ * This screen has two panels —a person and a flight operator— and reopening
+ * both on any error would put a form nobody was filling in over the list. The
+ * intent is the only thing that tells them apart, so it is what gets kept.
+ */
+let failedIntent: string | null = null;
+/** What was TYPED in the form that failed (issue #255, wave 63). ONE variable
+ *  for the two panels; the two constants below split it by the SAME intent the
+ *  panels reopen on, so the person's thirteen fields and the operator's ten
+ *  cannot be repopulated from each other. */
+let submitted: Submitted | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const intent = str(fd, 'intent');
+  try {
+    if (intent === 'persona') {
+      await api.post(
+        '/v1/crew',
+        {
+          first_name: str(fd, 'first_name'),
+          first_surname: optStr(fd, 'first_surname'),
+          second_surname: optStr(fd, 'second_surname'),
+          doc_type: optStr(fd, 'doc_type'),
+          doc_number: optStr(fd, 'doc_number'),
+          province: optStr(fd, 'province'),
+          phone: optStr(fd, 'phone'),
+          email: optStr(fd, 'email'),
+          competency_cert: optStr(fd, 'competency_cert'),
+          training_accreditation: optStr(fd, 'training_accreditation'),
+          insurance_policy: optStr(fd, 'insurance_policy'),
+          insurer: optStr(fd, 'insurer'),
+          insurance_valid_until: optStr(fd, 'insurance_valid_until'),
+          notes: optStr(fd, 'notes'),
+        },
+        token,
+      );
+      return Astro.redirect('/studio/tripulacion?ok=created');
+    }
+    if (intent === 'operador') {
+      await api.post(
+        '/v1/flight-operators',
+        {
+          legal_name: str(fd, 'legal_name'),
+          doc_type: optStr(fd, 'op_doc_type'),
+          doc_number: optStr(fd, 'op_doc_number'),
+          registration_number: optStr(fd, 'registration_number'),
+          address: optStr(fd, 'address'),
+          province: optStr(fd, 'op_province'),
+          city: optStr(fd, 'city'),
+          postal_code: optStr(fd, 'postal_code'),
+          phone: optStr(fd, 'op_phone'),
+          notes: optStr(fd, 'op_notes'),
+        },
+        token,
+      );
+      return Astro.redirect('/studio/tripulacion?ok=created');
+    }
+    if (intent === 'borrar-persona') {
+      const forzar = str(fd, 'unlink') === 'si';
+      await api.del(`/v1/crew/${str(fd, 'id')}${forzar ? '?unlink=true' : ''}`, token);
+      return Astro.redirect('/studio/tripulacion?ok=deleted');
+    }
+    if (intent === 'borrar-operador') {
+      await api.del(`/v1/flight-operators/${str(fd, 'id')}`, token);
+      return Astro.redirect('/studio/tripulacion?ok=deleted');
+    }
+  } catch (e) {
+    error = errorMessage(e, locale);
+    failedIntent = intent;
+    submitted = submittedValues(fd);
+  }
+}
+
+// `allSettled` and not `all`: the operators' list failing cannot take the
+// people's list down with it, which is what one comes here to see. Same
+// correction as the portfolio's in issue #73.
+const [personas, operadores] = await Promise.all([
+  api.get<CrewMember[]>('/v1/crew', token).catch(() => [] as CrewMember[]),
+  api.get<FlightOperator[]>('/v1/flight-operators', token).catch(() => [] as FlightOperator[]),
+]);
+
+// Who can appear as a pilot on a filing: the competency certificate is needed,
+// which is one of the starred fields of the MIR form.
+const withoutCompetency = personas.filter((p) => !p.competency_cert).length;
+
+/**
+ * Which panel arrives open (issue #255).
+ *
+ * The `?persona=1` or `?operador=1` somebody asked for, or the one whose POST
+ * came back with an error and the typed values still in it. The deletions are
+ * row actions and reopen neither: their `intent` is not one of these two.
+ */
+const personOpen =
+  Astro.url.searchParams.has('persona') || (error != null && failedIntent === 'persona');
+const operatorOpen =
+  Astro.url.searchParams.has('operador') || (error != null && failedIntent === 'operador');
+
+/** The two halves of the submission, by the same intent that reopens each
+ *  panel. The two deletions are excluded by construction: their intent is
+ *  neither of these. */
+const personSubmitted = failedIntent === 'persona' ? submitted : null;
+const operatorSubmitted = failedIntent === 'operador' ? submitted : null;
+
+/** Hoisted: the compiler refuses a `{{` opening an attribute inside an
+ *  expression, and both empty states live in a ternary. */
+const newPersonAction = { href: '?persona=1#persona', label: copy.person.label, open: personOpen };
+const newOperatorAction = {
+  href: '?operador=1#operador',
+  label: copy.operator.label,
+  open: operatorOpen,
+};
+---
+
+<Studio title={copy.title} section="tripulacion">
+  <PageHeader n="01" kicker={copy.kicker} title={copy.title}>
+    {/* Two actions, and only ONE of them is filled: this screen exists to add
+        people, and a flight operator is added once a year. Two filled buttons
+        side by side would be a screen that has not decided. */}
+    <div slot="acciones" class="flex flex-wrap items-end justify-end gap-x-6 gap-y-3">
+      <div class="text-right">
+        <p class="font-mono text-sm uppercase text-muted-foreground">
+          {personas.length === 1
+            ? `${personas.length}${copy.countOne}`
+            : `${copy.countManyBefore}${personas.length}${copy.countManyAfter}`}
+        </p>
+        <p class="mt-1 text-meta-xs text-muted-foreground">{copy.noCap}</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-3">
+        <ActionButton panel="operador" label={copy.operator.label} open={operatorOpen} />
+        <ActionButton panel="persona" label={copy.person.label} primary open={personOpen} />
+      </div>
+    </div>
+  </PageHeader>
+
+  <Flash locale={locale} />
+
+  {error && <p class="mt-6 border border-destructive p-3 font-mono text-sm text-destructive">{error}</p>}
+
+  {/* The two forms under the header and at full width. They were a 380 px
+      column holding BOTH, one on top of the other, so the operator's fourteen
+      fields were a page of scrolling under a form nobody had asked for
+      (#255). Closed, they take no room from the list. */}
+  <ActionPanel
+    id="persona"
+    n="02"
+    title={copy.person.label}
+    open={personOpen}
+    closeHref="/studio/tripulacion"
+  >
+    <form method="POST">
+      <input type="hidden" name="intent" value="persona" />
+      {/* The nested grids are gone: the panel puts the columns, so the surname
+          pair, the document pair and the insurance pair are simply four, two
+          and two cells of the same rhythm. The one that was NOT a pair is the
+          document type, which had a `110px` track of its own — at three columns
+          that track was narrower than the word «Pasaporte». */}
+      <div>
+        <label for="first_name">{copy.person.firstName}</label>
+        <input id="first_name" name="first_name" required maxlength="100" value={fieldValue(personSubmitted, null, 'first_name')} />
+      </div>
+      <div>
+        <label for="first_surname">{copy.person.firstSurname}</label>
+        <input id="first_surname" name="first_surname" maxlength="100" value={fieldValue(personSubmitted, null, 'first_surname')} />
+      </div>
+      <div>
+        <label for="second_surname">{copy.person.secondSurname}</label>
+        <input id="second_surname" name="second_surname" maxlength="100" value={fieldValue(personSubmitted, null, 'second_surname')} />
+      </div>
+      <div>
+        <label for="doc_type">{copy.person.docType}</label>
+        <select id="doc_type" name="doc_type">
+          {
+            [
+              ['', '—'],
+              ['DNI', 'DNI'],
+              ['NIE', 'NIE'],
+              ['NIF', 'NIF'],
+              ['PAS', copy.docTypes.passport],
+              ['OTRO', copy.docTypes.other],
+            ].map(([value, label]) => (
+              <option value={value} selected={fieldValue(personSubmitted, null, 'doc_type') === value}>
+                {label}
+              </option>
+            ))
+          }
+        </select>
+      </div>
+      <div>
+        <label for="doc_number">{copy.person.docNumber}</label>
+        {/* `type="text"` and no `pattern` at all: a native constraint
+            blocks the WHOLE form, so a typo in the document would stop the
+            rest of the record from being saved. The warning is given by
+            the API inside its 200. See `identity.py`. */}
+        <input id="doc_number" name="doc_number" maxlength="30" autocomplete="off" value={fieldValue(personSubmitted, null, 'doc_number')} />
+      </div>
+      <div>
+        <label for="competency_cert">{copy.person.competency}</label>
+        <input id="competency_cert" name="competency_cert" maxlength="120" value={fieldValue(personSubmitted, null, 'competency_cert')} />
+        <p class="mt-1 text-meta-xs text-muted-foreground">{copy.person.competencyHelp}</p>
+      </div>
+      <div>
+        <label for="training_accreditation">{copy.person.training}</label>
+        <input id="training_accreditation" name="training_accreditation" maxlength="120" value={fieldValue(personSubmitted, null, 'training_accreditation')} />
+      </div>
+      <div>
+        <label for="phone">{copy.person.phone}</label>
+        <input id="phone" name="phone" maxlength="30" inputmode="tel" value={fieldValue(personSubmitted, null, 'phone')} />
+      </div>
+      <div>
+        <label for="province">{copy.person.province}</label>
+        <input id="province" name="province" maxlength="100" value={fieldValue(personSubmitted, null, 'province')} />
+      </div>
+      <div>
+        <label for="email">{copy.person.email}</label>
+        <input id="email" name="email" maxlength="255" inputmode="email" value={fieldValue(personSubmitted, null, 'email')} />
+      </div>
+      <div>
+        <label for="insurance_policy">{copy.person.policy}</label>
+        <input id="insurance_policy" name="insurance_policy" maxlength="120" value={fieldValue(personSubmitted, null, 'insurance_policy')} />
+      </div>
+      <div>
+        <label for="insurer">{copy.person.insurer}</label>
+        <input id="insurer" name="insurer" maxlength="120" value={fieldValue(personSubmitted, null, 'insurer')} />
+      </div>
+      <div>
+        <label for="insurance_valid_until">{copy.person.insuranceUntil}</label>
+        <input id="insurance_valid_until" name="insurance_valid_until" type="date" value={fieldValue(personSubmitted, null, 'insurance_valid_until')} />
+      </div>
+      <div class="col-span-full">
+        <label for="notes">{copy.person.notes}</label>
+        <textarea id="notes" name="notes" rows="2">{fieldValue(personSubmitted, null, 'notes')}</textarea>
+      </div>
+      <p class="col-span-full text-meta-xs text-muted-foreground">{copy.person.privacyNote}</p>
+      <div class="col-span-full">
+        <button type="submit" class="btn-primary">{copy.person.submit}</button>
+      </div>
+    </form>
+  </ActionPanel>
+
+  <ActionPanel
+    id="operador"
+    n="03"
+    title={copy.operator.label}
+    open={operatorOpen}
+    closeHref="/studio/tripulacion"
+  >
+    <form method="POST">
+      <input type="hidden" name="intent" value="operador" />
+      <div>
+        <label for="legal_name">{copy.operator.legalName}</label>
+        <input id="legal_name" name="legal_name" required maxlength="200" value={fieldValue(operatorSubmitted, null, 'legal_name')} />
+      </div>
+      <div>
+        <label for="registration_number">{copy.operator.registration}</label>
+        <input id="registration_number" name="registration_number" maxlength="60" value={fieldValue(operatorSubmitted, null, 'registration_number')} />
+        <p class="mt-1 text-meta-xs text-muted-foreground">{copy.operator.registrationHelp}</p>
+      </div>
+      <div>
+        <label for="op_doc_type">{copy.operator.docType}</label>
+        <select id="op_doc_type" name="op_doc_type">
+          {
+            [
+              ['', '—'],
+              ['NIF', 'NIF'],
+              ['DNI', 'DNI'],
+              ['NIE', 'NIE'],
+              ['OTRO', copy.docTypes.other],
+            ].map(([value, label]) => (
+              <option
+                value={value}
+                selected={fieldValue(operatorSubmitted, null, 'op_doc_type') === value}
+              >
+                {label}
+              </option>
+            ))
+          }
+        </select>
+      </div>
+      <div>
+        <label for="op_doc_number">{copy.operator.docNumber}</label>
+        <input id="op_doc_number" name="op_doc_number" maxlength="30" autocomplete="off" value={fieldValue(operatorSubmitted, null, 'op_doc_number')} />
+      </div>
+      <div>
+        <label for="address">{copy.operator.address}</label>
+        <input id="address" name="address" maxlength="255" value={fieldValue(operatorSubmitted, null, 'address')} />
+      </div>
+      <div>
+        <label for="city">{copy.operator.city}</label>
+        <input id="city" name="city" maxlength="100" value={fieldValue(operatorSubmitted, null, 'city')} />
+      </div>
+      <div>
+        <label for="op_province">{copy.operator.province}</label>
+        <input id="op_province" name="op_province" maxlength="100" value={fieldValue(operatorSubmitted, null, 'op_province')} />
+      </div>
+      <div>
+        <label for="postal_code">{copy.operator.postalCode}</label>
+        <input id="postal_code" name="postal_code" maxlength="10" inputmode="numeric" value={fieldValue(operatorSubmitted, null, 'postal_code')} />
+      </div>
+      <div>
+        <label for="op_phone">{copy.operator.phone}</label>
+        <input id="op_phone" name="op_phone" maxlength="30" inputmode="tel" value={fieldValue(operatorSubmitted, null, 'op_phone')} />
+      </div>
+      <div class="col-span-full">
+        <label for="op_notes">{copy.operator.notes}</label>
+        <textarea id="op_notes" name="op_notes" rows="2">{fieldValue(operatorSubmitted, null, 'op_notes')}</textarea>
+      </div>
+      <div class="col-span-full">
+        <button type="submit" class="btn-line">{copy.operator.submit}</button>
+      </div>
+    </form>
+  </ActionPanel>
+
+  <div class="mt-10">
+    <section class="space-y-12">
+      <div>
+        {
+          personas.length === 0 ? (
+            /* The way out comes INSIDE the gap, and it is the same component
+               the header mounts: two triggers and one address (#255). */
+            <EmptyState
+              title={copy.emptyTitle}
+              description={copy.emptyBody}
+              action={newPersonAction}
+            />
+          ) : (
+            <table class="table-stack table-stack-actions">
+              <thead>
+                <tr>
+                  <th>{copy.columns.person}</th>
+                  <th>{copy.columns.document}</th>
+                  <th>{copy.columns.competence}</th>
+                  <th>{copy.columns.shoots}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {personas.map((p) => (
+                  <tr>
+                    <td data-label={copy.columns.person}>
+                      {/* The record opens to be CORRECTED (issue #211). Without
+                          that screen deletion was the only way out of a typo, and
+                          deletion is blocked as soon as there is a document of
+                          theirs: a typo in a name stayed sealed, and that name
+                          comes out printed on the manual de vuelo. */}
+                      <a href={`/studio/tripulacion/${p.id}`} class="hover:text-foreground">
+                        {p.display_name}
+                      </a>
+                      {p.user_id && (
+                        <span class="ml-2 align-middle">
+                          <Tag tone="accent" label={copy.withAccount} />
+                        </span>
+                      )}
+                      {p.warnings.length > 0 && (
+                        <p class="mt-1 text-sm text-destructive">{p.warnings[0].mensaje}</p>
+                      )}
+                    </td>
+                    {/* Mono: it is what somebody is going to transcribe into
+                        the Ministry's form, and there a 0 cannot be taken for an
+                        O. Same rule as the registrations and the coordinates. */}
+                    <td data-label={copy.columns.document} class="font-mono text-sm text-muted-foreground">
+                      {p.doc_number ? `${p.doc_type ?? ''} ${p.doc_number}`.trim() : '—'}
+                    </td>
+                    <td data-label={copy.columns.competence} class="font-mono text-sm text-muted-foreground">
+                      {p.competency_cert ?? '—'}
+                    </td>
+                    <td data-label={copy.columns.shoots} class="font-mono text-sm text-muted-foreground">
+                      {p.shoot_count}
+                      {p.document_count > 0 && (
+                        <span class="ml-2">· {p.document_count} {copy.docsShort}</span>
+                      )}
+                      {p.repair_count > 0 && (
+                        <span class="ml-2">· {p.repair_count} {copy.repairsShort}</span>
+                      )}
+                    </td>
+                    <td>
+                      <div class="md:text-right">
+                        <a href={`/studio/tripulacion/${p.id}`} class="btn-row">{copy.edit}</a>
+                      </div>
+                      {/* The confirmation goes in the row itself and the
+                          destructive button goes where the one just pressed was
+                          NOT: a native `confirm()` is crossed with Enter without
+                          reading it, and the second click of whoever is in a
+                          hurry lands on what was underneath. See DESIGN.md. */}
+                      <details class="mt-2 md:text-right">
+                        <summary class="btn-row inline-block cursor-pointer list-none">
+                          {copy.remove}
+                        </summary>
+                        <div class="mt-3 border-l-2 border-destructive py-1 pl-3 text-left">
+                          {/* The three brakes, in order of hardness. The one
+                              for repairs comes in with issue #113: without it
+                              this line said «no hay nada colgando de ella» in
+                              front of a 409, i.e. the screen lying. */}
+                          <p class="text-sm text-muted-foreground">
+                            {p.document_count > 0
+                              ? copy.blockedByDocuments
+                              : p.shoot_count > 0
+                                ? copy.blockedByShoots
+                                : p.repair_count > 0
+                                  ? copy.blockedByRepairs
+                                  : copy.nothingHanging}
+                          </p>
+                          <form method="POST" class="mt-3 flex flex-wrap gap-2">
+                            <input type="hidden" name="intent" value="borrar-persona" />
+                            <input type="hidden" name="id" value={p.id} />
+                            {(p.shoot_count > 0 || p.repair_count > 0) && (
+                              <input type="hidden" name="unlink" value="si" />
+                            )}
+                            <a href="/studio/tripulacion" class="btn-row">{copy.cancel}</a>
+                            <button
+                              type="submit"
+                              class="btn-row-danger"
+                              disabled={p.document_count > 0}
+                            >
+                              {copy.removeRecord}
+                            </button>
+                          </form>
+                        </div>
+                      </details>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )
+        }
+        {
+          withoutCompetency > 0 && (
+            <p class="mt-4 text-sm text-muted-foreground">
+              {withoutCompetency === 1
+                ? copy.withoutCompetencyOne
+                : `${copy.withoutCompetencyManyBefore}${withoutCompetency}${copy.withoutCompetencyManyAfter}`}
+              {copy.withoutCompetencyTail}
+            </p>
+          )
+        }
+      </div>
+
+      <div>
+        <SectionHeader n="04" label={copy.operatorsLabel} />
+        <p class="mt-3 max-w-2xl text-sm text-muted-foreground">
+          {copy.operatorsLeadBefore}{' '}
+          <a href="/studio/mir" class="text-foreground underline underline-offset-4">
+            {copy.operatorsLinkLabel}
+          </a>{copy.operatorsLeadAfter}
+        </p>
+        {
+          operadores.length === 0 ? (
+            /* It was a SOLID box —`border p-4`— for the place where something
+               does NOT exist yet, which is the opposite of what a solid box
+               says (`components/EmptyState.astro`), and it offered no way to
+               add the first one. Now it is the dashed gap with its action. */
+            <div class="mt-5">
+              <EmptyState title={copy.operatorsEmpty} action={newOperatorAction} />
+            </div>
+          ) : (
+            <table class="table-stack table-stack-actions mt-5">
+              <thead>
+                <tr>
+                  <th>{copy.operatorColumns.operator}</th>
+                  <th>{copy.operatorColumns.registration}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {operadores.map((o) => (
+                  <tr>
+                    <td data-label={copy.operatorColumns.operator}>
+                      {o.legal_name}
+                      {o.warnings.length > 0 && (
+                        <p class="mt-1 text-sm text-destructive">{o.warnings[0].mensaje}</p>
+                      )}
+                    </td>
+                    <td data-label={copy.operatorColumns.registration} class="font-mono text-sm text-muted-foreground">
+                      {o.registration_number ?? '—'}
+                    </td>
+                    <td>
+                      {/* The SAME two steps as the person above, and not a
+                          lighter version of them: this row is what says who
+                          answers before the authority, and it is printed on the
+                          manual de vuelo of every shoot that named it. It fired
+                          on the FIRST press until wave 80 — `borrado-dossier.md`
+                          §6.3. The confirmation goes in the row and the
+                          destructive button where the pressed one was NOT
+                          (DESIGN.md): `Cancelar` takes the slot right under the
+                          summary, so a fast second tap cancels. */}
+                      <details class="md:text-right">
+                        <summary class="btn-row inline-block cursor-pointer list-none">
+                          {copy.operatorRemove}
+                        </summary>
+                        <div class="mt-3 border-l-2 border-destructive py-1 pl-3 text-left">
+                          {/* What a shoot under this operator does to the
+                              deletion, and it is the API that decides: the FK is
+                              NO ACTION, so a shoot that names it answers 409
+                              with the count. Saying «se borra» in front of that
+                              would be the screen lying, which is the correction
+                              issue #113 made one table above. */}
+                          <p class="text-sm text-muted-foreground">{copy.operatorRemoveBody}</p>
+                          <form method="POST" class="mt-3 flex flex-wrap gap-2">
+                            <input type="hidden" name="intent" value="borrar-operador" />
+                            <input type="hidden" name="id" value={o.id} />
+                            <a href="/studio/tripulacion" class="btn-row">{copy.cancel}</a>
+                            <button type="submit" class="btn-row-danger">
+                              {copy.operatorRemoveConfirm}
+                            </button>
+                          </form>
+                        </div>
+                      </details>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )
+        }
+      </div>
+    </section>
+  </div>
+</Studio>

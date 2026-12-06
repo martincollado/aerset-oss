@@ -1,0 +1,204 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { type ActivityDay, activityStep, activitySteps } from '@/components/panel/flight-stats';
+
+/**
+ * THE ANNUAL ACTIVITY MAP: a year of flying, one square per day.
+ *
+ * The `Overview` of open-dronelog has one and it is the best idea on that screen,
+ * so it is copied with pride (issue #245 says so in as many words). What is NOT
+ * copied is the library: this is a CSS grid rendered on the SERVER, no JavaScript
+ * and not a byte of new dependency. A year is 53 columns of 7 cells — 371 `<div>`s
+ * of markup, which is less than the loader of any calendar-heatmap package.
+ *
+ * ## The scale is THIS studio's, and that is the whole reason it reads
+ *
+ * Fixed steps (1, 2, 4, 8 flights) would paint an operator who flies twice a week
+ * and one who flies twenty times a day in the same two tones, so the same drawing
+ * would mean two different things. `activitySteps` takes the quantiles of the days
+ * that actually have flights: the busiest day of the year is always the darkest.
+ * The legend says «menos» and «más» and never a number, because the number is per
+ * studio and a legend that lied about it would be worse than no legend.
+ *
+ * ## The ramp is `--foreground`, never the `--chart-*` tokens
+ *
+ * Measured in `global.css`: `--chart-1` … `--chart-5` are IDENTICAL in the light
+ * and dark themes (0.87 → 0.269), so a ramp built on them puts the busiest days in
+ * near-black — invisible on the dark theme's near-black page. `--foreground` flips
+ * with the theme, so the same five steps read as «more ink» in both. The alpha is
+ * on a BACKGROUND and not on text: `text-<colour>/<n>` is the thing #192 forbids,
+ * and `DESIGN.md`'s reason for it —4,5:1 on a glyph— does not describe a 9 px
+ * swatch that carries its figure in a `title`.
+ *
+ * ## Every cell says what it is in words
+ *
+ * Colour alone is a guess for anyone with reduced colour perception, so the date
+ * and the count travel in the `title` of each square — the same decision the
+ * community map's pins already carry in their panel.
+ */
+
+interface Props {
+  /** The days that HAVE flights. A day the API did not send is a day with none,
+   *  which is what the grid paints for every empty cell. */
+  days: readonly ActivityDay[];
+  /** The window the API was asked about, `YYYY-MM-DD`. The grid covers it whole,
+   *  so a studio that flew twice in March still gets a year and not two squares. */
+  from: string;
+  to: string;
+  copy: {
+    less: string;
+    more: string;
+    /** Seven initials, MONDAY first. */
+    weekdays: readonly string[];
+    /** Twelve short month names, January first. */
+    months: readonly string[];
+    flightOne: string;
+    flightMany: string;
+    noFlights: string;
+  };
+  class?: string;
+}
+
+const { days, from, to, copy, class: className = '' } = Astro.props;
+
+/**
+ * Calendar arithmetic on `YYYY-MM-DD`, in UTC and never through the local zone.
+ *
+ * A `new Date('2026-03-29')` is midnight UTC, and adding 86.400.000 ms to it lands
+ * on the next day in every zone — which stops being true the moment local time is
+ * used, because two of those days are 23 and 25 hours long. The API already
+ * resolved which calendar day a flight belongs to; re-deciding it here in the
+ * server's zone would move a flight across midnight for no reason.
+ */
+const dayMs = 86_400_000;
+const parse = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
+const format = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+/** 0 = Monday … 6 = Sunday. `getUTCDay()` is 0 = Sunday, which is not the week
+ *  this product's readers write. */
+const weekday = (ms: number) => (new Date(ms).getUTCDay() + 6) % 7;
+
+const counts = new Map(days.map((day) => [day.date, day.flights]));
+const steps = activitySteps(days);
+
+const firstDay = Number.isNaN(parse(from)) ? parse(format(Date.now())) : parse(from);
+const lastDay = Number.isNaN(parse(to)) ? parse(format(Date.now())) : parse(to);
+/** Back to the Monday of the first week and on to the Sunday of the last, so
+ *  every column is a full week and no square sits in the wrong row. */
+const gridStart = firstDay - weekday(firstDay) * dayMs;
+const gridEnd = lastDay + (6 - weekday(lastDay)) * dayMs;
+const weekCount = Math.max(1, Math.round((gridEnd - gridStart) / dayMs + 1) / 7);
+
+/** The cells, in COLUMN order: week by week, Monday to Sunday. That is the order
+ *  `grid-auto-flow: column` reads, and it is why no cell needs a coordinate. */
+type Cell = { date: string; flights: number; inside: boolean };
+const cells: Cell[] = [];
+for (let week = 0; week < weekCount; week++) {
+  for (let row = 0; row < 7; row++) {
+    const ms = gridStart + (week * 7 + row) * dayMs;
+    const date = format(ms);
+    cells.push({
+      date,
+      flights: counts.get(date) ?? 0,
+      // The padding days of the first and last weeks are real dates OUTSIDE the
+      // window. They are drawn as holes and carry no `title`: saying «0 vuelos»
+      // about a day nobody asked about is answering a question that was not put.
+      inside: ms >= firstDay && ms <= lastDay,
+    });
+  }
+}
+
+/** Where each month starts, so the labels sit over the right column. */
+const monthMarks: { column: number; label: string }[] = [];
+for (let week = 0; week < weekCount; week++) {
+  const monday = gridStart + week * 7 * dayMs;
+  const monthOf = (ms: number) => new Date(ms).getUTCMonth();
+  const previous = week === 0 ? -1 : monthOf(monday - 7 * dayMs);
+  if (monthOf(monday) !== previous) {
+    monthMarks.push({ column: week + 1, label: copy.months[monthOf(monday)] ?? '' });
+  }
+}
+
+/**
+ * The five steps of the ramp.
+ *
+ * Written as five whole class strings and not composed from a variable, because
+ * Tailwind's scanner reads the SOURCE: `bg-foreground/${n}` compiles to nothing at
+ * all and the map comes out with five invisible steps and no error anywhere.
+ */
+const TONES = [
+  'bg-muted',
+  'bg-foreground/15',
+  'bg-foreground/35',
+  'bg-foreground/60',
+  'bg-foreground/90',
+] as const;
+
+const titleOf = (cell: Cell) => {
+  if (!cell.inside) return undefined;
+  if (cell.flights === 0) return `${cell.date} · ${copy.noFlights}`;
+  return `${cell.date} · ${cell.flights} ${cell.flights === 1 ? copy.flightOne : copy.flightMany}`;
+};
+---
+
+{/* The grid is WIDER than a phone on purpose and scrolls inside its own box: 53
+    columns of 12 px is 636 px, and squeezing a year into 343 px would give cells
+    of 6 px that cannot be aimed at. `DESIGN.md`'s rule is that wide content
+    scrolls in its own container and the page body never does. */}
+<div class:list={['overflow-x-auto', className]}>
+  <div class="inline-flex min-w-max gap-1.5">
+    {/* The weekday column. Only three of the seven are printed — Monday,
+        Wednesday and Friday — because seven labels at 12 px pitch collide, and a
+        column of overlapping letters says less than three that can be read. */}
+    <div class="grid shrink-0 grid-rows-7 gap-[3px] pt-[15px] pr-1">
+      {
+        copy.weekdays.map((initial, row) => (
+          <span class="h-[9px] font-mono text-[9px] leading-[9px] text-muted-foreground">
+            {row % 2 === 0 ? initial : ''}
+          </span>
+        ))
+      }
+    </div>
+
+    <div>
+      {/* The month row. A label is as wide as its word and a column is 12 px, so
+          the labels OVERFLOW to the right over the following columns — which is
+          what makes them readable and is why nothing is clipped here. They are
+          `pointer-events-none` so they never eat a square's own tooltip. */}
+      <div
+        class="pointer-events-none grid h-[12px] gap-[3px]"
+        style={`grid-template-columns: repeat(${weekCount}, 9px)`}
+      >
+        {
+          monthMarks.map((mark) => (
+            <span
+              class="font-mono text-[9px] leading-[12px] whitespace-nowrap text-muted-foreground"
+              style={`grid-column: ${mark.column}`}
+            >
+              {mark.label}
+            </span>
+          ))
+        }
+      </div>
+
+      <div class="grid grid-flow-col grid-rows-7 gap-[3px]">
+        {
+          cells.map((cell) => (
+            <span
+              class:list={[
+                'h-[9px] w-[9px] rounded-[2px]',
+                cell.inside ? TONES[activityStep(cell.flights, steps)] : 'bg-transparent',
+              ]}
+              title={titleOf(cell)}
+            />
+          ))
+        }
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="mt-3 flex items-center gap-1.5">
+  <span class="text-meta text-muted-foreground">{copy.less}</span>
+  {TONES.map((tone) => <span class:list={['h-[9px] w-[9px] rounded-[2px]', tone]} />)}
+  <span class="text-meta text-muted-foreground">{copy.more}</span>
+</div>

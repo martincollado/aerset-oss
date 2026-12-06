@@ -1,0 +1,762 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatDecimals } from '@numbers';
+/**
+ * «METEO Y LUZ» of one shoot (#338): the forecast hour by hour AND the light,
+ * on one screen, because «when to fly» is one question about the sky and the
+ * light is the half a forecast does not answer.
+ *
+ * The light opens the page (`// 01`): it exists for any date, while the
+ * forecast only reaches its horizon, and it reads in five seconds — one bar of
+ * the day and three sentences (`ShootLightPanel`, rewritten for this). The
+ * forecast follows with the numerals it always had.
+ *
+ * Hourly weather planning for one shoot.
+ *
+ * A page of its own, not a card on the shoot: choosing WHEN to fly is a
+ * different task from tracking the paperwork. The shoot page answers "is my
+ * slot flyable"; this one answers "which hours of which day are the good ones",
+ * which is the question you ask while the date is still movable.
+ *
+ * Everything is judged by the API with the same deterministic engine that
+ * produces the shoot verdict — `worst` per hour arrives already computed. No
+ * threshold is evaluated here: two opinions about the same weather is exactly
+ * the failure this avoids.
+ *
+ * Three absences must never be rendered as good weather:
+ *   - `available: false` — the lookup broke, we do not know,
+ *   - the shoot's date beyond the provider's 16-day horizon — the usual case
+ *     when planning,
+ *   - a day inside the horizon with no hourly detail — Open-Meteo only serves
+ *     hours for the first days.
+ *
+ * And since issue #98 there is a FOURTH thing that gets said, and it is not an
+ * absence: the horizon one walks through depends on the plan. What matters is
+ * what does NOT depend on it, which is why it is not in that list — the verdict
+ * for the shoot's slot and the shoot's day with all its hours arrive whole in
+ * the four plans, wherever it falls in the calendar. What the plan widens is
+ * how many more days ahead can be looked at.
+ */
+import ForecastHoursTable from '@/components/ForecastHoursTable.astro';
+import Kicker from '@/components/Kicker.astro';
+import NowcastBlock from '@/components/NowcastBlock.astro';
+import PlanNotice from '@/components/PlanNotice.astro';
+import ShootLightPanel from '@/components/ShootLightPanel.astro';
+import ShootHeader from '@/components/shoot/ShootHeader.astro';
+import Tag from '@/components/Tag.astro';
+import WeatherIcon from '@/components/WeatherIcon.astro';
+import Studio from '@/layouts/Studio.astro';
+import { dateFormatter } from '@/lib/dates';
+import { copyFor, lightFor, weatherFor } from '@/lib/i18n/messages';
+import { backToShootList, shootName } from '@/lib/shoots';
+import {
+  ApiError,
+  api,
+  type DayLight,
+  type ForecastHour,
+  type Location,
+  type Shoot,
+  type Tenant,
+  type WeatherForecast,
+} from '../../../../lib/api';
+
+const token = Astro.locals.session.token;
+/** In what convention this person writes numbers (issue #226, migration 0096).
+ *  From the SESSION, and it enters through the ONE helper this screen prints
+ *  its figures with — which is why there is nothing here to forget. */
+const locale = Astro.locals.session.locale;
+const { id } = Astro.params;
+
+let shoot: Shoot;
+try {
+  shoot = await api.get<Shoot>(`/v1/shoots/${id}`, token);
+} catch (e) {
+  // Failing to OPEN a shoot is not a deletion. See `backToShootList`.
+  return Astro.redirect(backToShootList(e, locale));
+}
+
+// The coordinates live on the location, not on the shoot.
+const location = await api
+  .get<Location>(`/v1/locations/${shoot.location_id}`, token)
+  .catch(() => null);
+const coords =
+  location != null && location.lat != null && location.lon != null
+    ? { lat: location.lat, lon: location.lon }
+    : null;
+
+const hhmm = (t: string | null) => (t ? t.slice(0, 5) : null);
+const startTime = hhmm(shoot.start_time);
+const endTime = hhmm(shoot.end_time);
+
+// The model to explore with (issue #287). The page's `?modelo=` is passed on
+// as-is and the API validates it against its own catalogue (a 422 falls into
+// the failure below, never into a silent default); an absent one is the
+// default, which is also the one the shoot's traffic light uses.
+const requestedModel = Astro.url.searchParams.get('modelo');
+const weatherQuery = coords
+  ? new URLSearchParams({
+      lat: String(coords.lat),
+      lon: String(coords.lon),
+      date: shoot.scheduled_date,
+      ...(startTime ? { start: startTime } : {}),
+      ...(endTime ? { end: endTime } : {}),
+      ...(requestedModel ? { model: requestedModel } : {}),
+      ...(shoot.max_height_m != null ? { height_m: String(shoot.max_height_m) } : {}),
+    })
+  : null;
+// A 429 is NOT a failure, and that is why it is separated here instead of
+// falling into the usual `catch` (issue #88). The screen below says «no se pudo
+// consultar la previsión … no lo sabemos», which is the right reading of a
+// provider failure and the wrong one for a rate limit: it sends somebody who
+// only has to wait a few seconds to look the weather up elsewhere. The text
+// comes from the API so that the figure of seconds is the one that is really
+// left, and not a copy that ages.
+let ritmo: string | null = null;
+const weather = weatherQuery
+  ? await api.get<WeatherForecast>(`/v1/geo/weather?${weatherQuery}`, token).catch((err) => {
+      if (err instanceof ApiError && err.status === 429) ritmo = err.detail;
+      return null;
+    })
+  : null;
+
+// The light of the day (#279): arithmetic on the API, any date however far
+// ahead. A failed call is `null` and the panel says so — never an empty day.
+const lightQuery = coords
+  ? new URLSearchParams({
+      lat: String(coords.lat),
+      lon: String(coords.lon),
+      date: shoot.scheduled_date,
+      ...(startTime ? { start: startTime } : {}),
+      ...(endTime ? { end: endTime } : {}),
+    })
+  : null;
+const light = lightQuery
+  ? await api.get<DayLight>(`/v1/geo/light?${lightQuery}`, token).catch(() => null)
+  : null;
+const lightCopy = lightFor(locale);
+const name = shootName(shoot);
+
+// The plan, only so it can be said WHAT widens the horizon when the response
+// says it has trimmed it (issue #98). If the call fails nobody is accused:
+// `PlanNotice` with a null `plan` paints nothing — see `capacidades.ts`.
+const tenant = await api.get<Tenant>('/v1/tenant', token).catch(() => null);
+
+// A null response and `available: false` mean the same thing to the reader: we
+// could not find out. Neither is ever softened into an empty grid.
+// `ritmo` comes from this same box: distinct states, and only one is painted.
+const unavailable = coords != null && ritmo == null && (weather == null || !weather.available);
+const days = weather?.available ? weather.days : [];
+
+const hoursByDay = new Map<string, ForecastHour[]>();
+for (const hour of weather?.hours ?? []) {
+  const bucket = hoursByDay.get(hour.date);
+  if (bucket) bucket.push(hour);
+  else hoursByDay.set(hour.date, [hour]);
+}
+
+const shootDay = days.find((d) => d.date === shoot.scheduled_date) ?? null;
+// Horizons are separate on purpose: the daily series reaches 16 days, the
+// hourly one stops earlier, and conflating them would promise detail that is
+// not there.
+const dailyHorizon = days.at(-1)?.date ?? null;
+const hourlyHorizon = [...hoursByDay.keys()].sort().at(-1) ?? null;
+
+// Selection survives without JavaScript: the strip links to ?dia=, and the
+// inline script below upgrades it to a plain toggle. The shoot's own day is the
+// default because it is the reason the user opened this page.
+const requested = Astro.url.searchParams.get('dia');
+const selected =
+  (requested && days.some((d) => d.date === requested) ? requested : null) ??
+  shootDay?.date ??
+  days[0]?.date ??
+  null;
+
+const verdict = weather?.window ?? null;
+/**
+ * The weather's words, resolved once (issue #226, phase 2).
+ *
+ * The block is SHARED with `ShootWeatherPanel` and `ForecastHoursTable`, both of
+ * which receive it from here: the three used to hold three copies of the same
+ * four sentences about one assessment, which is #65 in miniature. Nothing is
+ * judged here either — `worst` and the concerns arrive computed, and what a
+ * concern NAMES («Viento», «Rachas») is the engine's own vocabulary.
+ */
+const copy = weatherFor(locale);
+const windowLabel =
+  verdict?.worst === 'STOP'
+    ? copy.window.stop
+    : verdict?.worst === 'CAUTION'
+      ? copy.window.caution
+      : (verdict?.unjudged ?? []).length > 0
+        ? copy.window.partial
+        : copy.window.clear;
+
+const dayFmt = dateFormatter('weekdayDayMonth', locale);
+// 'YYYY-MM-DD' parsed at local midnight, so the weekday never slips a day.
+const labelOfDay = (d: string) => dayFmt.format(new Date(`${d}T00:00:00`)).replace(/\./g, '');
+
+// The comma is the decimal separator in Spanish, and this table painted it with
+// a dot (issue #178). `formatDecimals` is the same place that reads the fields.
+const n = (v: number | null, digits = 1) => formatDecimals(v, digits, '—', locale);
+
+// The window block only exists when the shoot's date is inside the horizon, so
+// the section numbers close up behind it instead of skipping one.
+const nDays = verdict ? '03' : '02';
+const nHours = verdict ? '04' : '03';
+
+// The planetary Kp (issue #240). It rides INSIDE this response and carries its
+// own `available`, so it is painted whenever the response arrived at all — a
+// NOAA outage costs this section and nothing else, and a broken forecast is no
+// reason to withhold a reading we already hold.
+//
+// **It is not another layer of the forecast and the copy says so.** Everything
+// above is about this coordinate; this is about the planet, in a three-hour
+// interval. And nothing here is judged: it does not reach `worst`, it produces
+// no concern and it has no tone — the threshold at which Kp degrades consumer
+// GNSS at these latitudes is not measured, so the number, its rung of NOAA's
+// scale and what that rung means are shown, and no verdict is drawn. Same rule
+// `flightlog.py` applies to height above sea level.
+const kp = weather?.planetary_kp ?? null;
+// Numerals close up behind whatever did NOT render — `DESIGN.md`'s rule for the
+// whole column. With no days there is no hourly grid either.
+const nKp = days.length > 0 ? (verdict ? '05' : '04') : verdict ? '03' : '02';
+// Kp is published in thirds (4, 4,33, 5), so the decimals only appear when the
+// reading has them: «Kp 5,00» reads like a precision NOAA does not claim.
+const kpFigure = (v: number) => formatDecimals(v, Number.isInteger(v) ? 0 : 2, '—', locale);
+
+// Issue #287: the model catalogue is the API's, so a model added there shows up
+// here without a second list. With no response there is nothing to choose from.
+const models = weather?.models ?? [];
+const currentModel = weather?.model ?? requestedModel ?? 'best_match';
+const modelName = (key: string, name: string) =>
+  key === 'best_match' ? copy.models.blendName : name;
+const chosen = models.find((mo) => mo.key === currentModel) ?? null;
+const aloftLevel = weather?.available ? (weather.aloft ?? null) : null;
+// Issue #306: the API served the FREE weather — default model, and no air at
+// height, density altitude or station. What to hide is the API's answer; whether
+// there is a notice to paint is `PlanNotice`'s (it asks `capacidades.ts`). Always
+// false during the closed beta, so nothing below moves while it lasts.
+const advancedWithheld = weather?.advanced_limited_by_plan === true;
+const gates = copyFor(locale, 'planGates');
+const m0 = (v: number | null) => formatDecimals(v, 0, '—', locale);
+// The station block closes the column, after the Kp: numbered behind it.
+const nNowcast = String(Number(nKp) + 1).padStart(2, '0');
+---
+
+<Studio title={`${name} · ${copy.page.title}`} section="rodajes" tenant={tenant} shoot={{ id: shoot.id, name, screen: 'meteo' }}>
+  <ShootHeader shoot={shoot} screen="meteo" />
+
+  {/* // 01 · The light of the day: the bar, the three sentences, and the
+      compass and the table folded underneath (#338). */}
+  <div class="mt-8">
+    <ShootLightPanel numeral="01" light={light} hasCoords={coords != null} locale={locale} copy={lightCopy} />
+  </div>
+
+  <p class="mt-10 max-w-[70ch] text-sm text-muted-foreground">
+    {copy.page.leadBefore}{shoot.scheduled_date}
+    {startTime && endTime && `${copy.page.leadWindow}${startTime}–${endTime}`}
+    {copy.page.leadAfter}
+  </p>
+
+  {
+    /* The model chooser (#287). Links and not a form: each choice is an address
+       that can be shared, and it works with JavaScript off. The current one is
+       marked by ink and `aria-current`, never by a colour. */
+    coords && advancedWithheld && (
+      <PlanNotice capacidad="advanced_weather" plan={tenant?.plan} locale={locale} class="mt-6 max-w-[70ch]">
+        <p class="text-muted-foreground mt-2 text-sm">{gates.weatherReadingKept}</p>
+      </PlanNotice>
+    )
+  }
+  {
+    coords && !advancedWithheld && models.length > 0 && (
+      <nav class="mt-6" aria-label={copy.models.chooserLabel} data-model-chooser>
+        <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+          {copy.models.chooserLabel}
+        </p>
+        <ul class="mt-2 flex flex-wrap gap-2">
+          {models.map((mo) => (
+            <li>
+              <a
+                href={mo.key === 'best_match' ? '?' : `?modelo=${mo.key}`}
+                data-astro-reload
+                data-astro-prefetch="false"
+                aria-current={mo.key === currentModel ? 'true' : undefined}
+                class={mo.key === currentModel ? 'btn-row bg-foreground text-background' : 'btn-row'}
+              >
+                {modelName(mo.key, mo.name)}
+              </a>
+            </li>
+          ))}
+        </ul>
+        {chosen && (
+          <p class="mt-2 font-mono text-xs text-muted-foreground">
+            {modelName(chosen.key, chosen.name)}
+            {chosen.resolution_km != null &&
+              `${copy.models.resolutionBefore}${chosen.resolution_km}${copy.models.resolutionAfter}`}
+            {` · ${chosen.horizon_days}${copy.models.daysAfter}`}
+          </p>
+        )}
+        {chosen && chosen.unpublished.length > 0 && (
+          <p class="mt-2 max-w-[70ch] border-l-2 border-input pl-3 text-sm text-muted-foreground" data-unpublished>
+            {copy.models.unpublishedBefore}
+            {chosen.unpublished.map((f) => copy.factors[f].toLowerCase()).join(', ')}.
+          </p>
+        )}
+        <p class="mt-2 max-w-[70ch] text-sm text-muted-foreground">{copy.models.trafficLightNote}</p>
+      </nav>
+    )
+  }
+
+  {
+    !coords && (
+      <p class="mt-8 border border-border p-6 text-sm text-muted-foreground">
+        <span class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+          {copy.page.noCoordsLabel}
+        </span>
+        <span class="mt-2 block">
+          {copy.page.noCoordsBodyBefore}{' '}
+          <a href="/studio/localizaciones" class="text-foreground">
+            {copy.page.noCoordsLinkLabel}
+          </a>
+          .
+        </span>
+      </p>
+    )
+  }
+
+  {
+    /* A RATE limit, which is not a failure and is not painted as one: no
+       `destructive`, with the wait in seconds and without sending anybody to
+       look the weather up elsewhere. The API writes the text (issue #88). */
+    ritmo != null && (
+      <div class="mt-8 border-l-2 border-input p-6 pl-4">
+        <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+          {copy.rateLimitLabel}
+        </p>
+        <p class="mt-3 max-w-[70ch] text-sm text-muted-foreground">{ritmo}</p>
+      </div>
+    )
+  }
+
+  {
+    /* The lookup failed. This is "no lo sabemos", and it has to read like it:
+       an empty grid here would be indistinguishable from a calm day. */
+    unavailable && (
+      <div class="mt-8 border-2 border-destructive p-6">
+        <p class="font-mono text-sm uppercase tracking-[0.12em] text-destructive">
+          {copy.failedLabel}
+        </p>
+        <p class="mt-3 max-w-[70ch] text-sm text-muted-foreground">{copy.page.failedBody}</p>
+      </div>
+    )
+  }
+
+  {
+    /* Planning at three weeks is normal; an empty page for it is not. */
+    days.length > 0 && shootDay == null && (
+      <p class="mt-8 border border-destructive p-4 text-sm text-muted-foreground">
+        <span class="font-mono text-xs uppercase tracking-[0.12em] text-destructive">
+          {copy.page.outOfHorizonLabel}
+        </span>
+        <span class="mt-2 block">
+          {copy.page.outOfHorizonBefore}{shoot.scheduled_date}
+          {dailyHorizon && `${copy.page.outOfHorizonHorizon}${dailyHorizon}`}
+          {copy.page.outOfHorizonAfter}
+        </span>
+      </p>
+    )
+  }
+
+  {
+    /* The shoot's own verdict, when the date is close enough to have one. Same
+       wording as the shoot page: it is the same assessment. */
+    verdict && (
+      <div class="mt-8 border border-border p-6">
+        <Kicker n="02" label={copy.page.windowLabel} />
+        <p
+          class={`mt-3 font-mono text-sm uppercase tracking-[0.12em] ${
+            verdict.worst === 'STOP' ? 'text-destructive' : 'text-muted-foreground'
+          }`}
+        >
+          {windowLabel}
+        </p>
+        <p class="mt-1 font-mono text-xs text-muted-foreground">
+          {verdict.start && verdict.end
+            ? `${verdict.date} · ${verdict.start}–${verdict.end}`
+            : `${verdict.date} · ${copy.page.allDay}`}
+        </p>
+        {verdict.unjudged.length > 0 && (
+          <p class="mt-4 max-w-[70ch] border-l-2 border-input pl-3 text-sm text-muted-foreground" data-unjudged>
+            {copy.models.unjudgedBefore}
+            {verdict.unjudged.map((f) => copy.factors[f].toLowerCase()).join(', ')}.
+          </p>
+        )}
+        {/* The air at the shoot's height (#287): figures, computed by the API.
+            Shown on EVERY plan: hiding the wind at 120 m beside the 10 m wind is
+            the cut #98 refused for safety. Only the density altitude is depth
+            (#306, withheld when the plan gates it). */}
+        <>
+        <dl class="mt-4 grid gap-4 border-t border-border pt-4 sm:grid-cols-3" data-air>
+          {aloftLevel && (
+            <div>
+              <dt class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                {copy.air.windAloftBefore}{aloftLevel.height_m}{copy.air.windAloftAfter}
+              </dt>
+              <dd class="mt-1 font-mono text-sm text-foreground">
+                {n(verdict.wind_aloft_max_ms)}
+                {verdict.wind_aloft_max_ms != null && <span class="text-muted-foreground"> m/s</span>}
+              </dd>
+            </div>
+          )}
+          {aloftLevel && (
+            <div>
+              <dt class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                {copy.air.shear}
+              </dt>
+              <dd class="mt-1 font-mono text-sm text-foreground">
+                {verdict.shear_max_ms != null && verdict.shear_max_ms > 0 ? '+' : ''}
+                {n(verdict.shear_max_ms)}
+                {verdict.shear_max_ms != null && <span class="text-muted-foreground"> m/s</span>}
+              </dd>
+            </div>
+          )}
+          {!advancedWithheld && (
+          <div>
+            <dt class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+              {copy.air.density}
+            </dt>
+            <dd class="mt-1 font-mono text-sm text-foreground">
+              {m0(verdict.density_altitude_max_m)}
+              {verdict.density_altitude_max_m != null && <span class="text-muted-foreground"> m</span>}
+            </dd>
+          </div>
+          )}
+        </dl>
+        {aloftLevel?.below_ceiling && (
+          <p class="mt-2 max-w-[70ch] text-sm text-muted-foreground">
+            {copy.air.belowCeilingBefore}{aloftLevel.height_m}{copy.air.belowCeilingAfter}
+          </p>
+        )}
+        {!aloftLevel && shoot.max_height_m == null && (
+          <p class="mt-2 max-w-[70ch] text-sm text-muted-foreground">{copy.air.noHeight}</p>
+        )}
+        <p class="mt-2 max-w-[70ch] text-sm text-muted-foreground">
+          {aloftLevel && `${copy.air.shearNote} `}
+          {!advancedWithheld && copy.air.densityNote}
+          {weather?.elevation_m != null &&
+            ` ${copy.air.elevationBefore}${m0(weather.elevation_m)}${copy.air.elevationAfter}`}
+        </p>
+        </>
+        {verdict.concerns.length > 0 && (
+          <ul class="mt-4 grid gap-3 md:grid-cols-2">
+            {verdict.concerns.map((c) => (
+              <li class="border-l-2 border-border pl-3">
+                {/* Names the factor, not the verdict — the same glyph appears
+                    whether the wind is a caution or a stop. Severity stays
+                    where it already was: the colour and the sentence. */}
+                <span
+                  class={`flex items-center gap-1.5 font-mono text-xs uppercase tracking-[0.12em] ${
+                    c.severity === 'STOP' ? 'text-destructive' : 'text-muted-foreground'
+                  }`}
+                >
+                  <WeatherIcon factor={c.factor} size={14} labels={copy.sky} />
+                  {copy.factors[c.factor]}
+                </span>
+                <p class="mt-1 text-sm text-muted-foreground">{c.message}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    )
+  }
+
+  {
+    days.length > 0 && (
+      <section class="mt-12" data-meteo>
+        <div class="flex flex-wrap items-end justify-between gap-4">
+          <Kicker n={nDays} label={copy.page.daysLabel} />
+          <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+            {hourlyHorizon
+              ? `${copy.page.hourlyUntil}${hourlyHorizon}`
+              : copy.page.noHourlyDetail}
+          </p>
+        </div>
+
+        {/* Issue #98: the trim is said where it shows — next to the strip of
+            days that ends early—, not on a plans screen somebody has to go to.
+            `PlanNotice` decides on its own whether there is anything to say, so
+            a widened plan sees nothing; and the notice is mounted only when the
+            response declares that the trim was the PLAN's, so as not to accuse a
+            plan of a horizon that ran out at the provider. */}
+        {
+          weather?.limited_by_plan && (
+            <PlanNotice
+              capacidad="extended_forecast"
+              plan={tenant?.plan}
+              locale={locale}
+              class="mt-4 max-w-[70ch]"
+            >
+              <p class="text-muted-foreground mt-2 text-sm">
+                {copy.page.planNoticeBefore}{weather.horizon_days}{copy.page.planNoticeAfter}
+              </p>
+            </PlanNotice>
+          )
+        }
+
+        {/* Its own scroll container: the strip slides, the page never does. */}
+        <div class="mt-4 flex gap-px overflow-x-auto bg-border pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {days.map((d) => {
+            const isShoot = d.date === shoot.scheduled_date;
+            return (
+              <a
+                href={`?dia=${d.date}`}
+                class="day-chip w-[190px] shrink-0 bg-background p-4"
+                data-day={d.date}
+                data-shoot={isShoot ? 'true' : undefined}
+                data-selected={d.date === selected ? 'true' : undefined}
+                aria-current={d.date === selected ? 'true' : undefined}
+              >
+                <span class="flex items-baseline justify-between gap-2">
+                  <span class="font-mono text-sm uppercase tracking-[0.12em] text-foreground">
+                    {labelOfDay(d.date)}
+                  </span>
+                  {isShoot && (
+                    <span class="font-mono text-xs uppercase tracking-[0.12em] text-foreground">
+                      {copy.page.shootChip}
+                    </span>
+                  )}
+                </span>
+                {/* Sixteen cards of identical numbers is what made this strip
+                    unreadable: picking a day meant comparing four figures per
+                    card. The sky glyph and its Spanish label give the strip a
+                    shape you can scan, and a code the map does not know draws
+                    nothing rather than a sun that would be a lie. */}
+                <WeatherIcon
+                  code={d.weather_code}
+                  label
+                  labels={copy.sky}
+                  size={18}
+                  class="mt-3 font-mono text-sm uppercase tracking-[0.12em] text-muted-foreground"
+                />
+                <span class="mt-3 block font-mono text-sm text-muted-foreground">
+                  {n(d.temp_min, 0)}° / {n(d.temp_max, 0)}°
+                </span>
+                <span class="mt-2 block font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                  {copy.page.windChip} {n(d.wind_max_ms)} · {copy.page.gustsChip}{' '}
+                  {n(d.wind_gusts_ms)} m/s
+                </span>
+                <span class="mt-1 block font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                  {copy.page.rainChip}{' '}
+                  {d.precipitation_probability == null ? '—' : `${d.precipitation_probability}%`}
+                </span>
+                <span class="mt-1 block font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                  {d.sunrise ?? '—'} → {d.sunset ?? '—'}
+                </span>
+                {!hoursByDay.has(d.date) && (
+                  <span class="mt-2 block font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                    {copy.page.noHoursChip}
+                  </span>
+                )}
+              </a>
+            );
+          })}
+        </div>
+
+        <div class="mt-10">
+          <div class="flex flex-wrap items-end justify-between gap-4">
+            <Kicker n={nHours} label={copy.page.hourByHour} />
+            <div class="flex flex-wrap items-center gap-3">
+              <Tag tone="warn" label={copy.page.outOfMarginTag} />
+              <Tag label={copy.page.watchTag} />
+              <span class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                {copy.page.legend}
+              </span>
+            </div>
+          </div>
+
+          {days.map((d) => (
+            <div class="mt-5" data-hours={d.date} hidden={d.date !== selected}>
+              <p class="font-mono text-sm uppercase tracking-[0.12em] text-muted-foreground">
+                {labelOfDay(d.date)}
+                <span class="text-muted-foreground">
+                  {' '}
+                  {copy.page.sunriseInline}{d.sunrise ?? '—'}{copy.page.sunsetInline}
+                  {d.sunset ?? '—'}
+                </span>
+              </p>
+              <div class="mt-4">
+                <ForecastHoursTable
+                  date={d.date}
+                  copy={copy}
+                  hours={hoursByDay.get(d.date) ?? []}
+                  windowStart={d.date === shoot.scheduled_date ? startTime : null}
+                  windowEnd={d.date === shoot.scheduled_date ? endTime : null}
+                  locale={locale}
+                  aloftHeight={aloftLevel?.height_m ?? null}
+                  density={!advancedWithheld}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+    )
+  }
+
+  {
+    days.length > 0 && (
+      <p class="mt-10 max-w-[70ch] text-sm text-muted-foreground">
+        {copy.ceiling}{copy.page.ceilingExtra}
+      </p>
+    )
+  }
+
+  {
+    kp && (
+      <section class="mt-12 border-t border-border pt-8">
+        <Kicker n={nKp} label={copy.kp.label} />
+
+        {kp.available && kp.kp !== null ? (
+          <>
+            <p class="mt-4 font-display text-3xl tracking-tight">Kp {kpFigure(kp.kp)}</p>
+            <p class="mt-2 text-sm text-foreground">
+              {copy.kp.scaleLabel}: {kp.scale ? copy.kp.scales[kp.scale] : copy.kp.quiet}
+            </p>
+            {kp.observed_at && (
+              <p class="mt-1 font-mono text-xs text-muted-foreground">
+                {copy.kp.observedBefore}{kp.observed_at}{copy.kp.observedAfter}
+              </p>
+            )}
+          </>
+        ) : (
+          /* «No lo sabemos», y NO en `destructive`: ese color es el único
+             cálido del sistema y ya significa una cosa concreta —esto te para—,
+             mientras que aquí lo que falta es un dato optativo de un tercero.
+             Lo que no puede hacer este bloque es desaparecer: sin él, un fallo
+             de NOAA se lee igual que un campo magnético en calma. */
+          <div class="mt-4 border border-border p-5">
+            <p class="text-meta text-muted-foreground">{copy.kp.unavailableLabel}</p>
+            <p class="mt-2 max-w-[70ch] text-sm text-muted-foreground">
+              {copy.kp.unavailableBody}
+            </p>
+          </div>
+        )}
+
+        <p class="mt-4 max-w-[70ch] text-sm text-muted-foreground">{copy.kp.explanation}</p>
+        <p class="mt-2 max-w-[70ch] text-sm text-muted-foreground">{copy.kp.planetary}</p>
+        <p class="mt-2 max-w-[70ch] text-sm text-muted-foreground">{copy.kp.ceiling}</p>
+
+        {/* The provenance travels in the response, like the other three this
+            router serves — it is never a footer somebody may forget to paint. */}
+        <p class="mt-4 font-mono text-xs text-muted-foreground">
+          <a
+            href={kp.source_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="underline underline-offset-4"
+          >
+            {kp.attribution}
+          </a>
+        </p>
+      </section>
+    )
+  }
+
+  {
+    weather?.nowcast && weather.nowcast.reason !== 'plan' && (
+      <NowcastBlock
+        nowcast={weather.nowcast}
+        copy={copy}
+        locale={locale}
+        numeral={nNowcast}
+        class="mt-12 border-t border-border pt-8"
+      />
+    )
+  }
+
+  {
+    weather?.attribution && (
+      <p class="mt-6 font-mono text-xs text-muted-foreground">{weather.attribution}</p>
+    )
+  }
+
+</Studio>
+
+<style>
+  .day-chip {
+    border: 1px solid var(--border);
+    transition: border-color 150ms;
+  }
+
+  .day-chip:hover {
+    border-color: var(--foreground);
+  }
+
+  .day-chip[data-selected='true'] {
+    border-color: var(--foreground);
+    background: var(--card);
+  }
+
+  /* The shoot's own day keeps its mark whether or not it is the selected one:
+     it is the reason this page was opened. */
+  .day-chip[data-shoot='true'] {
+    border-color: var(--ring);
+  }
+</style>
+
+{/* Every day is already on the page, so switching one is a visibility toggle,
+    not a request. The links still work with JavaScript off — this only removes
+    the round trip and keeps the URL shareable. */}
+<script>
+  /* Re-run after every view transition. The client router swaps the document,
+     so a script that only ran on first load would leave this page's controls
+     dead the moment the user navigates away and back. */
+  function init() {
+
+    const root = document.querySelector<HTMLElement>('[data-meteo]');
+    if (root) {
+      const chips = [...root.querySelectorAll<HTMLAnchorElement>('.day-chip')];
+      const panels = [...root.querySelectorAll<HTMLElement>('[data-hours]')];
+
+      function select(date: string, push: boolean) {
+        let found = false;
+        for (const panel of panels) {
+          const match = panel.dataset.hours === date;
+          panel.hidden = !match;
+          found ||= match;
+        }
+        if (!found) return;
+        for (const chip of chips) {
+          const match = chip.dataset.day === date;
+          if (match) {
+            chip.dataset.selected = 'true';
+            chip.setAttribute('aria-current', 'true');
+          } else {
+            delete chip.dataset.selected;
+            chip.removeAttribute('aria-current');
+          }
+        }
+        if (push) history.pushState({ dia: date }, '', `?dia=${date}`);
+      }
+
+      for (const chip of chips) {
+        chip.addEventListener('click', (event) => {
+          const date = chip.dataset.day;
+          if (!date) return;
+          event.preventDefault();
+          select(date, true);
+        });
+      }
+
+      // Back and forward have to move the grid too, or the URL starts lying.
+      addEventListener('popstate', () => {
+        const date = new URLSearchParams(location.search).get('dia');
+        if (date) select(date, false);
+      });
+    }
+  }
+  document.addEventListener('astro:page-load', init);
+</script>
+

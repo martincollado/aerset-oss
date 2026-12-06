@@ -1,0 +1,74 @@
+{
+  "cli": {
+    "version": ">= 24.0.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "channel": "development",
+      "ios": {
+        "simulator": true
+      }
+    },
+    "development-device": {
+      "extends": "development",
+      "ios": {
+        "simulator": false
+      }
+    },
+    "preview": {
+      "distribution": "internal",
+      "channel": "preview",
+      "autoIncrement": true,
+      "android": { "buildType": "apk" },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://api.aerset.app",
+        "EXPO_PUBLIC_WEB_URL": "https://aerset.app",
+        "EXPO_PUBLIC_STUDIO_URL": "https://aerset.app"
+      }
+    },
+    "production": {
+      "channel": "production",
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://api.aerset.com",
+        "EXPO_PUBLIC_WEB_URL": "https://aerset.com",
+        "EXPO_PUBLIC_STUDIO_URL": "https://app.aerset.com"
+      }
+    },
+    "testflight": {
+      "extends": "preview",
+      "distribution": "store",
+      "channel": "preview",
+      "autoIncrement": true
+    },
+    "screenshots-stg": {
+      "distribution": "internal",
+      "channel": "preview",
+      "android": { "buildType": "apk" },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://api.aerset.app",
+        "EXPO_PUBLIC_WEB_URL": "https://aerset.app",
+        "EXPO_PUBLIC_STUDIO_URL": "https://aerset.app"
+      }
+    }
+  },
+  "submit": {
+    "production": {
+      "ios": {
+        "appleTeamId": "APPLETEAM0",
+        "ascApiKeyId": "ASCKEYID00",
+        "ascApiKeyIssuerId": "00000000-0000-4000-8000-0000000a5c00"
+      }
+    },
+    "testflight": {
+      "ios": {
+        "appleTeamId": "APPLETEAM0",
+        "ascApiKeyId": "ASCKEYID00",
+        "ascApiKeyIssuerId": "00000000-0000-4000-8000-0000000a5c00"
+      }
+    }
+  }
+}

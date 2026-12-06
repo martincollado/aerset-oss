@@ -1,0 +1,256 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatDecimals } from '@numbers';
+import Breadcrumb from '@/components/Breadcrumb.astro';
+import ModelViewer from '@/components/equipment/ModelViewer';
+import Kicker from '@/components/Kicker.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import { aircraftFromCatalogue } from '@/lib/aircraft3d/models';
+import { api, type Equipment, type EquipmentModel } from '@/lib/api';
+import { isAircraft, ownedByModel, slugFor, suggestComponents } from '@/lib/catalogue';
+import { copyFor } from '@/lib/i18n/messages';
+import { getSession } from '@/lib/session';
+
+/**
+ * One catalogue row, with an address of its own (issue #276).
+ *
+ * It used to be the right half of `/studio/catalogo`, selected by `?m=`. It is
+ * its own page now so it can be linked and shared, so the back button returns to
+ * the grid with its filters, and so it works without JavaScript. Everything the
+ * old record carried is here unchanged — the turntable, the maker's figures, the
+ * open-category summary the permit engine composes (painted as it arrives: the
+ * frontier is not this page's to cross), the source and its review date.
+ *
+ * What is new is what the owner asked for: the ONE primary action, «add to my
+ * kit», the count of units the studio already has, and — for an aircraft — the
+ * components worth adding with it. Those are SUGGESTIONS by name and brand
+ * (`lib/catalogue.ts`), and the screen says so beside them.
+ */
+const session = await getSession(Astro);
+const token = session?.token;
+const locale = session?.locale ?? 'es';
+const copy = copyFor(locale, 'studioCatalogue');
+
+const [models, equipment] = await Promise.all([
+  api.get<EquipmentModel[]>('/v1/equipment-models', token).catch(() => [] as EquipmentModel[]),
+  api.get<Equipment[]>('/v1/equipment', token).catch(() => null),
+]);
+const model = models.find((m) => m.id === Astro.params.id);
+if (!model) return Astro.redirect('/studio/catalogo');
+
+const mine = equipment ? (ownedByModel(equipment).get(model.id) ?? 0) : 0;
+const aircraft = isAircraft(model.category);
+const model3d = aircraftFromCatalogue(model);
+const components = aircraft ? suggestComponents(model, models) : [];
+const CLASS_NOTE: Record<string, string> = copy.classNote;
+const name = `${model.brand} ${model.model}`;
+---
+
+<Studio title={`${name} · ${copy.title}`} section="catalogo">
+  <Breadcrumb
+    section="catalogo"
+    trail={[{ label: copy.shelves[model.category], href: `/studio/catalogo?tipo=${slugFor(model.category)}` }, { label: model.model }]}
+  />
+  <Kicker n="01" label={copy.shelves[model.category]} />
+  <h1 class="mt-4 font-display text-[clamp(30px,4.5vw,52px)] uppercase leading-[0.95] tracking-[-0.02em]">
+    <span class="text-muted-foreground">{model.brand}</span> {model.model}
+  </h1>
+
+  <div class="mt-6 flex flex-wrap items-center gap-3">
+    <a href={`/studio/catalogo/${model.id}/anadir`} class={studioButtonVariants({ variant: 'default' })}>
+      <span aria-hidden="true">+</span>
+      {mine > 0 ? copy.addAnother : copy.addToKit}
+    </a>
+    {
+      mine > 0 && (
+        <p class="text-sm text-muted-foreground">
+          {copy.ownedBefore}
+          <span class="tabular-nums text-foreground">{mine}</span>
+          {mine === 1 ? copy.ownedAfterOne : copy.ownedAfterMany}{' '}
+          <a href="/studio/equipo" class="text-foreground underline underline-offset-4">{copy.viewInKit}</a>
+        </p>
+      )
+    }
+  </div>
+
+  <div class="mt-8 grid gap-8 lg:grid-cols-[minmax(0,1fr)_300px]">
+    <div class="flex min-h-[280px] items-center justify-center rounded-lg border border-border bg-card p-6">
+      {
+        model3d ? (
+          <ModelViewer client:visible aircraft={model3d} copy={copy.model3d} />
+        ) : model.has_image ? (
+          <img
+            src={`/api/catalogo/${model.id}/imagen`}
+            alt={name}
+            class="max-h-[340px] max-w-full object-contain"
+          />
+        ) : (
+          <span class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">{copy.noPhoto}</span>
+        )
+      }
+    </div>
+
+    {/* A datum that is not there is said, never filled in by eye: the catalogue
+        carries its own source and its review date for just that. */}
+    <dl class="space-y-3 text-sm lg:border-l lg:border-border lg:pl-6">
+      {
+        model.year_released && (
+          <div class="flex justify-between gap-4">
+            <dt class="font-mono text-xs uppercase tracking-[0.1em] text-muted-foreground">{copy.fields.year}</dt>
+            <dd class="tabular-nums">{model.year_released}</dd>
+          </div>
+        )
+      }
+      <div class="flex justify-between gap-4">
+        <dt class="font-mono text-xs uppercase tracking-[0.1em] text-muted-foreground">{copy.fields.weight}</dt>
+        <dd class="tabular-nums">{model.weight_g} g</dd>
+      </div>
+      {
+        aircraft && (
+          <div class="flex justify-between gap-4">
+            <dt class="font-mono text-xs uppercase tracking-[0.1em] text-muted-foreground">{copy.fields.classMarking}</dt>
+            <dd class="text-right">
+              {model.eas_class ?? copy.fields.unmarked}
+              {model.eas_class && CLASS_NOTE[model.eas_class] && (
+                <span class="block text-xs text-muted-foreground">{CLASS_NOTE[model.eas_class]}</span>
+              )}
+            </dd>
+          </div>
+        )
+      }
+      {
+        model.flight_time_min && (
+          <div class="flex justify-between gap-4">
+            <dt class="font-mono text-xs uppercase tracking-[0.1em] text-muted-foreground">{copy.fields.endurance}</dt>
+            <dd class="tabular-nums">{model.flight_time_min} min</dd>
+          </div>
+        )
+      }
+      {
+        model.max_speed_ms && (
+          <div class="flex justify-between gap-4">
+            <dt class="font-mono text-xs uppercase tracking-[0.1em] text-muted-foreground">{copy.fields.topSpeed}</dt>
+            <dd class="tabular-nums">{model.max_speed_ms} m/s</dd>
+          </div>
+        )
+      }
+      {
+        model.max_wind_ms && (
+          <div class="flex justify-between gap-4">
+            <dt class="font-mono text-xs uppercase tracking-[0.1em] text-muted-foreground">{copy.fields.windLimit}</dt>
+            <dd class="tabular-nums">{formatDecimals(model.max_wind_ms, 1, '—', locale)} m/s</dd>
+          </div>
+        )
+      }
+      {
+        (model.temp_min_c != null || model.temp_max_c != null) && (
+          <div class="flex justify-between gap-4">
+            <dt class="font-mono text-xs uppercase tracking-[0.1em] text-muted-foreground">{copy.fields.temperature}</dt>
+            <dd class="tabular-nums">
+              {model.temp_min_c ?? '?'} {copy.fields.temperatureJoin} {model.temp_max_c ?? '?'} °C
+            </dd>
+          </div>
+        )
+      }
+      {
+        model.ip_rating && (
+          <div class="flex justify-between gap-4">
+            <dt class="font-mono text-xs uppercase tracking-[0.1em] text-muted-foreground">{copy.fields.ingress}</dt>
+            <dd>{model.ip_rating}</dd>
+          </div>
+        )
+      }
+    </dl>
+  </div>
+
+  {/* The permit engine's sentence, painted as it arrives, with the gap said
+      ABOVE it (issue #223): derived from weight and class only. */}
+  {
+    model.open_category && (
+      <section class="mt-12 border-t border-border pt-8">
+        <Kicker n="02" label={copy.openCategory} />
+        <p class="mt-4 max-w-[70ch] text-muted-foreground">{model.open_category.summary}</p>
+        <p class="mt-2 max-w-[70ch] font-mono text-xs leading-relaxed text-muted-foreground">{copy.derivedGap}</p>
+        <div class="mt-6 grid gap-8 sm:grid-cols-2">
+          <section>
+            <h3 class="font-display text-lg uppercase tracking-[0.02em]">{copy.cityHeading}</h3>
+            <p class="mt-2 text-sm text-muted-foreground">{model.open_category.city}</p>
+          </section>
+          <section>
+            <h3 class="font-display text-lg uppercase tracking-[0.02em]">{copy.fieldHeading}</h3>
+            <p class="mt-2 text-sm text-muted-foreground">{model.open_category.field}</p>
+          </section>
+        </div>
+        {model.open_category.requirements.length > 0 && (
+          <div class="mt-8">
+            <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">{copy.requirements}</p>
+            <ul class="mt-2 space-y-1">
+              {model.open_category.requirements.map((r) => (
+                <li class="text-sm text-muted-foreground">· {r}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+    )
+  }
+
+  {
+    components.length > 0 && (
+      <section class="mt-12 border-t border-border pt-8">
+        <Kicker n={model.open_category ? '03' : '02'} label={copy.goesWith} />
+        <p class="mt-3 max-w-[70ch] text-sm text-muted-foreground">{copy.goesWithHint}</p>
+        <ul class="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {components.map((c) => (
+            <li class="flex items-center gap-4 rounded-lg border border-border bg-card p-3">
+              <a href={`/studio/catalogo/${c.id}`} class="flex min-w-0 flex-1 items-center gap-3">
+                <span class="flex h-14 w-16 shrink-0 items-center justify-center">
+                  {c.has_image ? (
+                    <img src={`/api/catalogo/${c.id}/imagen`} alt="" loading="lazy" class="max-h-full max-w-full object-contain" />
+                  ) : (
+                    <span class="font-mono text-xs text-muted-foreground">—</span>
+                  )}
+                </span>
+                <span class="min-w-0">
+                  <span class="block font-mono text-[11px] uppercase tracking-[0.1em] text-muted-foreground">
+                    {copy.shelves[c.category]}
+                  </span>
+                  <span class="block text-sm leading-snug">{c.model}</span>
+                </span>
+              </a>
+              <a
+                href={`/studio/catalogo/${c.id}/anadir`}
+                class={studioButtonVariants({ variant: 'row' })}
+                aria-label={`${copy.addToKit}: ${c.brand} ${c.model}`}
+              >
+                <span aria-hidden="true">+</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+        <a href="/studio/catalogo?tipo=baterias" class={`mt-4 ${studioButtonVariants({ variant: 'outline' })}`}>
+          {copy.allComponents}
+        </a>
+      </section>
+    )
+  }
+
+  <p class="mt-12 border-t border-border pt-6 font-mono text-xs uppercase leading-relaxed tracking-[0.1em] text-muted-foreground">
+    {copy.disclaimer}
+    {model.reviewed_at && <> · {copy.reviewed} {model.reviewed_at.slice(0, 10)}</>}
+  </p>
+  {
+    model.source_url && (
+      <a
+        href={model.source_url}
+        target="_blank"
+        rel="noreferrer noopener"
+        class={`mt-4 ${studioButtonVariants({ variant: 'row' })}`}
+      >
+        {copy.officialSheet}
+        <span aria-hidden="true">↗</span>
+      </a>
+    )
+  }
+</Studio>

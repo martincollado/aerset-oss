@@ -1,0 +1,419 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { PortableText } from 'astro-portabletext';
+import ReadingProgress from '@/components/blog/reading-progress';
+import { DottedBackdrop } from '@/components/layout/dotted-backdrop';
+import Marketing from '@/layouts/Marketing.astro';
+import { sizedImage, sizedImageSet } from '@/lib/cdn-image';
+import { blogPosting } from '@/lib/jsonld';
+import { marketingGraph } from '@/lib/page-graph';
+import { getEntries, getPost } from '@/lib/sanity';
+
+/**
+ * One article, with the article layout from the Meridian template.
+ *
+ * It is its `blog/[slug].astro` ported over: plate column on the left, body in
+ * the middle with a drop cap, byline with a seal at the foot and a folio with
+ * reading progress on the right. Two things change:
+ *
+ * - The body comes from Sanity as Portable Text, not from an Astro content
+ *   collection. That is why there is NO `getStaticPaths`: the site is SSR and
+ *   publishing has to be visible without rebuilding the image.
+ * - The index on the left is taken from the REAL `h2`s of the article. In the
+ *   template it was a list written by hand in the frontmatter, and a hand-made
+ *   list goes out of sync with the text as soon as somebody edits.
+ *
+ * A slug that does not exist returns a real 404, not an empty page with the
+ * shell: these URLs get shared and Google indexes them.
+ */
+const { slug } = Astro.params;
+
+// Slugs that changed after publication, with a 301 so a link or a search result
+// that learnt the old address still lands (#317: the article kept the old brand
+// in its address). Only ever grows: removing an entry turns that old address
+// into a 404 again.
+const RENAMED_SLUGS: Readonly<Record<string, string>> = {
+  'por-que-existe-lowlevel': 'por-que-existe-aerset', // rename_aerset: keep (old article address)
+};
+const renamed = slug ? RENAMED_SLUGS[slug] : undefined;
+if (renamed) return Astro.redirect(`/blog/${renamed}`, 301);
+const post = slug ? await getPost(slug) : null;
+
+if (!post) {
+  return new Response('No encontrado', { status: 404 });
+}
+
+const entries = await getEntries();
+const total = entries.length;
+const posicion = total - entries.findIndex((e) => e.slug === post.slug);
+const entry = entries.find((e) => e.slug === post.slug);
+
+const ROMANOS = [
+  '',
+  'I',
+  'II',
+  'III',
+  'IV',
+  'V',
+  'VI',
+  'VII',
+  'VIII',
+  'IX',
+  'X',
+  'XI',
+  'XII',
+  'XIII',
+  'XIV',
+  'XV',
+  'XVI',
+  'XVII',
+  'XVIII',
+  'XIX',
+  'XX',
+];
+const aRomano = (n: number) => ROMANOS[n] ?? `${n}`;
+
+const MONTHS = [
+  'enero',
+  'febrero',
+  'marzo',
+  'abril',
+  'mayo',
+  'junio',
+  'julio',
+  'agosto',
+  'septiembre',
+  'octubre',
+  'noviembre',
+  'diciembre',
+];
+const published = new Date(post.publishedAt);
+const longMonth = `${MONTHS[published.getMonth()]} de ${published.getFullYear()}`;
+
+/**
+ * The `h2`s of the body, which are the real chapters of the article.
+ *
+ * `coalesce(..., [])` on the wrapper and not plain: an article with NO body
+ * returns `null` and not an empty list —the same mine the categories already
+ * document in `lib/sanity.ts`—, and `null.filter()` is a 500 on the page.
+ *
+ * It is not hypothetical: a draft just created in the CMS has no body yet, and
+ * ever since stg shows drafts that page gets visited. Measured: the page
+ * returned 500 before this `??`.
+ */
+type Block = { _type?: string; style?: string; children?: Array<{ text?: string }> };
+const capitulos = ((post.body as Block[] | null) ?? [])
+  .filter((b) => b?._type === 'block' && b.style === 'h2')
+  .map((b) => (b.children ?? []).map((c) => c.text ?? '').join(''))
+  .filter(Boolean);
+
+const author = post.author?.name ?? 'Aerset';
+const inicial = author[0]?.toUpperCase() ?? 'L';
+const minutos = post.readingMinutes ?? 5;
+
+/**
+ * The article as `BlogPosting`, plus the trail and the two shared nodes (wave 83).
+ *
+ * Measured on production 2026-09-13: `/blog` and its thirteen articles carried
+ * **zero** structured data, so the one surface of this site that is a document in
+ * the ordinary sense — a dated, authored, headlined text — was the one a search
+ * engine could say least about.
+ *
+ * `authorName` is passed through and NOT defaulted to the string above: `jsonld.ts`
+ * falls back to the ORGANISATION's `@id` when Sanity has no author, which is a
+ * claim we can make (Aerset published it), where «Aerset» as a `Person`'s name
+ * would be a person who does not exist.
+ *
+ * `dateModified` goes in raw and the builder drops it when it equals
+ * `datePublished`: repeating the publication date there is what makes every post
+ * on a site look freshly edited.
+ */
+const nodes = [
+  ...marketingGraph({
+    origin: Astro.url.origin,
+    locale: 'es',
+    url: `${Astro.url.origin}/blog/${post.slug}`,
+    trail: [
+      { name: 'Aerset', url: `${Astro.url.origin}/` },
+      { name: 'Blog', url: `${Astro.url.origin}/blog` },
+      { name: post.title, url: `${Astro.url.origin}/blog/${post.slug}` },
+    ],
+  }),
+  blogPosting({
+    origin: Astro.url.origin,
+    url: `${Astro.url.origin}/blog/${post.slug}`,
+    headline: post.title,
+    description: post.excerpt,
+    datePublished: post.publishedAt,
+    imageUrl: post.cover?.url ?? null,
+    authorName: post.author?.name ?? null,
+    locale: 'es',
+    sectionNames: post.categories.map((c) => c.title),
+  }),
+];
+---
+
+<Marketing title={post.title} description={post.excerpt ?? undefined} jsonLd={nodes}>
+  <div class="relative">
+    <DottedBackdrop />
+
+    <section class="hero-padding relative">
+      {/* The draft notice, full-bleed and before anything else of the article.
+          It only shows up locally and on stg —production carries no read token—,
+          and its only job is that nobody takes as published a text that is half
+          done. That is why it spans the full width instead of a discreet label.
+
+          It goes INSIDE the section and not above it: the header is fixed and
+          `hero-padding` is exactly the gap it leaves, so placed before it the
+          menu itself ate it. Checked on screen, not deduced. */}
+      {
+        post.borrador && (
+          <div class="border-destructive text-destructive bg-destructive/5 mb-8 border-y">
+            <p class="text-meta container flex items-center gap-2 py-2 tracking-widest uppercase">
+              <span class="bg-destructive size-1.5 rounded-full" />
+              Borrador · esto no está publicado y no se ve en producción
+            </p>
+          </div>
+        )
+      }
+
+      <div class="container">
+        <div class="text-meta text-muted-foreground flex items-center justify-between border-b pb-4">
+          <a href="/blog" class="text-foreground transition-colors hover:opacity-70">← Blog</a>
+          <span class="hidden md:inline">{author} &middot; {longMonth}</span>
+          <span>{entry?.category ?? 'Notas'}</span>
+        </div>
+      </div>
+
+      <div class="container mt-10 max-w-6xl md:mt-14 lg:mt-20">
+        <div class="grid grid-cols-1 gap-10 md:grid-cols-[180px_minmax(0,62ch)_1fr] md:gap-16">
+          <aside class="relative hidden md:block">
+            <div class="sticky top-24 space-y-5">
+              {
+                post.cover ? (
+                  <div class="space-y-3">
+                    <div class="border-foreground/15 relative aspect-square w-full overflow-hidden border shadow-md">
+                      {/* 180 px wide and never wider — the aside is `hidden`
+                          below `md`. Asked for at 360 so a 2x screen is
+                          covered, instead of the 1376 px original this used to
+                          serve (wave 84c). */}
+                      <img
+                        src={sizedImage(post.cover.url, 360)}
+                        srcset={sizedImageSet(post.cover.url, [180, 360])}
+                        alt={post.cover.alt ?? post.title}
+                        sizes="180px"
+                        decoding="async"
+                        class="absolute inset-0 size-full object-cover"
+                      />
+                    </div>
+                    <div class="text-meta-xs text-muted-foreground">
+                      Lámina {aRomano(posicion)}
+                    </div>
+                  </div>
+                ) : (
+                  <div class="font-display text-foreground text-[7rem] leading-none tracking-tighter">
+                    {aRomano(posicion)}.
+                  </div>
+                )
+              }
+              {
+                capitulos.length > 0 && (
+                  <div class="mt-4 space-y-3 border-t pt-4">
+                    {capitulos.map((title, i) => (
+                      <div>
+                        <div class="text-meta-xs text-muted-foreground">
+                          p. {aRomano(i + 1).toLowerCase()}
+                        </div>
+                        <div class="font-display text-muted-foreground mt-0.5 text-xs leading-snug">
+                          {title}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )
+              }
+            </div>
+          </aside>
+
+          <article id="articulo" class="max-w-none">
+            <div
+              class="text-meta text-muted-foreground mb-8 flex items-baseline justify-between border-b pb-3 md:hidden"
+            >
+              <span>№ {entry?.num ?? String(posicion).padStart(3, '0')}</span>
+              <span>{longMonth}</span>
+            </div>
+
+            <header class="mb-8">
+              <h1 class="font-display text-4xl leading-tight tracking-tight md:text-5xl lg:text-6xl">
+                {post.title}
+              </h1>
+              {
+                post.excerpt && (
+                  <p class="font-display text-muted-foreground mt-3 text-lg tracking-tight md:text-xl">
+                    {post.excerpt}
+                  </p>
+                )
+              }
+            </header>
+
+            {/* The drop cap, the dash lists and the blockquote without quote
+                marks come from the template. The `h2`s are hidden in the body ON
+                PURPOSE: they already appear as chapters in the left column, and
+                repeating them breaks the printed-page rhythm the template gives.
+
+                **And until #71 this list covered THREE of the eight things the
+                panel editor claims to understand, measured in the browser on
+                2026-08-12 over this very page.** What was missing did not look
+                wrong: it was not visible. A `1.` produced an `<ol>` that
+                Preflight leaves at `list-style: none` with `padding-left: 0`,
+                that is, a numbered list with NO NUMBERS and no indent — the `1.`
+                somebody writes disappears from the page. A `###` produced an
+                `<h3>` at `20 px`, exactly the size of a paragraph and no air
+                above: a subsection indistinguishable from a bold sentence. And a
+                `` `código` `` came out at 20 px with nothing framing it.
+
+                It is fixed here and not in `global.css` because this body is the
+                only place in the product where text that a person writes in
+                Markdown comes in; a global element style would reach the
+                studio and the portfolios.
+
+                The numerals go in MONO and in grey, which is the brand's
+                register for a figure (DESIGN.md), and `::marker` accepts
+                `font-family`, `font-size` and `color` — no counter nor a
+                pseudo-element of its own is needed as in the bullets, where it
+                exists to paint the dash.
+
+                **The italic is NOT fixed and that is the decision**: the brand
+                has no italic. Space Grotesk does not ship that cut,
+                `astro.config.ts` declares not one `italic` variant of any of the
+                three families, and `global.css` already straightens
+                `.font-display em` so the browser does not synthesise it. So `*t*`
+                is painted the same as normal text, on purpose, and whoever writes
+                sees it on the draft. The panel field no longer offers it. */}
+            <div
+              class="font-display text-foreground [&>blockquote]:border-foreground/40 [&>blockquote]:text-muted-foreground [&>ul>li]:before:text-muted-foreground space-y-6 text-xl leading-[1.55] tracking-tight md:text-2xl md:leading-[1.5] [&>blockquote]:border-l-2 [&>blockquote]:pl-6 [&>blockquote]:not-italic [&>h2]:hidden [&>h3]:mt-12 [&>h3]:text-2xl [&>h3]:leading-tight md:[&>h3]:text-3xl [&>p:first-of-type::first-letter]:float-left [&>p:first-of-type::first-letter]:mt-2 [&>p:first-of-type::first-letter]:mr-3 [&>p:first-of-type::first-letter]:text-[6rem] [&>p:first-of-type::first-letter]:leading-[0.82] [&>p:first-of-type::first-letter]:tracking-tighter md:[&>p:first-of-type::first-letter]:text-[8rem] [&>ul]:list-none [&>ul]:pl-0 [&>ul>li]:relative [&>ul>li]:pl-6 [&>ul>li]:before:absolute [&>ul>li]:before:left-0 [&>ul>li]:before:content-['—'] [&>ol]:list-decimal [&>ol]:pl-8 [&>ol>li]:pl-2 [&>ol>li]:marker:text-muted-foreground [&>ol>li]:marker:font-mono [&>ol>li]:marker:text-base [&_code]:bg-muted [&_code]:rounded-sm [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[0.82em] [&_a]:underline [&_a]:underline-offset-4"
+            >
+              {/* Same reason as in `capitulos`: with no body this arrives as
+                  `null`, and an empty draft has to be openable to review the
+                  headline, not return an error. */}
+              <PortableText value={(post.body ?? []) as never} />
+            </div>
+
+            <footer class="relative mt-14 border-t pt-6">
+              <div class="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
+                <div class="flex items-start gap-4">
+                  {
+                    post.author?.image && (
+                      <span class="ring-foreground/15 relative flex size-12 shrink-0 overflow-hidden rounded-full ring-1">
+                        <img
+                          src={post.author.image}
+                          alt={`Retrato de ${author}`}
+                          class="aspect-square size-full object-cover"
+                        />
+                      </span>
+                    )
+                  }
+                  <div>
+                    <div class="text-meta-xs text-muted-foreground">Firmado</div>
+                    <div class="font-display mt-2 text-lg tracking-tight">{author}</div>
+                    <div class="text-meta-xs text-muted-foreground">
+                      {post.author?.role ?? 'Equipo Aerset'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* The template's seal, with our initial and the real year. */}
+                <svg viewBox="0 0 120 120" class="text-foreground size-24 md:size-28" aria-hidden>
+                  <circle
+                    cx="60"
+                    cy="60"
+                    r="52"
+                    fill="var(--muted)"
+                    stroke="currentColor"
+                    stroke-width="1"></circle>
+                  {
+                    Array.from({ length: 36 }).map((_, i) => {
+                      const a = (i / 36) * Math.PI * 2;
+                      return (
+                        <line
+                          x1={60 + Math.cos(a) * 46}
+                          y1={60 + Math.sin(a) * 46}
+                          x2={60 + Math.cos(a) * 50}
+                          y2={60 + Math.sin(a) * 50}
+                          stroke="currentColor"
+                          stroke-width="0.5"
+                          opacity="0.5"
+                        />
+                      );
+                    })
+                  }
+                  <circle
+                    cx="60"
+                    cy="60"
+                    r="38"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-opacity="0.35"
+                    stroke-dasharray="2 2"></circle>
+                  <text
+                    x="60"
+                    y="60"
+                    text-anchor="middle"
+                    font-family="var(--font-display)"
+                    font-weight="500"
+                    font-size="30"
+                    fill="currentColor">{inicial}.</text
+                  >
+                  <defs>
+                    <path id="sello-arco" d="M 26 60 A 34 34 0 0 0 94 60" fill="none"></path>
+                  </defs>
+                  <text
+                    font-family="var(--font-mono)"
+                    font-size="6"
+                    letter-spacing="0.25em"
+                    fill="currentColor"
+                    opacity="0.7"
+                  >
+                    <textPath href="#sello-arco" startOffset="50%" text-anchor="middle"
+                      >Aerset &middot; {published.getFullYear()}</textPath
+                    >
+                  </text>
+                </svg>
+              </div>
+
+              {/* The same warning the permits engine carries: whoever lands
+                  here from a search has not read the one on the index. */}
+              <p class="text-muted-foreground mt-8 border-t pt-6 text-sm">
+                Divulgación, no asesoramiento legal. La normativa cambia y cada vuelo tiene su
+                contexto: comprueba siempre con AESA antes de volar.
+              </p>
+
+              <div class="mt-6 flex flex-wrap items-center gap-3">
+                <a
+                  href="/blog"
+                  class="text-foreground hover:bg-accent hover:text-accent-foreground inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors"
+                >
+                  Ver los {total} artículos
+                </a>
+              </div>
+            </footer>
+          </article>
+
+          <aside class="hidden md:block">
+            <div class="sticky top-24 flex flex-col items-end gap-8 text-right">
+              <div class="flex flex-col items-end gap-2">
+                <div class="text-meta text-muted-foreground">Folio</div>
+                <div class="font-display text-5xl leading-none tracking-tighter">
+                  {String(posicion).padStart(2, '0')} / {aRomano(total)}
+                </div>
+              </div>
+              <div class="w-full border-t pt-6">
+                <ReadingProgress articleId="articulo" readMin={minutos} client:load />
+              </div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+  </div>
+</Marketing>

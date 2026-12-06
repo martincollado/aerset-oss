@@ -1,0 +1,1175 @@
+@import 'tailwindcss';
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Aerset — sistema shadcn / Meridian (rediseño 2026-08-03).
+
+   Este fichero ES la marca: paleta neutra oklch, radio 0.625rem, display
+   Space Grotesk a peso 600. El sistema mc-* anterior (radio 0, lima) murió
+   aquí el 2026-08-03 cuando la última página vieja terminó de migrar; no lo
+   resucites. Guía de composición: DESIGN.md en la raíz del repo.
+   ═══════════════════════════════════════════════════════════════════════ */
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+  /* Pilas de RESPALDO: la familia real la inyecta la Font API de Astro con
+     estos mismos nombres de variable; esto solo cubre el primer render. */
+  --font-display: 'Space Grotesk', system-ui, sans-serif;
+  --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+}
+
+@theme inline {
+  --display-weight: 600;
+  --text-weight: 400;
+  --font-heading: var(--font-display);
+  --font-text: var(--font-sans);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  /* La piel de una ACCIÓN enmarcada, 2026-09-11 (oleada 75). No es un color
+     nuevo de la marca: es la misma escala neutra con dos peldaños con NOMBRE,
+     porque lo que faltaba no era un color sino poder decir «esto es un control»
+     con un token en vez de con `--input`, que es el borde de los CAMPOS y no se
+     puede mover sin repintar el estudio entero. `--control` es el tinte de
+     reposo; `--control-border` es el marco, y es el que lleva la medida: 3:1
+     sobre TODA superficie donde cae (WCAG 1.4.11). DESIGN.md manda. */
+  --color-control: var(--control);
+  --color-control-border: var(--control-border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  /* `accent` es la semántica shadcn (superficie de hover), la que esperan los
+     3.947 bloques del registro. El lima histórico murió con mc-theme. */
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  /* Único color con nombre propio fuera del set shadcn: el verde de estado.
+     `destructive` cubre el rojo; un "todo en orden" necesita su par y shadcn
+     no lo trae de serie. Solo estado operativo (permiso aprobado, checklist
+     completa) — jamás decoración. */
+  --color-ok: var(--ok);
+  /* Los otros dos escalones del semáforo, y NO son decoración: existen porque
+     el producto ya los estaba pintando a mano (issue #212). `warn` es «algo
+     aplica y no impide» — una zona UAS que pide comunicación previa, un spot de
+     trámite sencillo. `info` es «esto es información, no una condición» — una
+     zona informativa, un entorno urbano. `destructive` sigue siendo lo que
+     impide volar y `ok` lo que está en regla; con estos dos, la escala del
+     veredicto entera sale de la marca. DESIGN.md manda sobre su uso. */
+  --color-warn: var(--warn);
+  --color-info: var(--info);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+:root {
+  color-scheme: light;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  /* 2026-08-13, issue #200: era `oklch(0.556)` (= neutral-500, #737373) y sobre
+     `--muted`/`--accent` daba 4,34:1, por debajo del 4,5:1 de AA — o sea que
+     CUALQUIER fila con `hover:bg-accent` bajaba del mínimo justo al pasar el
+     ratón, y lo mismo pasaba dentro de un `<code>`. No se arreglaba con clases:
+     el gris es el que estaba mal. El umbral exacto está en `oklch(0.5473)`;
+     esto es un escalón por debajo, con margen que se puede defender.
+     Medido con la conversión de `brand.py` (#6f6f6f): sobre `--muted`/`--accent`
+     **4,62:1**, sobre `--background` y `--card` **5,04:1**. En OSCURO no había
+     nada que arreglar (5,83:1 sobre `--muted`) y no se ha tocado.
+     Se mueve solo la LUZ: el croma y el tono son cero, así que la identidad es
+     la misma escala neutra un peldaño más abajo. Y sigue siendo el suelo del
+     tema claro: no cabe una variante más floja, ver DESIGN.md.
+     **Y el tercer decimal NO es una floritura: `oklch(0.54)` es el ÚNICO valor
+     de este entorno donde el navegador y `brand.py` no coinciden** — Chrome pinta
+     #6e6f6f y la conversión da #6f6f6f, un canal de diferencia por caer justo en
+     el borde del redondeo. Comprobado en Chrome sobre once valores entre 0.535 y
+     0.545: los diez restantes coinciden clavados. La diferencia es invisible; lo
+     que no puede pasar es que el correo y la pantalla lleven hexadecimales
+     distintos del MISMO token, que es literalmente lo que `brand.py` existe para
+     impedir. Así que se elige el vecino que coincide. */
+  --muted-foreground: oklch(0.541 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  /* 2026-08-13, issue #200: era `oklch(0.577 0.245 27.325)` (#e7000b) y nacía
+     SIN margen — 4,76:1 sobre blanco, así que un tinte del 5% del propio color
+     detrás lo dejaba en 4,36:1, que es el aviso de error entero del producto
+     (`border-destructive/40 bg-destructive/5`). El arreglo que aguanta es el
+     token, no bajar el tinte a `/3` (4,52:1, que pasa por dos centésimas).
+     Se mueve solo la LUZ —el tono 27.325 y el croma 0.245 se quedan— porque lo
+     que hay que conservar es el único color cálido del sistema.
+     Medido con la conversión de `brand.py` (#dd0000): sobre `--background` y
+     `--card` **5,15:1**, con el tinte `/5` detrás **4,71:1**, sobre `--muted`
+     **4,72:1**, y blanco sobre el relleno (`.btn-danger`) **5,15:1**. El umbral
+     del par con tinte estaba en `oklch(0.5662)`.
+     Lo que NO cierra, dicho: con `bg-destructive/10` —el `Badge` destructivo—
+     sale **4,30:1**, mejor que los 3,99:1 de antes pero todavía por debajo. En
+     OSCURO nada de esto ocurría (5,84:1 con el tinte sobre `--card`) y el token
+     oscuro no se ha tocado. */
+  --destructive: oklch(0.55 0.245 27.325);
+  /* Verde a 4.6:1 sobre blanco — apto como texto pequeño, no solo como chip. */
+  --ok: oklch(0.527 0.154 150);
+  /* Ámbar «aviso» a 6,65:1 sobre `--background` y 6,10:1 sobre `--muted`, que
+     es la tierra de los mapas (medido con la conversión de `brand.py`: #874f00).
+     Es MÁS OSCURO de lo que pide el contraste a propósito: bajo deuteranopia el
+     rojo y el ámbar se separan solo por luminosidad, y el par que había escrito
+     a mano —el óxido del mc-theme contra un darkgoldenrod— daba ΔE 13,9. Con
+     `--destructive` de por medio,
+     un ámbar a la altura de `--ok` bajaba a 8,8; a esta luz sube a 19,7.
+     OJO: ese 19,7 se midió contra `--destructive` en `oklch(0.577)`, que bajó a
+     `oklch(0.55)` el 2026-08-13 (issue #200), o sea que el rojo se acercó por la
+     única dimensión que los separa. NO se ha vuelto a calcular —el método del ΔE
+     no vive en el repositorio, solo su resultado—; lo que sí se ha medido con
+     `brand.py` es que la razón de luminancia del par cae de 1,40 a 1,29. Ver
+     DESIGN.md. */
+  --warn: oklch(0.48 0.13 75);
+  /* Azul «informativo» a 5,34:1 sobre `--background` y 4,90:1 sobre `--muted`
+     (#186bc5). Se separa de los otros dos por tono Y por luminosidad: ΔE 126
+     contra el rojo y 113 contra el ámbar bajo deuteranopia. */
+  --info: oklch(0.53 0.16 255);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  /* 2026-09-11, oleada 75. El segundo veredicto del dueño —«es todo tan
+     minimalista que parece todo texto plano sin acciones»— no se arreglaba con
+     composición: la oleada 69 ya había subido los enlaces a marcos, y lo que
+     seguía sin verse era EL MARCO. Estaba medido en DESIGN.md y no se había
+     leído como lo que era: `--input` sobre `--background` da **1,26:1**, muy por
+     debajo del 3:1 que WCAG 1.4.11 pide al borde de un control. `--input` no se
+     toca —es el borde de todos los CAMPOS— así que el marco de una ACCIÓN pasa a
+     tener token propio.
+     Medido con la conversión de `brand.py` (#868686): **3,64:1 sobre
+     `--background` y `--card`**, **3,34:1 sobre `--muted`** (los paneles) y
+     **3,15:1 sobre `--control`**, que es su propio relleno. Los cuatro pasan el
+     3:1; ése es el criterio con el que se eligió la luz y por eso no baja más.
+     Sobre el tinte de hover cae a 2,58:1, y por eso el hover TAMBIÉN oscurece el
+     marco (6,36:1 contra su relleno). */
+  --control-border: oklch(0.62 0 0);
+  /* El relleno de reposo de `.btn-line` (#eeeeee): 1,16:1 sobre `--background`.
+     Es un TINTE, no una frontera, y va dicho: sobre un panel `--muted`
+     (`oklch(0.97)`) prácticamente desaparece. Quien sostiene el límite es
+     `--control-border`, que es el que lleva el 3:1 en las cuatro superficies.
+     La luz se eligió por ese acoplamiento: más oscuro se ve más, pero el marco
+     dejaría de cumplir sobre su propio relleno.
+     Tinta encima: `--foreground` **17,10:1** en reposo y **14,04:1** en hover. */
+  --control: oklch(0.95 0 0);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --radius: 0.625rem;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+  /* Chevron propio del <select> (trazo muted-foreground). Por tema, porque un
+     SVG en data-URI no puede leer una variable CSS para su color. Va a mano, así
+     que se mueve CON el token: `%236f6f6f` es `--muted-foreground` de hoy
+     (#6f6f6f, issue #200). Es la trampa de #127 en miniatura — un hexadecimal
+     copiado no avisa de que ha dejado de ser verdad. */
+  --select-chevron: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='12'%20height='12'%20viewBox='0%200%2012%2012'%3E%3Cpath%20d='M2.5%204.5l3.5%203.5%203.5-3.5'%20fill='none'%20stroke='%236f6f6f'%20stroke-width='1.5'/%3E%3C/svg%3E");
+}
+
+/* `.dark` sobre <html>, el mismo interruptor que ya usa el conmutador de tema
+   de Base.astro. */
+.dark {
+  color-scheme: dark;
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --ok: oklch(0.792 0.171 151);
+  /* 10,04:1 sobre `--background` y 7,66:1 sobre `--muted` (#f5aa00). Aquí sí
+     está a la altura de `--ok`: en oscuro el rojo BAJA de luz y el ámbar sube,
+     así que el par se separa solo — ΔE 39,7 bajo deuteranopia contra los 19,7
+     del claro. */
+  --warn: oklch(0.79 0.17 78);
+  /* 8,62:1 y 6,58:1 (#60b0ff). */
+  --info: oklch(0.74 0.14 250);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  /* El par de la oleada 75 en oscuro, y aquí el fallo era PEOR: `--input` es un
+     blanco al 15%, o sea **1,00:1** contra `--background` en cuanto el fondo es
+     negro puro. Medido (#717171): **4,08:1 sobre `--background`**, **3,69:1
+     sobre `--card`**, **3,11:1 sobre `--muted`** y **3,11:1 sobre `--control`**.
+     Los cuatro pasan el 3:1 y el último es el que fija la luz: un tinte más
+     claro que `oklch(0.27)` dejaría el marco por debajo sobre su propio
+     relleno. */
+  --control-border: oklch(0.55 0 0);
+  /* #262626: 1,31:1 sobre `--background` y 1,19:1 sobre `--card`. Cae donde ya
+     están `--muted` y `--secondary` (`oklch(0.269)`), así que sobre un panel
+     apagado no se distingue — la misma advertencia que en claro, y el mismo
+     motivo: el tinte acompaña, el marco delimita.
+     Tinta encima: `--foreground` **14,43:1** en reposo y **11,83:1** en hover. */
+  --control: oklch(0.27 0 0);
+  --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
+  --select-chevron: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='12'%20height='12'%20viewBox='0%200%2012%2012'%3E%3Cpath%20d='M2.5%204.5l3.5%203.5%203.5-3.5'%20fill='none'%20stroke='%23a3a3a3'%20stroke-width='1.5'/%3E%3C/svg%3E");
+}
+
+/* ── Base ────────────────────────────────────────────────────────────────────
+   Con mc-theme muerto ya se puede aplicar la base completa de Meridian:
+   fondo/tinta en el body y border-border como color de borde por defecto. */
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    font-weight: var(--display-weight);
+    letter-spacing: -0.01em;
+  }
+
+  h1 em,
+  h2 em,
+  h3 em,
+  h4 em,
+  h5 em,
+  h6 em,
+  .font-display em {
+    /* Space Grotesk no tiene cursiva: el navegador la sintetiza inclinando
+       glifos, y en un titular eso parece un error de imprenta. */
+    font-style: normal;
+  }
+
+  ::selection {
+    background: var(--foreground);
+    color: var(--background);
+  }
+
+  input,
+  select,
+  textarea {
+    background: transparent;
+    border: 1px solid var(--input);
+    border-radius: calc(var(--radius) - 2px);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: 1rem; /* nunca por debajo de 16px: iOS hace zoom al enfocar */
+    padding: 9px 12px;
+    width: 100%;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--muted-foreground);
+  }
+
+  /* Las casillas NO son campos de texto, y la regla de arriba las alcanzaba.
+   *
+   * `input { width: 100% }` estiraba la casilla a todo el ancho de su celda, y
+   * como suelen vivir en un `flex` junto a su etiqueta, la empujaba lejos: se
+   * veía el cuadradito a la izquierda y el texto flotando a varios centímetros.
+   * Parecía un fallo de `gap` y era esto.
+   *
+   * Se les devuelve su tamaño y se les da el color de la marca. `accent-color`
+   * es una línea y pinta el estado marcado con nuestro color en todos los
+   * navegadores modernos — bastante mejor que recrear la casilla con un `div`,
+   * que es como se pierden el foco de teclado y el lector de pantalla. */
+  input[type='checkbox'],
+  input[type='radio'] {
+    width: 1.05rem;
+    height: 1.05rem;
+    flex: none;
+    padding: 0;
+    margin: 0;
+    accent-color: var(--foreground);
+    cursor: pointer;
+  }
+
+  /* La etiqueta de una casilla se pulsa entera, así que el cursor tiene que
+     decirlo — y no se parte en dos líneas dejando el cuadradito huérfano.
+   *
+   * Y deshace la tipografía de `label`, que es monoespaciada, en mayúsculas y
+   * con mucho espaciado porque está pensada para el rótulo de un campo. Al lado
+   * de una casilla eso es una FRASE que alguien lee para decidir, y en versales
+   * apretadas costaba leerla y además envolvía. `margin-bottom: 0` porque aquí
+   * la etiqueta no va encima del campo: va al lado. */
+  .check {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    cursor: pointer;
+    white-space: nowrap;
+    user-select: none;
+    font-family: var(--font-sans);
+    font-size: 0.9375rem;
+    letter-spacing: normal;
+    text-transform: none;
+    color: var(--foreground);
+    margin-bottom: 0;
+  }
+
+  input:focus,
+  select:focus,
+  textarea:focus {
+    outline: none;
+    border-color: var(--ring);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 25%, transparent);
+  }
+
+  /* Sin el chrome del SO y con nuestro chevron, para que un desplegable lea
+     como el resto de la UI y no como un widget gris del sistema. */
+  select {
+    appearance: none;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    background-color: transparent;
+    background-image: var(--select-chevron);
+    background-repeat: no-repeat;
+    background-position: right 11px center;
+    background-size: 12px;
+    padding-right: 32px;
+    cursor: pointer;
+    text-overflow: ellipsis;
+  }
+
+  /* El popup de opciones lo dibuja el SO y solo es parcialmente tematizable;
+     se fija lo que los navegadores respetan. */
+  select option,
+  select optgroup {
+    background: var(--popover);
+    color: var(--popover-foreground);
+  }
+
+  select optgroup {
+    font-family: var(--font-mono);
+    font-style: normal;
+    text-transform: uppercase;
+    font-size: 0.6875rem;
+    letter-spacing: 0.08em;
+    color: var(--muted-foreground);
+  }
+
+  select:-moz-focusring {
+    color: transparent;
+    text-shadow: 0 0 0 var(--foreground);
+  }
+
+  label {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    margin-bottom: 6px;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  th {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    text-align: left;
+    font-weight: 400;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  td {
+    padding: 12px;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.875rem;
+    vertical-align: top;
+  }
+
+  tbody tr:hover {
+    background: var(--accent);
+  }
+}
+
+@utility font-weight-display {
+  font-weight: var(--display-weight);
+}
+@utility font-weight-text {
+  font-weight: var(--text-weight);
+}
+
+/* ── Utilidades editoriales de Meridian ──────────────────────────────────────
+   Las clases que el chrome portado (navbar, footer, secciones) da por hechas.
+   Mismos valores que la plantilla; `container` se replica con su tope de
+   1280px explícito porque nuestro @utility REEMPLAZA al de Tailwind, no lo
+   extiende, y sin max-width el layout se derramaría en pantallas grandes. */
+@utility container {
+  margin-inline: auto;
+  max-width: 80rem;
+  padding-inline: 1.5rem;
+}
+
+@layer base {
+  .text-meta {
+    @apply font-mono text-[0.6875rem] tracking-widest uppercase;
+  }
+  .text-meta-xs {
+    @apply font-mono text-[0.55rem] tracking-widest uppercase;
+  }
+  .text-meta-2xs {
+    @apply font-mono text-[0.5rem] tracking-widest uppercase;
+  }
+  .section-padding {
+    @apply py-16 md:py-24 lg:py-32;
+  }
+  .hero-padding {
+    @apply pt-24 pb-16 md:pt-32 md:pb-24 lg:pt-36 lg:pb-32;
+  }
+  /* Relleno metálico para display — la firma visual de los titulares grandes. */
+  .text-chrome {
+    background: linear-gradient(
+      180deg,
+      oklch(0.98 0 0) 0%,
+      oklch(0.78 0 0) 45%,
+      oklch(0.42 0 0) 55%,
+      oklch(0.92 0 0) 100%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .dark .text-chrome {
+    background: linear-gradient(
+      180deg,
+      oklch(1 0 0) 0%,
+      oklch(0.88 0 0) 40%,
+      oklch(0.55 0 0) 60%,
+      oklch(0.98 0 0) 100%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+}
+
+/* ── Componentes del studio ──────────────────────────────────────────────────
+   El studio habla el registro mono-uppercase de la marca (.text-meta): sus
+   botones lo mantienen — misma jerarquía de tres niveles de siempre, ahora
+   con la piel nueva:
+
+     .btn-primary  relleno primary — la ÚNICA acción por la que existe la vista
+     .btn-line     contorno       — acciones de apoyo
+     .btn-row      contorno quieto — acciones por fila dentro de una lista */
+@layer components {
+  .rule-top {
+    border-top: 1px solid var(--border);
+  }
+
+  /* ── Tablas que dejan de ser tablas en un móvil ─────────────────────────
+     El operador lee la checklist y la lista de equipo en campo, con una mano:
+     bajo el breakpoint md cada fila se vuelve una tarjeta apilada y cada
+     celda se anuncia con su propia cabecera, tomada de `data-label` — por eso
+     todo <td> de una `.table-stack` necesita uno. Un solo markup, cero JS. */
+  .table-stack td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    margin-bottom: 4px;
+  }
+
+  @media (min-width: 768px) {
+    .table-stack td[data-label]::before {
+      display: none;
+    }
+  }
+
+  @media (max-width: 767px) {
+    .table-stack,
+    .table-stack tbody,
+    .table-stack tr,
+    .table-stack td {
+      display: block;
+      width: 100%;
+    }
+
+    .table-stack thead {
+      display: none;
+    }
+
+    .table-stack tr {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 4px 0;
+      margin-bottom: 8px;
+      background: var(--card);
+    }
+
+    .table-stack td {
+      border-bottom: 0;
+      padding: 8px 14px;
+    }
+
+    /* Opt-in: solo donde la última celda contiene de verdad las acciones de
+       la fila. */
+    .table-stack-actions td:last-child {
+      border-top: 1px solid var(--border);
+      margin-top: 4px;
+      padding-top: 10px;
+      text-align: left;
+    }
+  }
+
+  .btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 36px;
+    background: var(--primary);
+    color: var(--primary-foreground);
+    border: 0;
+    border-radius: calc(var(--radius) - 2px);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 8px 16px;
+    cursor: pointer;
+    transition: background 150ms ease;
+  }
+
+  .btn-primary:hover {
+    background: color-mix(in oklab, var(--primary) 88%, var(--background));
+  }
+
+  /* Oleada 75: `.btn-line` DEJA DE SER TRANSPARENTE. Con el marco a 1,26:1 y el
+     fondo de la página detrás, un secundario era el mismo papel que el párrafo
+     de al lado — que es literalmente el segundo veredicto del dueño («parece
+     todo texto plano sin acciones»). Ahora lleva relleno propio (`--control`) y
+     marco con token propio (`--control-border`, 3:1 medido). DESIGN.md. */
+  .btn-line {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 36px;
+    background: var(--control);
+    border: 1px solid var(--control-border);
+    border-radius: calc(var(--radius) - 2px);
+    color: var(--foreground);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 8px 16px;
+    cursor: pointer;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+    transition:
+      border-color 150ms ease,
+      background 150ms ease,
+      color 150ms ease;
+  }
+
+  .btn-line:hover {
+    background: color-mix(in oklab, var(--control) 92%, var(--foreground));
+    border-color: color-mix(in oklab, var(--control-border) 55%, var(--foreground));
+    color: var(--foreground);
+  }
+
+  /* Acción que pertenece a una fila. Más quieta que .btn-line — una tabla de
+     diez filas serían ochenta cajas compitiendo — pero sigue siendo una caja
+     con borde real, no una palabra flotando en una celda.
+     Oleada 75: lo que la separa de `.btn-line` pasa a ser el TAMAÑO y el relleno
+     (aquí no hay), no el contraste. La tinta sube de `--muted-foreground` —el
+     mismo gris que la prosa de alrededor, que es de lo que se quejó el dueño— a
+     `--foreground`, y el marco de `--border` a `--control-border`. Ojo: en CLARO
+     `--border` y `--input` son el MISMO valor (`oklch(0.922)`), así que «subir de
+     border a input» no habría cambiado un solo píxel; por eso hay token nuevo. */
+  .btn-row {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 32px;
+    background: transparent;
+    border: 1px solid var(--control-border);
+    border-radius: var(--radius-sm);
+    color: var(--foreground);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 5px 10px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+      border-color 150ms ease,
+      background 150ms ease,
+      color 150ms ease;
+  }
+
+  .btn-row:hover {
+    background: var(--control);
+    color: var(--foreground);
+    border-color: color-mix(in oklab, var(--control-border) 55%, var(--foreground));
+  }
+
+  /* Destructiva por fila: el color de aviso solo en hover, para que una lista
+     de filas no sea un muro rojo. */
+  .btn-row-danger:hover {
+    background: transparent;
+    border-color: color-mix(in oklab, var(--destructive) 45%, transparent);
+    color: var(--destructive);
+  }
+
+  .btn-danger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 36px;
+    background: transparent;
+    border: 1px solid color-mix(in oklab, var(--destructive) 45%, transparent);
+    border-radius: calc(var(--radius) - 2px);
+    color: var(--destructive);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 8px 16px;
+    cursor: pointer;
+    transition:
+      background 150ms ease,
+      color 150ms ease;
+  }
+
+  .btn-danger:hover {
+    background: var(--destructive);
+    color: #fff;
+    border-color: var(--destructive);
+  }
+
+  /* Foco visible, oleada 75. Las clases nacieron SIN él y se quedaban con el
+     contorno del navegador, que sobre el relleno oscuro de `.btn-primary` casi
+     no se ve — está escrito desde hace un mes en la cabecera de
+     `button-studio.tsx` como la única diferencia real entre las dos grafías del
+     mismo nivel. Con la piel nueva esa diferencia ya no se puede dejar: si el
+     marco pasa a ser la señal de «esto es un control», el foco tiene que ser la
+     señal de «y es ÉSTE». Es el mismo anillo que pinta la variante React
+     (`focus-visible:ring-[3px] ring-ring/50`), escrito como box-shadow. */
+  .btn-primary:focus-visible,
+  .btn-line:focus-visible,
+  .btn-row:focus-visible,
+  .btn-danger:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+  }
+
+  /* Objetivos táctiles. Clave: el PUNTERO, no el ancho de viewport — una
+     tablet en horizontal es ancha y se maneja con el pulgar igualmente. */
+  @media (pointer: coarse) {
+    .btn-primary,
+    .btn-line,
+    .btn-danger,
+    .btn-row {
+      min-height: 44px;
+    }
+  }
+
+  /* ADR-058 · En el teléfono la acción de un formulario ocupa el ancho del
+     formulario: un «Guardar» de 89 px bajo campos de 327 px es el huérfano que
+     el dueño señala. Va por la ACCIÓN (un submit), no por clase, para que la
+     pantalla siguiente lo herede sin acordarse. Lo que de verdad conserva su
+     ancho —la acción de una fila— lo dice: `.btn-row` o `data-intrinsic-width`.
+     Solo en un formulario donde se ESCRIBE algo (`:has` un campo visible): un
+     formulario que es solo un botón con campos ocultos es la acción de una fila
+     —marcar, borrar, asignar— y conserva su ancho. */
+  @media (max-width: 639px) {
+    form:has(input:not([type='hidden'], [type='submit'], [type='button'], [type='image']), select, textarea)
+      :where(button[type='submit'], button:not([type]), input[type='submit']):not(
+        .btn-row,
+        .btn-row-danger,
+        [data-intrinsic-width]
+      ) {
+      width: 100%;
+    }
+  }
+}
+
+@theme inline {
+  --animate-marquee: marquee var(--duration) linear infinite;
+  --animate-marquee-vertical: marquee-vertical var(--duration) linear infinite;
+
+  @keyframes marquee {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(calc(-100% - var(--gap)));
+    }
+  }
+  @keyframes marquee-vertical {
+    from {
+      transform: translateY(0);
+    }
+    to {
+      transform: translateY(calc(-100% - var(--gap)));
+    }
+  }
+}
+
+/* ── El tamaño base crece con la pantalla ──────────────────────────────────
+   En un monitor 4K a resolución nativa esta interfaz se leía diminuta: el
+   chrome del studio va en `.text-meta`, que son 10 px, y a 3840 px de ancho
+   eso es una línea de hormigas. La queja fue literal: «hay secciones que ni se
+   entienden».
+
+   La palanca es el tamaño raíz, no cada clase: TODO lo que está en `rem` —que
+   tras este cambio es todo— escala solo. Por eso los `font-size` en px de más
+   abajo pasaron a rem; uno solo que se quede en px es una pieza que no crece y
+   se nota más que si no hubiéramos tocado nada.
+
+   Los saltos son a 1920 y a 2560 y son suaves a propósito (6% y 16%): esto no
+   es «hacer la letra grande», es mantener la densidad de la marca legible
+   cuando el píxel físico se encoge. Por debajo de 1920 no cambia nada, así que
+   el portátil y el móvil se ven exactamente igual que hasta ahora.
+
+   Y con `rem`, quien tenga otro tamaño de letra en su navegador lo sigue
+   mandando: esto multiplica su preferencia, no la sustituye. */
+@media (min-width: 1920px) {
+  html {
+    font-size: 17px;
+  }
+}
+
+@media (min-width: 2560px) {
+  html {
+    font-size: 18.5px;
+  }
+}
+
+
+/* ── The Meridian button's skin, which used to travel inside the HTML ──────
+   Wave 78, 2026-09-12. These rules are the vendored kit's
+   (`components/ui/button.tsx`) COPIED VERBATIM, without touching a value: the
+   point was to remove bytes, not to repaint anything, and any tweak here would
+   have mixed the two.
+
+   Why they moved. The component emitted this block as a React `<style>` from
+   inside its own render, with a comment saying `<style jsx global>` injects it
+   «once per unique string». That comment describes styled-jsx, which is Next's
+   and which this project does not have: what was written is a bare `<style>`,
+   and React serialises it ONCE PER INSTANCE. Astro's hoisting does not reach it
+   either — it only collects the `<style>` tags of an `.astro`, not the ones a
+   React component returns in its tree. Measured against the served production
+   build: 6.712 B per copy, **13 copies on `/producto` (87.256 B, 27% of its
+   HTML) and 15 on `/` (100.680 B, 34%)**. None of that is cached: it travels
+   whole on every visit to every page.
+
+   Here it is once, in the sheet the three layouts already loaded, and the
+   browser caches it. It goes WITHOUT `@layer` on purpose: inside the body
+   `<style>` these rules were unlayered CSS, i.e. they beat every Tailwind
+   utility; putting them in a layer would change the cascade and with it the
+   screen.
+
+   It also fixes a latent failure: `ui/alert-dialog.tsx` paints
+   `meridian-default-surface` without mounting a `<Button>`, so on a screen with
+   no kit button that class did not exist and the dialog came out with no
+   surface.
+
+   The hexadecimals are the kit's and stay as they were. They are not the brand
+   —the brand is `oklch()` and lives at the top— but the shader's palette, which
+   was already documented in the comments of these very rules; translating them
+   into tokens is a change of paint, and this wave does not paint.
+   ─────────────────────────────────────────────────────────────────────── */
+@property --chrome-angle {
+  syntax: "<angle>";
+  initial-value: 45deg;
+  inherits: false;
+}
+@keyframes chrome-rotate {
+  to {
+    --chrome-angle: 405deg;
+  }
+}
+
+/* Chrome fallback — mirrors the shader's dominant palette
+   (oklch-ish chromeDark [0.12,0.14,0.18] → chromeBright [0.96,0.98,1]
+   in sRGB: #1f2429 → #f5fafa). The perimeter cycles through multiple
+   dark↔bright bands to echo the FBM noise pattern, with two narrow
+   rainbow bleed regions (sky at ~52%, rose at ~88%) that match how
+   the shader only lets rainbow bursts leak in rare angular slots. */
+.meridian-fallback-silver {
+  background: conic-gradient(
+    from var(--chrome-angle),
+    #1f2429 0%,
+    #6b7280 7%,
+    #e2e8f0 14%,
+    #94a3b8 22%,
+    #0f1419 30%,
+    #cbd5e1 38%,
+    #475569 46%,
+    #f5fafa 52%,
+    #7dd3fc 54%,
+    #cbd5e1 58%,
+    #1f2429 66%,
+    #64748b 74%,
+    #e2e8f0 82%,
+    #334155 87%,
+    #fb7185 89%,
+    #94a3b8 94%,
+    #0f1419 100%
+  );
+  animation: chrome-rotate 18s linear infinite;
+}
+/* Red fallback — same cycling pattern using the shader's red palette
+   (#7f1d1d → #fecaca). No rainbow bleed since the red theme sets
+   rainbowScale = 0 in the shader. */
+.meridian-fallback-red {
+  background: conic-gradient(
+    from var(--chrome-angle),
+    #450a0a 0%,
+    #7f1d1d 10%,
+    #fecaca 20%,
+    #dc2626 30%,
+    #450a0a 42%,
+    #f87171 54%,
+    #7f1d1d 66%,
+    #fecaca 78%,
+    #ef4444 90%,
+    #450a0a 100%
+  );
+  animation: chrome-rotate 20s linear infinite;
+}
+.chrome-ring-outline {
+  border: 1.5px solid transparent;
+  background:
+    rgb(255 255 255 / 0.6) padding-box,
+    conic-gradient(
+        from var(--chrome-angle),
+        #94a3b8,
+        #dbeafe,
+        #e2e8f0,
+        #f8fafc,
+        #cbd5e1,
+        #fce7f3,
+        #94a3b8,
+        #f1f5f9,
+        #e2e8f0,
+        #cbd5e1,
+        #94a3b8
+      )
+      border-box;
+  backdrop-filter: blur(10px) saturate(1.4);
+  -webkit-backdrop-filter: blur(10px) saturate(1.4);
+  animation: chrome-rotate 26s linear infinite;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.9),
+    inset 0 -1px 2px rgb(0 0 0 / 0.04),
+    0 1px 2px rgb(0 0 0 / 0.04),
+    0 4px 12px -4px rgb(0 0 0 / 0.08);
+}
+.dark .chrome-ring-outline {
+  background:
+    rgb(0 0 0 / 0.35) padding-box,
+    conic-gradient(
+        from var(--chrome-angle),
+        #94a3b8,
+        #dbeafe,
+        #e2e8f0,
+        #f8fafc,
+        #cbd5e1,
+        #fce7f3,
+        #94a3b8,
+        #f1f5f9,
+        #e2e8f0,
+        #cbd5e1,
+        #94a3b8
+      )
+      border-box;
+}
+
+.meridian-default-surface {
+  background:
+    radial-gradient(
+      ellipse 80% 55% at 50% 0%,
+      rgb(255 255 255 / 0.22) 0%,
+      rgb(255 255 255 / 0.06) 45%,
+      rgb(255 255 255 / 0) 70%
+    ),
+    linear-gradient(to bottom, oklch(0.2 0 0), oklch(0.08 0 0));
+  color: oklch(0.985 0 0);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.22),
+    inset 0 8px 16px -8px rgb(255 255 255 / 0.3),
+    inset 0 -8px 16px -8px rgb(0 0 0 / 0.7),
+    0 1px 2px rgb(0 0 0 / 0.1),
+    0 10px 24px -6px rgb(0 0 0 / 0.3);
+}
+.dark .meridian-default-surface {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.16),
+    inset 0 8px 16px -8px rgb(255 255 255 / 0.2),
+    inset 0 -8px 16px -8px rgb(0 0 0 / 0.7),
+    0 1px 2px rgb(0 0 0 / 0.3),
+    0 10px 24px -6px rgb(0 0 0 / 0.6);
+}
+
+.meridian-default-surface-light {
+  background: linear-gradient(
+    to bottom,
+    rgb(255 255 255),
+    rgb(245 245 245)
+  );
+  color: oklch(0.145 0 0);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255),
+    inset 0 2px 8px rgb(255 255 255 / 0.5),
+    inset 0 -2px 6px rgb(0 0 0 / 0.06),
+    0 1px 2px rgb(0 0 0 / 0.04),
+    0 8px 20px -4px rgb(0 0 0 / 0.12);
+}
+
+.meridian-silver-surface {
+  background: linear-gradient(
+    to bottom,
+    #fafafa 0%,
+    #f3f3f3 50%,
+    #e0e0e0 100%
+  );
+  color: oklch(0.145 0 0);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255),
+    inset 0 2px 8px rgb(255 255 255 / 0.45),
+    inset 0 -2px 6px rgb(0 0 0 / 0.07),
+    0 1px 2px rgb(0 0 0 / 0.04),
+    0 6px 14px -3px rgb(0 0 0 / 0.1);
+}
+.dark .meridian-silver-surface {
+  background: linear-gradient(
+    to bottom,
+    oklch(0.27 0 0) 0%,
+    oklch(0.22 0 0) 50%,
+    oklch(0.16 0 0) 100%
+  );
+  color: oklch(0.985 0 0);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.08),
+    inset 0 2px 8px rgb(255 255 255 / 0.04),
+    inset 0 -2px 6px rgb(0 0 0 / 0.5),
+    0 1px 2px rgb(0 0 0 / 0.3),
+    0 6px 14px -3px rgb(0 0 0 / 0.45);
+}
+
+.meridian-destructive-surface {
+  background: linear-gradient(
+    to bottom,
+    #fef2f2 0%,
+    #fde4e4 50%,
+    #fecaca 100%
+  );
+  color: #7f1d1d;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.85),
+    inset 0 2px 8px rgb(255 255 255 / 0.4),
+    inset 0 -2px 6px rgb(239 68 68 / 0.12),
+    0 1px 2px rgb(239 68 68 / 0.1),
+    0 6px 18px -3px rgb(239 68 68 / 0.3);
+}
+.dark .meridian-destructive-surface {
+  background: linear-gradient(
+    to bottom,
+    #450a0a 0%,
+    #5c1010 50%,
+    #7f1d1d 100%
+  );
+  color: #fecaca;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.08),
+    inset 0 2px 8px rgb(255 255 255 / 0.04),
+    inset 0 -2px 6px rgb(0 0 0 / 0.5),
+    0 1px 2px rgb(127 29 29 / 0.4),
+    0 6px 18px -3px rgb(220 38 38 / 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chrome-ring-outline,
+  .meridian-fallback-silver,
+  .meridian-fallback-red {
+    animation: none;
+  }
+}
+
+/* ── LOADING: the drone, the navigation indicator and the placeholders ────────
+   Issues #297 and #300. Written ONCE here and not in a `<style>` per component:
+   a component `<style>` travels once per INSTANCE in the served HTML (DESIGN.md,
+   wave 78), and a page can hold several placeholders.
+
+   The drone is the one the assistant already draws (`agent/Activity.tsx::Rotor`)
+   — a quadcopter seen from above, four rotors at slightly different speeds and
+   opposite diagonals turning opposite ways — so a wait looks the same wherever
+   it happens. `transform-box: fill-box` is what makes a rotor turn on its own
+   axis instead of orbiting the airframe; without it nothing fails, it just
+   looks wrong.
+
+   REDUCED MOTION is not an afterthought here: every animation below is listed in
+   the block at the end and switched off there, and
+   `packages/shared-domain/tests/test_loading_motion.py` fails if a `@keyframes`
+   of this block is used by a selector that the block does not stop. What is
+   left for those readers is a still drone and a still line — the indicator
+   still SAYS that something is loading, it just does not move. */
+
+.ll-drone-rotor {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ll-rotor var(--ll-rotor-s, 0.6s) linear infinite;
+}
+.ll-drone-rotor[data-reverse] {
+  animation-direction: reverse;
+}
+@keyframes ll-rotor {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* The navigation indicator: a hairline across the top of the viewport and the
+   drone crossing it. Ink, no colour: it is a state of the page, not a status of
+   anything the operator owns. */
+.ll-progress-flight {
+  animation: ll-cross 1.8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@keyframes ll-cross {
+  from {
+    transform: translateX(-2rem);
+  }
+  to {
+    transform: translateX(100vw);
+  }
+}
+
+/* The placeholder's «still waiting» line. It is not motion — it is a line that
+   becomes visible once, after a delay — so it is deliberately NOT in the
+   reduced-motion block: switching it off would hide the only honest sentence a
+   section that never arrives can show. `visibility` and not `display`, so the
+   line keeps its room from the start and nothing shifts when it appears. */
+.ll-pending-slow {
+  visibility: hidden;
+  animation: ll-reveal 0s linear var(--ll-slow-after, 40s) forwards;
+}
+@keyframes ll-reveal {
+  to {
+    visibility: visible;
+  }
+}
+
+/* A map container while its style and first tiles arrive. The canvas MapLibre
+   draws is transparent until the style's background layer paints, so this
+   shows through exactly until the map has something to show, and the attribute
+   is removed on `load` (`maplibre-comun.ts::settleOnLoad`). A background and not
+   a pseudo-element: before `new Map()` the container is not positioned yet, and
+   an absolutely placed `::before` would escape it. */
+[data-map-loading] {
+  animation: ll-map-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+@keyframes ll-map-pulse {
+  0%,
+  100% {
+    background-color: var(--muted);
+  }
+  50% {
+    background-color: var(--card);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ll-drone-rotor,
+  .ll-progress-flight,
+  [data-map-loading],
+  [data-slot='skeleton'] {
+    animation: none;
+  }
+  [data-map-loading] {
+    background-color: var(--muted);
+  }
+}

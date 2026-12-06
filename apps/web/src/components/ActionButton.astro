@@ -1,0 +1,88 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { studioButtonVariants } from '@/components/ui/button-studio';
+
+/**
+ * The action that OPENS a panel, sitting in the header's `acciones` slot.
+ *
+ * Wave 61, issue #255. Until today «Nueva localización» was not an action at
+ * all: it was a 360 px column permanently open beside the list, written by hand
+ * on seventeen screens. The owner's reading of it is the one that decides —
+ * «with the list empty the form is the only thing there, so the page reads as a
+ * form with a gap next to it».
+ *
+ * So the action goes back to being an action, and the form goes back to being
+ * what a form is: something you ask for. This is the asking half;
+ * `ActionPanel.astro` is the answering half.
+ *
+ * ## It is an `<a>`, and that is the load-bearing decision
+ *
+ * The state lives IN THE URL (`?nueva=1#nueva`), so:
+ *
+ *   - with no JavaScript the link navigates, the server paints the panel open
+ *     and the fragment puts the caret on it. The whole feature works;
+ *   - the panel can be LINKED — «open the new-flight form» is an address, which
+ *     is what lets an empty state, a mail or a shortcut hand somebody a form
+ *     rather than a screen plus instructions;
+ *   - with JavaScript the same link is intercepted and nothing reloads. See the
+ *     script in `ActionPanel.astro`.
+ *
+ * A `<button>` would have bought the second half only, and only after hydration.
+ */
+interface Props {
+  /** The `id` of the `ActionPanel` this opens. Also the URL's parameter. */
+  panel: string;
+  /** The words, **in plain Spanish**: the caps come from the CSS. */
+  label: string;
+  /**
+   * The one action the screen exists for — filled, with the `+` in front. A
+   * screen with two actions gives this to one of them or to neither: two filled
+   * buttons side by side is a screen that has not decided.
+   */
+  primary?: boolean;
+  /** An address of its own. By default `?<panel>=1#<panel>`. */
+  href?: string;
+  /**
+   * Whether the panel is open right now, for `aria-expanded`.
+   *
+   * It defaults to what the URL says, which is what opens the panel in the
+   * ordinary case. The override exists because it is NOT the only case: after a
+   * failed POST the screen reopens the panel to keep the typed values, and there
+   * the parameter is absent — a button reading `aria-expanded="false"` next to
+   * an open panel would be a lie told only to whoever cannot see the screen.
+   * Pass the same expression the panel's `open` gets.
+   */
+  open?: boolean;
+  /**
+   * Paint nothing of its own: the caller's `class` draws it. For the shoot's
+   * header, where a panel opens from a FACT showing its current value (the
+   * operator, the date and place) or from a row inside the More menu. The
+   * anchor, its URL and its `aria-*` stay the ones every panel relies on.
+   */
+  bare?: boolean;
+  class?: string;
+}
+
+const {
+  panel,
+  label,
+  primary = false,
+  href,
+  open = Astro.url.searchParams.has(panel),
+  bare = false,
+  class: className = '',
+} = Astro.props;
+---
+
+<a
+  href={href ?? `?${panel}=1#${panel}`}
+  data-action-button={panel}
+  aria-controls={panel}
+  aria-expanded={open ? 'true' : 'false'}
+  class={bare ? className : `${studioButtonVariants({ variant: primary ? 'default' : 'outline' })} ${className}`}
+>
+  {/* Decorative: the label already says «Nueva localización», and a screen
+      reader announcing «más Nueva localización» is noise. */}
+  {primary && <span aria-hidden="true">+</span>}
+  {Astro.slots.has('default') ? <slot /> : label}
+</a>

@@ -1,0 +1,83 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import PricingPage from '@/components/marketing/PricingPage.astro';
+import Marketing from '@/layouts/Marketing.astro';
+import { localizedPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+import { pricingGraph } from '@/lib/page-graph';
+import { PLANES, planCatalogue } from '@/lib/planes';
+
+/**
+ * `/precios` — the second page ported to the catalogue (issue #226, pages
+ * phase). Still at its usual address: Spanish carries no prefix.
+ *
+ * ## What changed and what did NOT
+ *
+ * The copy went wholesale to `lib/i18n/{es,en}.ts` **without editing a word**,
+ * the markup went to `components/marketing/PricingPage.astro`, and the NUMBERS
+ * have not moved from where they were: the caps are still published by
+ * `planes.ts` —mirror of `entitlements.py`, tied row by row by
+ * `test_plan_limits_web.py`— and the amounts are still set by Stripe. This page
+ * has never known what a plan costs and still does not.
+ *
+ * The verification is the previous phase's: the build served before and after,
+ * and the VISIBLE TEXT of the Spanish page identical. The markup does change
+ * —two islands now receive their copy as a property and the table prints its
+ * cells through `printLimit`—, which is exactly what the chrome changed.
+ *
+ * ## What had to be fixed BEFORE touching this
+ *
+ * `test_plan_limits_web.py` used «/mes», «Ilimitado» and «—» as sentinels, that
+ * is, the SPANISH forms of a cell. Translating the table without touching it
+ * would have broken it blindly, and «arreglarlo» by loosening the comparison
+ * would have left unguarded the cross that stops an advertised cap and a charged
+ * cap from drifting apart. What was done is the opposite: the cell is still the
+ * canonical datum and what is declared per language are its FORMS (`LIMIT_FORMS`).
+ */
+const t = copyFor('es', 'pricing');
+const here = '/precios';
+
+/**
+ * WHAT STRIPE CHARGES, read ONCE here and spent twice (wave 83).
+ *
+ * It used to be read inside `PricingPage`. It moved up because this page now also
+ * publishes a `SoftwareApplication` with its `offers` in JSON-LD, and two reads
+ * would be «dos fotos de lo que cobra Stripe» — the sentence `planes.ts` already
+ * carries for the tickets and the calculator. If the two disagreed, the structured
+ * data would announce a price the page does not show, which is the one number an
+ * assistant repeats for months.
+ *
+ * A failed read is an EMPTY catalogue, never a 500: the page paints «—» in every
+ * amount as it always did, and the JSON-LD emits no `offers` at all rather than a
+ * made-up figure.
+ */
+const catalogue = await planCatalogue();
+const monthlyCents = (key: string): number | null =>
+  catalogue.find((option) => option.plan === key)?.month_cents ?? null;
+const nodes = pricingGraph({
+  origin: Astro.url.origin,
+  locale: 'es',
+  url: new URL(localizedPath('es', here), Astro.url.origin).href,
+  plans: PLANES.map((plan) => ({
+    key: plan.key,
+    name: plan.name,
+    cents: monthlyCents(plan.key),
+  })),
+});
+---
+
+<Marketing
+  title={t.title}
+  description={t.description}
+  alternates={[
+    {
+      locale: 'es',
+      href: new URL(localizedPath('es', here), Astro.site ?? Astro.url).href,
+      isDefault: true,
+    },
+    { locale: 'en', href: new URL(localizedPath('en', here), Astro.site ?? Astro.url).href },
+  ]}
+  jsonLd={nodes}
+>
+  <PricingPage locale="es" catalogue={catalogue} />
+</Marketing>

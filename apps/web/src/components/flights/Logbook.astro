@@ -1,0 +1,483 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import EmptyState from '@/components/EmptyState.astro';
+import FlightTagsCell from '@/components/flights/FlightTagsCell.astro';
+import { metres } from '@/components/flights/metres';
+import { SORT_KEYS, sortFlights, sortKeyFrom } from '@/components/flights/sorting';
+import { hasTag, tagIndex, label as tagWord } from '@/components/flights/tags';
+import RowDelete from '@/components/RowDelete.astro';
+import { type Equipment, type Flight, flightLabel, hasTelemetry, type Shoot } from '@/lib/api';
+import type { Locale } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * THE LOGBOOK: its figures, its filters, its order and its table.
+ *
+ * ## Why it is a component and not the tail of `vuelos/index.astro`
+ *
+ * Issue **#257**. The owner's report is one sentence — «cuando se carga un vuelo,
+ * al terminar el import y crearlo, la web se queda con la info anterior» — and
+ * the cause is the seam wave 60 left: on `/studio/vuelos` the importer island
+ * runs with `showList={false}` and the book is painted by the SERVER, so when a
+ * proposal is confirmed the island re-reads its own (hidden) list and the table
+ * on the screen never hears about it.
+ *
+ * The fix is that the page asks for the book AGAIN, as a fragment of HTML, and
+ * swaps it in place. Which means there are two renders of the same table — the
+ * first paint and every re-read — and **two renders of one table is exactly how
+ * two tables are born**. So there is one author: this file. `vuelos/index.astro`
+ * mounts it and `vuelos/libro.astro` —a page partial, `export const partial =
+ * true`— mounts it with the same props. Neither one holds a `<tr>` of its own.
+ *
+ * ## It takes the WHOLE book and filters it here
+ *
+ * `flights` is every flight, unfiltered and unsorted, and the filtering happens
+ * below. Not an accident: the count and the total hours have to describe what is
+ * on screen —a filtered table under a heading that counts everything is two
+ * answers to one question— and the label bar has to be built from ALL the
+ * flights, because a bar built from the filtered list loses the label somebody is
+ * filtering by the moment they use it.
+ *
+ * `search` is the query string that decides all three questions (`telemetria`,
+ * `tag`, `sort`). It is passed in rather than read off `Astro.url` because the
+ * partial is fetched with the page's OWN address on it: what the fragment paints
+ * has to be what the screen was showing, filter and order included, or a save
+ * would look like the filter cleared itself.
+ */
+interface Props {
+  /** EVERY flight, as the API returned it. See above: the filtering is here. */
+  flights: Flight[];
+  equipment: Equipment[];
+  shoots: Shoot[];
+  locale: Locale;
+  /** The address's query string — `Astro.url.search`, with its `?`. */
+  search: string;
+  /**
+   * Whether «Anotar vuelo» is already open. Only the empty state reads it, and
+   * only so its button does not announce `aria-expanded="false"` beside an open
+   * form; see `EmptyState.astro`. The partial never passes it: a fragment asked
+   * for after a flight was created is never painting the empty book.
+   */
+  panelOpen?: boolean;
+}
+
+const { flights: allFlights, equipment, shoots, locale, search, panelOpen = false } = Astro.props;
+
+const copy = copyFor(locale, 'studioFlights');
+/** The words of `/studio/vuelos/importar` (issue #242), for the telemetry tag,
+ *  the way into the replay and the sentence an empty filter leaves behind. They
+ *  live in that block because they are that screen's vocabulary. */
+const importCopy = copyFor(locale, 'flightImport');
+/** The words of a flight's LABELS (issue #245). */
+const tagCopy = copyFor(locale, 'flightTags');
+/** The words of taking data OUT (issue #248). */
+const exportCopy = copyFor(locale, 'flightExport');
+
+/**
+ * «Con telemetría» (wave 56, issue #242), the LABEL filter and the ORDER (issue
+ * #245, wave 58). Three query parameters and they COMPOSE, because they are
+ * three independent questions and forcing them to be exclusive would make the
+ * bar lie about what it can do.
+ *
+ * **`GET /v1/flights?tag=` exists and this does not use it.** Not an oversight:
+ * the whole book is already here to count the hours and to list the labels the
+ * bar offers, so asking the API for a filtered second copy would be a second
+ * answer to a question already answered — and it would make the bar list only
+ * the labels of the flights that survived the filter, i.e. a filter that erases
+ * its own way back.
+ *
+ * The parameter is called `tag`, the same word the API's is, and `telemetria`
+ * keeps its Spanish name because it is a LIVE address somebody may have
+ * bookmarked: a URL that changes is an outage the product causes itself (#101).
+ */
+const params = new URLSearchParams(search);
+const onlyTelemetry = params.get('telemetria') === '1';
+const askedTag = params.get('tag');
+const sortKey = sortKeyFrom(params.get('sort'));
+const byTag = askedTag ? allFlights.filter((f) => hasTag(f, askedTag)) : allFlights;
+const flights = sortFlights(onlyTelemetry ? byTag.filter(hasTelemetry) : byTag, sortKey);
+
+/** Every label the book carries, for the bar. Over ALL the flights and never the
+ *  filtered ones — see the note on `flights` above. */
+const tags = tagIndex(allFlights, locale);
+
+/** This screen's address with one parameter changed and the rest kept. The bar's
+ *  links are composed with it so turning a filter on never silently turns
+ *  another one off. */
+const withParam = (name: string, value: string | null): string => {
+  const query = new URLSearchParams(search);
+  query.delete('ok');
+  // `edit` too: a filter clicked while a row is open would re-open the form on a
+  // row the filter may have just taken off the screen.
+  query.delete('edit');
+  // And the panel's own parameter (#255): a filter is not a reason to unfold the
+  // form over the table somebody is filtering.
+  query.delete('nueva');
+  if (value === null) query.delete(name);
+  else query.set(name, value);
+  const rest = query.toString();
+  return rest ? `/studio/vuelos?${rest}` : '/studio/vuelos';
+};
+
+/** What the no-JavaScript label form comes back to. The query only — the path is
+ *  written by the handler, so this field can never name a destination. */
+const currentQuery = (() => {
+  const query = new URLSearchParams(search);
+  query.delete('ok');
+  query.delete('edit');
+  return query.toString();
+})();
+
+const byId = new Map(equipment.map((e) => [e.id, e]));
+const shootById = new Map(shoots.map((s) => [s.id, s]));
+
+const totalMin = flights.reduce((a, f) => a + f.duration_min, 0);
+const asHours = (m: number) =>
+  `${Math.floor(m / 60)} ${copy.hourUnit} ${String(m % 60).padStart(2, '0')} ${copy.minuteUnit}`;
+
+/**
+ * What the file was exported by. A map and no longer a two-way ternary: with the
+ * DJI record (issue #242) there is a THIRD source, and `x === 'LITCHI' ? … : …`
+ * would have labelled every DJI flight «Airdata» — the quiet kind of wrong,
+ * because the row still paints. Brand names are not copy and are not translated.
+ */
+const SOURCE_NAME: Record<string, string> = {
+  LITCHI: 'Litchi',
+  AIRDATA: 'Airdata',
+  DJI: 'DJI',
+};
+
+/** The way out of the empty logbook. Hoisted because the Astro compiler refuses
+ *  a `{{` opening an attribute inside an expression, which is where it goes. */
+/* 61c: the label is the HEADER's, not a second wording. Two `<a>` with
+   `aria-controls` on the same panel and different accessible names is one
+   control announced as two — and the four screens were not even agreeing
+   with each other (`proponer` and `clientes` already used this one). */
+const newFlightAction = { href: '?nueva=1#nueva', label: copy.addLabel, open: panelOpen };
+---
+
+{
+  flights.length === 0 && (onlyTelemetry || askedTag) ? (
+    /* The filter left nothing, which is NOT an empty logbook: saying «aquí
+       aparecerán los vuelos según los vayas anotando» to somebody with
+       forty flights written down would read as data loss. It says what
+       happened and where the way back is.
+
+       Two sentences and not one, because two filters can be the cause and
+       they are not the same fact: a label nothing carries and a book with
+       no telemetry in it send somebody to look in different places. */
+    <EmptyState
+      title={copy.emptyTitle}
+      description={askedTag ? tagCopy.filterEmpty : importCopy.list.filterEmpty}
+    >
+      <a href="/studio/vuelos" class="btn-row">{importCopy.list.filterAll}</a>
+    </EmptyState>
+  ) : flights.length === 0 ? (
+    /* It was a SOLID `border border-border p-6`: the gap where nothing
+       exists painted exactly like a card with something in it. The kit's
+       empty state carries the DASHED border, which is the decision
+       written in `components/EmptyState.astro` — «una caja sólida dice
+       *aquí hay una cosa*». And the way out went in a hand-written
+       `font-mono text-sm uppercase`, i.e. a meta label at 14 px when the
+       system's is 10; `.text-meta` is the one. */
+    <EmptyState
+      title={copy.emptyTitle}
+      description={copy.emptyBody}
+      action={newFlightAction}
+    />
+  ) : (
+    <>
+      {/* The count and the way out, on the same line: whoever is looking
+          at how many hours they have written down here is exactly who
+          wants to know they can take them away. The link goes with the
+          count and not into a settings screen for that reason. */}
+      <div class="flex flex-wrap items-baseline justify-between gap-3">
+        <p class="font-mono text-sm uppercase text-muted-foreground">
+          {copy.countBefore}{flights.length}{copy.countMiddle}{asHours(totalMin)}
+          {copy.countAfter}
+        </p>
+        <span class="flex flex-wrap items-center gap-2">
+          {/* The black box's filter (wave 56). A link and not a control:
+              it is a query parameter, so it survives a reload, can be
+              shared and can be gone back from — and it needs no
+              JavaScript. It only appears when there is something to
+              filter: an option that cannot change what is on screen is
+              noise. */}
+          {(onlyTelemetry || allFlights.some(hasTelemetry)) && (
+            <a
+              href={withParam('telemetria', onlyTelemetry ? null : '1')}
+              class="btn-row"
+              aria-pressed={onlyTelemetry ? 'true' : 'false'}
+            >
+              {onlyTelemetry ? importCopy.list.filterAll : importCopy.list.filterTelemetry}
+            </a>
+          )}
+          <a href="/studio/vuelos/libro.csv" data-astro-prefetch="false" class="btn-row">
+            {copy.exportLabel}
+          </a>
+          {/* The whole logbook —ZIP with its samples, or PDF— used to be a
+              `<form>` posting straight from here. It is not a control on this
+              row any more and that is not a demotion: since #241 phase 3 there
+              are four things to ask BEFORE queueing anything, so what it opens
+              is a panel, and a panel's action lives in the page header (wave 61,
+              `ActionPanel.astro`). `vuelos/index.astro` mounts both.
+
+              It is NOT ALSO offered here, deliberately: two `<a>` with
+              `aria-controls` on the same panel are one control announced as two,
+              which is the mistake 61c had to go back and undo on four screens.
+              What stays on this row is the CSV, which is a plain download. */}
+        </span>
+      </div>
+      <p class="mt-2 text-xs text-muted-foreground">{copy.exportHint}</p>
+      {/* The order (issue #245). Three links, and the one that is on says
+          so with `aria-pressed` rather than only with a colour: the order
+          of a list is not something a colour can state. */}
+      <div class="mt-4 flex flex-wrap items-center gap-2">
+        <span class="text-meta text-muted-foreground">{copy.sort.label}</span>
+        {SORT_KEYS.map((key) => (
+          <a
+            href={withParam('sort', key)}
+            class="btn-row"
+            aria-pressed={sortKey === key ? 'true' : 'false'}
+          >
+            {copy.sort[key]}
+          </a>
+        ))}
+      </div>
+      {/* The labels the book carries (issue #245). It appears only when
+          there is something to filter — an option that cannot change what
+          is on screen is noise — and the readings come first, because they
+          are the same handful on every screen while somebody's own labels
+          grow. */}
+      {(tags.automatic.length > 0 || tags.manual.length > 0) && (
+        <div class="mt-2 flex flex-wrap items-center gap-2">
+          <span class="text-meta text-muted-foreground">{tagCopy.filterLabel}</span>
+          {askedTag && (
+            <a href={withParam('tag', null)} class="btn-row">
+              {tagCopy.filterAll}
+            </a>
+          )}
+          {/* The two groups are painted apart and not concatenated: a
+              reading is looked up in the catalogue and somebody's own label
+              is printed as they typed it. Merged, a manual label somebody
+              happened to call `night` would come out as «noche» — the
+              screen renaming a person's word. */}
+          {tags.automatic.map((tag) => (
+            <a
+              href={withParam('tag', tag)}
+              class="btn-row"
+              aria-pressed={askedTag === tag ? 'true' : 'false'}
+            >
+              {tagWord(tagCopy.auto, tagCopy.region, tag)}
+            </a>
+          ))}
+          {tags.manual.map((tag) => (
+            <a
+              href={withParam('tag', tag)}
+              class="btn-row"
+              aria-pressed={askedTag === tag ? 'true' : 'false'}
+            >
+              {tag}
+            </a>
+          ))}
+        </div>
+      )}
+      {/* What the two kinds of label ARE, said ONCE above the table. On
+          every row it would be the same sentence forty times, and the
+          distinction is about the whole list and not about one flight. */}
+      {(tags.automatic.length > 0 || tags.manual.length > 0) && (
+        <p class="mt-2 max-w-[60ch] text-xs text-muted-foreground">{tagCopy.autoNote}</p>
+      )}
+      <div class="overflow-x-auto mt-4">
+        {/* ADR-058: a table wider than the column scrolls inside this box, never the page. */}
+      <table class="table-stack table-stack-actions">
+        <thead>
+          <tr>
+            <th>{copy.columns.date}</th>
+            <th>{copy.columns.aircraft}</th>
+            <th>{copy.columns.place}</th>
+            <th>{copy.columns.duration}</th>
+            <th>{copy.columns.activity}</th>
+            {/* The labels get a column of their own (issue #245) rather
+                than being tucked under the date: they are edited in place,
+                and a form nested inside the cell that also carries the
+                flight's name and its source would be a cell doing three
+                jobs. On a narrow screen `table-stack` turns it into its own
+                labelled row, which is where a chip belongs anyway. */}
+            <th>{tagCopy.legend}</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {flights.map((f) => {
+            const drone = byId.get(f.equipment_id);
+            const shoot = f.shoot_id ? shootById.get(f.shoot_id) : null;
+            /* The name the black box gave the flight and its colour
+               (`display_name`, wave 56). Both `null` is the NORMAL state —
+               always, for a row somebody typed — and then nothing is
+               painted: a placeholder where a name is not is worse than the
+               date, which is already the name of a flight. */
+            const label = flightLabel(f);
+            /* The battery of this flight (issue #245). TWO facts and the
+               row says which it has: the unit as Equipo holds it when the
+               serial matched something, and otherwise the serial the record
+               read with the sentence that it is not in the inventory.
+               Collapsing them would make an uncatalogued battery look like
+               a flight that flew without one. Both absent is the ordinary
+               state of every row somebody typed, and then nothing is
+               painted. */
+            const battery = f.battery_id ? byId.get(f.battery_id) : null;
+            return (
+              <tr id={`vuelo-${f.id}`} data-flight-id={f.id}>
+                <td data-label={copy.columns.date} class="whitespace-nowrap font-mono">
+                  {label.color && (
+                    /* A discreet mark and never the only signal: it sits
+                       beside the name, and it is `aria-hidden` because a
+                       colour says nothing to a screen reader. */
+                    <span
+                      aria-hidden="true"
+                      class="mr-2 inline-block h-2 w-2 align-middle"
+                      style={`background-color: ${label.color}`}
+                    />
+                  )}
+                  {f.flown_on}
+                  {label.name && (
+                    <span class="mt-1 block text-xs text-foreground">{label.name}</span>
+                  )}
+                  {/* Where the row came from. No mark = a person wrote
+                      it, which is a normal state and therefore is not
+                      labelled: labelling the normal is noise on every row. */}
+                  {f.log_source && (
+                    <span class="text-meta mt-1 block text-muted-foreground">
+                      {SOURCE_NAME[f.log_source] ?? f.log_source}
+                      {f.track_points != null && ` · ${f.track_points}${copy.samplesSuffix}`}
+                    </span>
+                  )}
+                  {/* The black box (issue #243). Only the flights that
+                      carry telemetry say so, and only they offer the
+                      replay: a link that opens an empty screen is worse
+                      than no link. */}
+                  {hasTelemetry(f) && (
+                    <span class="text-meta mt-1 block text-muted-foreground">
+                      {importCopy.list.telemetryTag}
+                    </span>
+                  )}
+                </td>
+                <td data-label={copy.columns.aircraft}>
+                  {drone ? `${drone.brand ?? ''} ${drone.model}`.trim() : '—'}
+                  {drone?.serial && (
+                    <span class="block font-mono text-xs text-muted-foreground">
+                      {drone.serial}
+                    </span>
+                  )}
+                  {battery && (
+                    <span class="mt-1 block text-xs text-muted-foreground">
+                      <span class="text-meta">{copy.batteryRow.label}</span>{' '}
+                      {`${battery.brand ?? ''} ${battery.model}`.trim()}
+                      {battery.serial && (
+                        <span class="block font-mono">{battery.serial}</span>
+                      )}
+                    </span>
+                  )}
+                  {!battery && f.battery_sn && (
+                    <span class="mt-1 block text-xs text-muted-foreground">
+                      <span class="text-meta">{copy.batteryRow.label}</span>{' '}
+                      <span class="font-mono">{f.battery_sn}</span>
+                      <span class="mt-1 block">
+                        {copy.batteryRow.unknownSerial}{' '}
+                        <a href="/studio/equipo" class="text-foreground underline">
+                          {copy.batteryRow.unknownLinkLabel}
+                        </a>
+                      </span>
+                    </span>
+                  )}
+                </td>
+                <td data-label={copy.columns.place} class="text-muted-foreground">
+                  {f.place ?? '—'}
+                  {shoot && (
+                    <a
+                      href={`/studio/rodajes/${shoot.id}`} data-astro-prefetch="false"
+                      class="block font-mono text-xs text-foreground"
+                    >
+                      {copy.shootPrefix}{shoot.scheduled_date}
+                    </a>
+                  )}
+                </td>
+                <td data-label={copy.columns.duration} class="whitespace-nowrap font-mono">
+                  {asHours(f.duration_min)}
+                  {/* What the log measured, under how long the flight
+                      lasted. No colour: it is not a warning, it is data. */}
+                  {(f.max_altitude_m != null || f.max_distance_m != null) && (
+                    <span class="mt-1 block text-xs text-muted-foreground">
+                      {[
+                        f.max_altitude_m != null && `↑ ${metres(f.max_altitude_m)}`,
+                        f.max_distance_m != null && `→ ${metres(f.max_distance_m)}`,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  )}
+                </td>
+                <td data-label={copy.columns.activity} class="text-muted-foreground">{f.activity ?? '—'}</td>
+                <td data-label={tagCopy.legend}>
+                  <FlightTagsCell
+                    id={f.id}
+                    tags={f.tags}
+                    copy={tagCopy}
+                    back={currentQuery}
+                    filterHref={(tag) => withParam('tag', tag)}
+                  />
+                </td>
+                <td>
+                  {/* Row actions read as one set: a wrapping flex group so the
+                      controls never overflow a narrow card. */}
+                  <div class="flex flex-wrap items-center gap-2 md:justify-end">
+                    {/* One flight on paper (issue #241). A plain link and
+                        not a form: the browser treats it as a download,
+                        the file lands on the device and it can be opened
+                        later with no coverage. `data-astro-prefetch` off
+                        because prefetching it would compose the PDF on
+                        hover, for every row on the screen. */}
+                    {/* The replay (issue #243, agent 55c). Conditioned on
+                        `has_telemetry`, which the API publishes with the
+                        black box: until it does, `hasTelemetry` answers
+                        false and no row offers it. */}
+                    {hasTelemetry(f) && (
+                      <a href={`/studio/vuelos/${f.id}/reproducir`} class="btn-row">
+                        {importCopy.list.replayLink}
+                      </a>
+                    )}
+                    <a
+                      href={`/studio/vuelos/${f.id}/hoja`}
+                      data-astro-prefetch="false"
+                      class="btn-row"
+                    >
+                      {copy.sheet}
+                    </a>
+                    <a href={`/studio/vuelos?edit=${f.id}#nueva`} class="btn-row">
+                      {copy.edit}
+                    </a>
+                    {/* A logged flight is the source of an aircraft's
+                        accumulated hours, and those hours decide when its
+                        next service falls due. Deleting one moves a
+                        maintenance date, so it does not happen on a single
+                        stray tap. */}
+                    <RowDelete
+                      id={f.id}
+                      fields={{ intent: 'delete', id: f.id }}
+                      label={copy.remove}
+                      question={copy.removeConfirm}
+                      anchor={`vuelo-${f.id}`}
+                      locale={locale}
+                    />
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      </div>
+    </>
+  )
+}

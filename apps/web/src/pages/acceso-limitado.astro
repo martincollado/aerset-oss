@@ -1,0 +1,285 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Access from '@/layouts/Access.astro';
+import {
+  chosenLocale,
+  DEFAULT_LOCALE,
+  LOCALE_COOKIE,
+  type Locale,
+  pathIn,
+  suggestedLocale,
+} from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+import { BETA_ON, isInvited } from '@/lib/invites';
+import { getSession } from '@/lib/session';
+
+/**
+ * Where a visitor who could not get in lands.
+ *
+ * Three very different arrivals end up here, and only two of them are
+ * distinguishable — which is the whole of finding H3 of review #160:
+ *
+ *  - Sign-up refused. `databaseHooks.user.create.before` returned false, so
+ *    Better Auth redirected here through `onAPIError.errorURL`. Nothing was
+ *    written; there is no account, and no session.
+ *  - ANY OTHER auth failure, which Better Auth redirects here through the very
+ *    same `errorURL`: an expired client secret, a `state_mismatch`, a dropped
+ *    network. Also no session, also with a `?error=` code.
+ *  - An existing session whose address is no longer on the list. The
+ *    middleware sends it here on every `/studio` request.
+ *
+ * **The first two are the same URL with the same shape**, so the page cannot
+ * tell an uninvited sign-up from a broken exchange with Google — and until
+ * today it told everyone «tu cuenta todavía no está en esa lista», which is
+ * false for an invited guest whose OAuth round trip failed, and sends somebody
+ * who already has access off to a waiting list.
+ *
+ * What CAN be answered is the third: if there is a live session, the gate is
+ * asked about it right here — the same `isInvited` the middleware just
+ * evaluated. That is a fact about this visitor rather than a guess from the
+ * URL, and it keeps holding if the middleware's redirect ever changes shape.
+ *
+ * And it is asked with issue #223 in front: this product ADVISES, it never
+ * pronounces. `isInvited` fails closed — an unreadable `studio_invite` answers
+ * «no» — so even the branch we can answer is written as «puede que…», never as
+ * a verdict about somebody's account.
+ *
+ * `Access` and not `Base` for the same reason the login uses it — this is a
+ * dead end, and a marketing header full of links reads as an invitation to go
+ * hunting for a way around the gate.
+ *
+ * ## THE LANGUAGE IS CHOSEN HERE, and never routed (issue #226, rule A6)
+ *
+ * This is the only page in the product that has to answer «what language?»
+ * without an address and without, in two of its three arrivals, an account.
+ * Appendix I7 split the problem and this is the half it left open.
+ *
+ * **With a session** there is a real answer and it is the account's
+ * (`session.locale`, migration 0096). That branch never depended on `errorURL`.
+ *
+ * **With no session** two things say something about this reader. The better one
+ * is the `ae_lang` cookie, a CHOICE somebody made on the public web (owner
+ * decision of 2026-10-31); the other is `Accept-Language`, a hint. Either is
+ * used to **CHOOSE WHAT IS SHOWN — never to redirect**. That distinction is rule A6 word for word and it is not a
+ * nicety: the redirect would have to invent `/en/acceso-limitado`, an address
+ * `middleware.ts` does not recognise because it classifies by raw path prefix,
+ * and it would move somebody who is already stuck, at the one moment they have
+ * the least patience for being moved. It is also option (b) of appendix E5 —
+ * the only one of the three that touches neither `errorURL` nor the routing.
+ *
+ * The parser is `lib/i18n::suggestedLocale`, the one written for the sign-up
+ * hook: it ranks by `q`, ignores `*`, compares primary subtags only and answers
+ * `null` for anything it cannot honour. `null` here means Spanish, which is
+ * what this page has always been.
+ *
+ * **`Vary: Accept-Language, Cookie` is not optional once they decide the body.**
+ * Without it any shared cache in front of this address may hand one reader the
+ * copy computed for another — the same class of silence as an unhonoured
+ * `locale`: the page opens, so nobody reports it.
+ *
+ * ## What did NOT move: the three facts
+ *
+ * `gateRefusesThem`, the Apple relay domain and whether there is a session are
+ * measurements about this visitor, and a measurement has no language. They are
+ * asked exactly as they were, in the same order, and fail the same way.
+ */
+export const prerender = false;
+
+// Better Auth appends its own code when it redirects here. Shown verbatim and
+// in small print: this page catches every auth failure, not only the
+// invitation one, and swallowing the real cause would turn a misconfigured
+// OAuth client into an afternoon of looking in the wrong place.
+const authError = Astro.url.searchParams.get('error');
+
+// Defensive: with the guest list empty nothing redirects here, so a visitor who
+// typed the URL should not be told the platform is closed when it is not.
+const betaOn = BETA_ON;
+
+/**
+ * The two things the page is allowed to know, both read rather than inferred.
+ *
+ * `hasSession` is `null` when it could not be established: the sign-out button
+ * hangs off it, and a control that acts on a session has to fail towards
+ * BEING there — hiding the only thing that changes anything, on the page whose
+ * whole point is that the visitor is stuck, is the worse mistake.
+ */
+let hasSession: boolean | null = null;
+let gateRefusesThem = false;
+/**
+ * That whoever is looking signed in with Apple HIDING their email (issue #228).
+ *
+ * It is the third thing this page can KNOW, and the one that was missing. The
+ * owner decided to ask Apple for the real email; whoever hides it gets an
+ * `@privaterelay.appleid.com` address, and that domain is Apple's and serves
+ * one single purpose, so recognising it is a FACT and not a guess — the same
+ * discipline as `gateRefusesThem`, which is asked rather than inferred from
+ * the URL.
+ *
+ * And it is exactly the case neither of the other two branches explains well:
+ * that person **has no problem at all with their account**, they have a new
+ * account with an email matching neither their invitation, nor their waiting
+ * list, nor their studio. Telling them «puede que tu cuenta no esté en la
+ * lista» would send them to join a waiting list they are already on.
+ */
+let appleHiddenEmail = false;
+const APPLE_RELAY_DOMAIN = '@privaterelay.appleid.com';
+
+/**
+ * The language, chosen in the order the arrivals are worth: the account's
+ * preference first, then the reader's CHOICE, then the browser's hint, and
+ * Spanish when there is none of them.
+ *
+ * **The `ae_lang` cookie sits between the account and the header, and that is
+ * the 2026-10-31 owner decision** (appendix I7, option b, extended): a reader who
+ * pressed «English» on the public web and then fails to sign in used to land here
+ * in Spanish, because this page asked the account (none yet) and the header (not
+ * what they chose). The cookie is a CHOICE — somebody pressed something — which
+ * is exactly what the header is not, and why one may decide what is shown here
+ * while the other may only suggest it. It still never moves anybody: this page
+ * reads it and redirects nowhere.
+ *
+ * It starts on the best non-account answer so that a session that cannot be read
+ * —the `catch` below— still lands on something better than nothing. Being wrong
+ * here costs a page in the wrong language, which is recoverable in a way that
+ * being moved to another address is not.
+ */
+let locale: Locale =
+  chosenLocale(Astro.cookies.get(LOCALE_COOKIE)?.value) ??
+  suggestedLocale(Astro.request.headers.get('accept-language')) ??
+  DEFAULT_LOCALE;
+try {
+  const session = await getSession(Astro);
+  hasSession = session !== null;
+  if (session) locale = session.locale;
+  appleHiddenEmail = (session?.email ?? '').toLowerCase().endsWith(APPLE_RELAY_DOMAIN);
+  // Only worth asking while the gate exists; with it off `isInvited` answers
+  // `true` to everyone without touching the database anyway.
+  if (betaOn && session) gateRefusesThem = !(await isInvited(session.email));
+} catch (err) {
+  // This page is the last thing between somebody and nothing at all, so it
+  // renders whatever happens — with the copy that does not accuse.
+  //
+  // The line is an EVENT NAME and not a sentence, which it became when the copy
+  // moved: a log is code, so it is written in English like the rest of it, and a
+  // Spanish sentence sitting here would be the one string on this page that
+  // exists in a single language — indistinguishable, to any sweep, from a piece
+  // of copy somebody forgot to move.
+  console.error('limited_access_could_not_read_the_session_or_the_gate', err);
+}
+
+// Appended and not set: another layer may already be varying on something, and
+// dropping its value would be trading one silent cache bug for another. Two
+// inputs decide the body without an account now, the header and the cookie.
+const varyAlready = Astro.response.headers.get('Vary');
+Astro.response.headers.set(
+  'Vary',
+  varyAlready ? `${varyAlready}, Accept-Language, Cookie` : 'Accept-Language, Cookie',
+);
+
+const t = copyFor(locale, 'accessLimited');
+// The four ways out all exist in both languages, so whoever is being sent
+// somewhere is sent to the one they have just been reading.
+const login = pathIn(locale, '/login');
+const contact = pathIn(locale, '/contacto');
+const waitlist = pathIn(locale, '/lista-de-espera');
+---
+
+<Access
+  locale={locale}
+  title={t.title}
+  step={t.step}
+  headA={appleHiddenEmail ? t.appleHeadA : gateRefusesThem ? t.gateHeadA : t.failureHeadA}
+  headB={appleHiddenEmail ? t.appleHeadB : gateRefusesThem ? t.gateHeadB : t.failureHeadB}
+>
+  {
+    appleHiddenEmail ? (
+      <>
+        <p class="max-w-[42ch] text-sm leading-relaxed text-muted-foreground">
+          {t.appleBodyBefore} <strong class="text-foreground">{t.appleBodyStrong}</strong>
+          {t.appleBodyAfter}
+        </p>
+        <p class="max-w-[42ch] text-sm leading-relaxed text-muted-foreground">
+          {t.appleWayOutBefore}{' '}
+          <strong class="text-foreground">{t.appleWayOutStrong}</strong>
+          {t.appleWayOutAfter}
+        </p>
+      </>
+    ) : gateRefusesThem ? (
+      <p class="max-w-[42ch] text-sm leading-relaxed text-muted-foreground">{t.gateBody}</p>
+    ) : betaOn ? (
+      <p class="max-w-[42ch] text-sm leading-relaxed text-muted-foreground">
+        {t.failureBetaBody}
+      </p>
+    ) : (
+      <p class="max-w-[42ch] text-sm leading-relaxed text-muted-foreground">{t.failureBody}</p>
+    )
+  }
+
+  {/* Here lands precisely whoever has just tried to get in and could not: it is
+      the page with the most intent in the whole site, so it ALWAYS has to offer
+      something. This block used to live inside `betaOn &&`, that is, the day
+      places open up the page that catches an access failure was left with a
+      «Cerrar sesión» and nothing else — and whoever lands here that day is
+      already a customer (finding H4 of review #160). Retrying and writing to us
+      hold in both worlds; the waiting list only makes sense while there are no
+      places, so it is the only one still hanging off the flag. */}
+  <p class="max-w-[42ch] text-sm leading-relaxed text-muted-foreground">
+    <a href={login} class="text-foreground underline underline-offset-4">
+      {t.retryLinkLabel}
+    </a>{' '}
+    {t.retryMiddle}{' '}
+    <a href={contact} class="text-foreground underline underline-offset-4">
+      {t.contactLinkLabel}
+    </a>{' '}
+    {t.retryAfter}
+  </p>
+
+  {
+    betaOn && (
+      <p class="max-w-[42ch] text-sm leading-relaxed text-muted-foreground">
+        {t.waitlistBefore}{' '}
+        <a href={waitlist} class="text-foreground underline underline-offset-4">
+          {t.waitlistLinkLabel}
+        </a>{' '}
+        {t.waitlistAfter}
+      </p>
+    )
+  }
+
+  {/* It only shows when Better Auth brings a code: otherwise it is noise. And
+      the code itself is NOT translated — it is an identifier somebody searches
+      for, the same rule the login page already applies to it. */}
+  {
+    authError && (
+      <p class="font-mono text-[14px] uppercase leading-relaxed tracking-[0.08em] text-muted-foreground">
+        {t.errorCodeLabel} {authError}
+      </p>
+    )
+  }
+
+  {/* A form and not a link: with GET, any <img> on another site would sign out
+      whoever visited it. See src/pages/salir.ts.
+
+      And it is not painted when it is established that there is no session to
+      close: a button that is visible and does nothing is worse than one that is
+      not there, and here it is the page's only control. With `null` —it could
+      not be known— it is painted, which is the side to fail towards. */}
+  <div class="flex flex-wrap items-center gap-5">
+    {
+      hasSession !== false && (
+        <form method="POST" action="/salir">
+          <button type="submit" class="btn-line cursor-pointer">
+            {t.signOut}
+          </button>
+        </form>
+      )
+    }
+    {/* The other way out of a dead end, and it was an underlined grey word
+        beside a framed button — so the page looked as if it had ONE control.
+        DESIGN.md, «Jerarquía de acciones» (b). */}
+    <a href={pathIn(locale, '/')} class="btn-line">
+      {t.publicSite}
+      <span aria-hidden="true">→</span>
+    </a>
+  </div>
+</Access>

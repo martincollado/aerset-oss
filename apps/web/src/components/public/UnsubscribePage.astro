@@ -1,0 +1,66 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { CONTACT_EMAIL } from '@/lib/constants';
+import type { Locale } from '@/lib/i18n';
+import { copyFor, type UnsubscribeState } from '@/lib/i18n/messages';
+
+/**
+ * The body of `/lista-de-espera/baja`, in one locale. Issue #226.
+ *
+ * The markup came out of `pages/lista-de-espera/baja.astro` **without moving a
+ * character** and its copy into `lib/i18n/{es,en}.ts` without editing a word.
+ *
+ * ## The state names are DATA and are not translated
+ *
+ * `ok`, `ya_estaba` and `invalido` are the vocabulary of
+ * `app_waitlist_unsubscribe` (migration 0067) and travel in the JSON. What is
+ * translated is what each one SAYS. They are typed as a closed union so a
+ * fourth verdict does not compile until it has words in every language, rather
+ * than painting an empty page for whoever the fourth verdict happens to.
+ */
+interface Props {
+  locale: Locale;
+  state: string | null;
+  failure: boolean;
+}
+
+const { locale, state, failure } = Astro.props;
+const t = copyFor(locale, 'waitlistUnsubscribe');
+const copy = state ? t.states[state as UnsubscribeState] : null;
+---
+
+<section class="section-padding">
+  <div class="container max-w-[46rem]">
+    <p class="text-meta text-muted-foreground">
+      <span>// </span>{t.kicker}
+    </p>
+
+    {
+      copy ? (
+        <>
+          <h1 class="mt-5 font-display text-4xl leading-[0.95] tracking-tight md:text-6xl">
+            {copy.heading}<br /><span class="text-chrome">{copy.accent}</span>
+          </h1>
+          <p class="mt-6 max-w-[58ch] leading-relaxed text-muted-foreground">{copy.body}</p>
+        </>
+      ) : (
+        <>
+          <h1 class="mt-5 font-display text-4xl leading-[0.95] tracking-tight md:text-6xl">
+            {t.failureHeadingA}<br />{t.failureHeadingB}
+          </h1>
+          <p class="mt-6 max-w-[58ch] leading-relaxed text-muted-foreground">
+            {failure ? t.failureOurs : t.failureNoToken}{' '}
+            {t.failureBefore}{' '}
+            <a
+              href={`mailto:${CONTACT_EMAIL}`}
+              class="text-foreground underline underline-offset-4"
+            >
+              {CONTACT_EMAIL}
+            </a>{' '}
+            {t.failureAfter}
+          </p>
+        </>
+      )
+    }
+  </div>
+</section>

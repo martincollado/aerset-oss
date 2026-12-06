@@ -1,0 +1,152 @@
+{
+  "plain": [
+    {
+      "in": "No, no hay viento fuerte hoy. El viento máximo previsto para todo el día es de **1,97 m/s** con rachas máximas de **3,8 m/s**, muy por debajo del límite de tu aeronave (**10,7 m/s**).",
+      "out": "No, no hay viento fuerte hoy. El viento máximo previsto para todo el día es de 1,97 m/s con rachas máximas de 3,8 m/s, muy por debajo del límite de tu aeronave (10,7 m/s)."
+    },
+    {
+      "in": "**negrita** y __otra__",
+      "out": "negrita y otra"
+    },
+    {
+      "in": "*énfasis* y _otro_",
+      "out": "énfasis y otro"
+    },
+    {
+      "in": "***las dos***",
+      "out": "las dos"
+    },
+    {
+      "in": "~~tachado~~ queda",
+      "out": "tachado queda"
+    },
+    {
+      "in": "### Viento\nUnos 2 metros por segundo.",
+      "out": "Viento. Unos 2 metros por segundo."
+    },
+    {
+      "in": "Mira [el visor de ENAIRE](https://drones.enaire.es) antes.",
+      "out": "Mira el visor de ENAIRE antes."
+    },
+    {
+      "in": "Según el RD 517/2024 [2], hace falta.",
+      "out": "Según el RD 517/2024, hace falta."
+    },
+    {
+      "in": "El NOTAM `E1111/26` sigue activo.",
+      "out": "El NOTAM E1111/26 sigue activo."
+    },
+    {
+      "in": "- Viento: unos 2\n- Rachas: casi 4",
+      "out": "Viento: unos 2. Rachas: casi 4"
+    },
+    {
+      "in": "1. Primero esto\n2. Después aquello.",
+      "out": "Primero esto. Después aquello."
+    },
+    {
+      "in": "```\nE1111/26 ACTIVO\n```",
+      "out": "E1111/26 ACTIVO"
+    },
+    {
+      "in": "> Previsión de Open-Meteo",
+      "out": "Previsión de Open-Meteo"
+    },
+    {
+      "in": "| Hora | Viento |\n|---|---|\n| 17:00 | 5 m/s |",
+      "out": "Hora, Viento. 17:00, 5 m/s"
+    },
+    {
+      "in": "Arriba\n\n---\n\nAbajo",
+      "out": "Arriba. Abajo"
+    },
+    {
+      "in": "Un ** suelto y un * perdido",
+      "out": "Un suelto y un perdido"
+    },
+    {
+      "in": "La herramienta flight_requirements dice",
+      "out": "La herramienta flight requirements dice"
+    },
+    {
+      "in": "Rachas de 7,5 a las 17:00 (límite 10,7).",
+      "out": "Rachas de 7,5 a las 17:00 (límite 10,7)."
+    },
+    {
+      "in": "",
+      "out": ""
+    }
+  ],
+  "speakable": [
+    {
+      "locale": "es",
+      "in": "unos 2 m/s, rachas de 3,8 m/s",
+      "out": "unos 2 metros por segundo, rachas de 3,8 metros por segundo"
+    },
+    {
+      "locale": "es",
+      "in": "1 m/s",
+      "out": "1 metro por segundo"
+    },
+    {
+      "locale": "es",
+      "in": "a 120 m de altura",
+      "out": "a 120 metros de altura"
+    },
+    {
+      "locale": "es",
+      "in": "a 6 km del punto",
+      "out": "a 6 kilómetros del punto"
+    },
+    {
+      "locale": "es",
+      "in": "20 km/h",
+      "out": "20 kilómetros por hora"
+    },
+    {
+      "locale": "es",
+      "in": "ocaso en 2 h 01 min",
+      "out": "ocaso en 2 horas 01 minutos"
+    },
+    {
+      "locale": "es",
+      "in": "batería al 30 %",
+      "out": "batería al 30 por ciento"
+    },
+    {
+      "locale": "es",
+      "in": "118.705 MHz",
+      "out": "118.705 megahercios"
+    },
+    {
+      "locale": "es",
+      "in": "el límite en m/s",
+      "out": "el límite en m/s"
+    },
+    {
+      "locale": "es",
+      "in": "km y m sueltos",
+      "out": "km y m sueltos"
+    },
+    {
+      "locale": "es",
+      "in": "E1111/26",
+      "out": "E1111/26"
+    },
+    {
+      "locale": "en",
+      "in": "about 2 m/s, limit 10.7 m/s",
+      "out": "about 2 metres per second, limit 10.7 metres per second"
+    },
+    {
+      "locale": "en",
+      "in": "at 400 ft",
+      "out": "at 400 feet"
+    },
+    {
+      "locale": "fr",
+      "in": "2 m/s",
+      "out": "2 metros por segundo"
+    }
+  ]
+}

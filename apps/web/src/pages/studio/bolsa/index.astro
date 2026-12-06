@@ -1,0 +1,217 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import EmptyState from '@/components/EmptyState.astro';
+import Kicker from '@/components/Kicker.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import SectionHeader from '@/components/SectionHeader.astro';
+import Tag from '@/components/Tag.astro';
+import Studio from '@/layouts/Studio.astro';
+import { api, type JobPosting } from '@/lib/api';
+import { formatDate } from '@/lib/dates';
+import { labelIn, optionsIn, SPAIN_REGIONS } from '@/lib/forms';
+import { copyFor, jobBoardVocabulary } from '@/lib/i18n/messages';
+import { slotLabel } from '@/lib/job-board';
+
+/**
+ * THE BOARD (issue #231, F2). What is published, to whoever is looking for work.
+ *
+ * ## It only exists where the flag is on
+ *
+ * `/studio/bolsa/**` answers 404 from the middleware when `JOB_BOARD_UI` is off,
+ * so this file has no check of its own — a check per screen is a check somebody
+ * forgets, and the sixth screen added under this prefix tomorrow is dark by
+ * construction. See `lib/job-board.ts`.
+ *
+ * ## What a card can and cannot say
+ *
+ * A posting is a COPY and it was born without the pin and without the exact
+ * window, so there is nothing here to hide when serving. What it carries is what
+ * the offerer PIDE (`required_slots`), never what the norm demands: the engine's
+ * verdict does not come out through this door, because publishing it in front of
+ * a third party is asserting the legality of somebody else's flight (#223).
+ *
+ * ## Both filters go to the API
+ *
+ * The `LIMIT` is applied by the query, so a filter that ran here would ask for
+ * fifty rows, show the three that match and hide the rest with nothing on the
+ * page saying so. A filter after a limit lies about what there is.
+ */
+
+const token = Astro.locals.session.token;
+/** The account's language (issue #226, migration 0096), from the SESSION: the
+ *  studio carries no locale prefix and must not. */
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioJobBoard');
+const board = jobBoardVocabulary(locale);
+
+// The two filters, read back from the URL so a filtered board is a shareable
+// address and the back button works — which a `<form method="GET">` gives for
+// free and an island would have had to reinvent.
+const askedRegion = Astro.url.searchParams.get('region') ?? '';
+const askedType = Astro.url.searchParams.get('tipo') ?? '';
+const filtering = askedRegion !== '' || askedType !== '';
+
+const query = new URLSearchParams();
+if (askedRegion) query.set('region', askedRegion);
+if (askedType) query.set('operation_type', askedType);
+
+// An unknown value in the query is a 422 from the API, which is the honest
+// answer — «no hay ofertas de ese tipo» and «me has escrito un tipo que no
+// existe» are two different things. It is caught so a hand-edited URL cannot
+// take the whole screen down with it.
+let postings: JobPosting[] = [];
+let brokenFilter = false;
+try {
+  postings = await api.get<JobPosting[]>(
+    `/v1/bolsa/tablon${query.toString() ? `?${query}` : ''}`,
+    token,
+  );
+} catch {
+  brokenFilter = true;
+}
+
+const operationTypes = optionsIn('operationTypes', locale);
+const dateOf = (iso: string) => formatDate(iso, 'dayMonthYear', locale);
+---
+
+<Studio title={copy.title} section="jobBoard">
+  <PageHeader n="01" kicker={copy.kicker} title={copy.title}>
+    <div slot="acciones" class="flex flex-wrap items-center gap-3">
+      <a href="/studio/bolsa/candidaturas" class="btn-line">{copy.myApplications}</a>
+      <a href="/studio/bolsa/anuncios" class="btn-line">{copy.myPostings}</a>
+    </div>
+  </PageHeader>
+
+  <p class="text-muted-foreground mt-6 max-w-3xl text-sm">{copy.lead}</p>
+
+  {/* The filters. A GET form: it writes nothing, so a link scanner following it
+      costs nothing, and the result is an address somebody can send to a friend. */}
+  <section class="mt-10">
+    <Kicker n="02" label={copy.filters.kicker} />
+    {/* `data-astro-reload`: `ClientRouter` intercepts the submit and rewrites
+        the address, dropping the query — so without it the filters do nothing
+        and say nothing. Measured on the sibling screen; same trap as #101. */}
+    <form method="GET" data-astro-reload class="mt-4 flex flex-wrap items-end gap-4">
+      <div class="min-w-[220px] flex-1">
+        <label for="region">{copy.filters.region}</label>
+        {/* The regions are the INE's own long forms and are NOT translated: they
+            are VALUES, not labels — a translated «Balears, Illes» names no
+            autonomous community. Same rule as a plan's name. */}
+        <select id="region" name="region">
+          <option value="">{copy.filters.anyRegion}</option>
+          {
+            SPAIN_REGIONS.map((r) => (
+              <option value={r} selected={r === askedRegion}>
+                {r}
+              </option>
+            ))
+          }
+        </select>
+      </div>
+      <div class="min-w-[220px] flex-1">
+        <label for="tipo">{copy.filters.type}</label>
+        <select id="tipo" name="tipo">
+          <option value="">{copy.filters.anyType}</option>
+          {
+            operationTypes.map(([value, text]) => (
+              <option value={value} selected={value === askedType}>
+                {text}
+              </option>
+            ))
+          }
+        </select>
+      </div>
+      <div class="flex w-full items-center gap-3 sm:w-auto">
+        <button type="submit" class="btn-primary">{copy.filters.apply}</button>
+        {filtering && <a href="/studio/bolsa" class="btn-row">{copy.filters.clear}</a>}
+      </div>
+    </form>
+  </section>
+
+  <section class="mt-12">
+    <SectionHeader n="03" label={copy.listKicker}>
+      <p class="text-meta text-muted-foreground">
+        {
+          postings.length === 1
+            ? copy.countOne
+            : `${copy.countBefore}${postings.length}${copy.countAfter}`
+        }
+      </p>
+    </SectionHeader>
+
+    {
+      postings.length === 0 ? (
+        <EmptyState
+          class="mt-6"
+          title={filtering || brokenFilter ? copy.emptyFilteredTitle : copy.emptyTitle}
+          description={filtering || brokenFilter ? copy.emptyFilteredBody : copy.emptyBody}
+        >
+          {(filtering || brokenFilter) && (
+            <a href="/studio/bolsa" class="btn-line">
+              {copy.filters.clear}
+            </a>
+          )}
+        </EmptyState>
+      ) : (
+        /* Each card carries its own border rather than the `gap-px bg-border`
+           trick: the number of cells comes from the data, so a row that does not
+           fill up would paint the container's grey across the gap — the
+           anti-pattern `DESIGN.md` has now been bitten by three times. */
+        <ul class="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {postings.map((p) => (
+            <li class="border-border bg-card flex flex-col rounded-lg border p-5">
+              <div class="flex flex-wrap items-center gap-2">
+                <Tag tone="accent" label={p.region} />
+                <Tag tone="mute" label={p.at_night ? board.facts.night : board.facts.day} />
+                {p.operation_type && (
+                  <Tag
+                    tone="default"
+                    label={labelIn('operationTypes', p.operation_type, locale).split(' — ')[0]}
+                  />
+                )}
+              </div>
+              <p class="font-display mt-3 text-lg tracking-tight">{dateOf(p.flight_date)}</p>
+              <p class="text-muted-foreground mt-1 font-mono text-sm">
+                {p.work_hours
+                  ? `${board.facts.workBefore}${p.work_hours}${board.facts.workAfter}`
+                  : board.facts.workUnknown}
+              </p>
+              {p.description && (
+                <p class="text-muted-foreground mt-3 line-clamp-3 text-sm">{p.description}</p>
+              )}
+              {p.required_slots.length > 0 && (
+                <p class="text-meta-xs text-muted-foreground mt-3">
+                  {board.requires}:{' '}
+                  {p.required_slots.map((s) => slotLabel(s, locale)).join(' · ')}
+                </p>
+              )}
+              <a href={`/studio/bolsa/${p.id}`} class="btn-line mt-5 w-fit">
+                {copy.open}
+              </a>
+            </li>
+          ))}
+        </ul>
+      )
+    }
+  </section>
+
+  {/* The alert lives with the BELL and not here (#231, F3): what it fills is the
+      notice counter, so it is set where the notices are read. This is the
+      pointer, because somebody who has just read a board with nothing on it is
+      exactly who wants to be told when something appears. */}
+  <section class="mt-12 max-w-3xl">
+    <Kicker n="04" label={copy.alertsKicker} />
+    <p class="text-muted-foreground mt-3 text-sm">{copy.alertsBody}</p>
+    <a href="/studio/notificaciones#alertas" class="btn-line mt-4 inline-block">
+      {copy.alertsLink}
+    </a>
+  </section>
+
+  {/* What this board is and is NOT. It is not a legal disclaimer bolted on: it
+      is the answer to «¿quién responde de esto?», and it says out loud that
+      Aerset neither selects nor takes part — which is also the sentence the
+      gestoría's answer may end up rewording. */}
+  <p class="text-meta-2xs text-muted-foreground mt-12 max-w-3xl leading-relaxed">
+    {copy.disclaimer}
+  </p>
+</Studio>

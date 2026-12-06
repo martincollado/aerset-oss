@@ -1,0 +1,432 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ActionButton from '@/components/ActionButton.astro';
+import ActionPanel from '@/components/ActionPanel.astro';
+import Combobox, { type ComboboxOption } from '@/components/Combobox';
+import EmptyState from '@/components/EmptyState.astro';
+import Kicker from '@/components/Kicker.astro';
+import Notice from '@/components/Notice.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import LightwakeIdeas from '@/components/shoot/LightwakeIdeas.astro';
+import Tag from '@/components/Tag.astro';
+import Studio from '@/layouts/Studio.astro';
+import { api, type Client, type Project, type Shoot } from '@/lib/api';
+import { formatDate } from '@/lib/dates';
+import {
+  bool,
+  errorMessage,
+  fieldChecked,
+  fieldValue,
+  labelIn,
+  optionsIn,
+  optStr,
+  type Submitted,
+  str,
+  submittedValues,
+} from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+import { backToProjectList } from '@/lib/projects';
+
+const token = Astro.locals.session.token;
+/** In what language this person is being served (issue #226, migration 0096).
+ *  From the SESSION and never from the address: `/studio` carries no prefix. */
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioProject');
+const statuses = optionsIn('projectStatuses', locale);
+const { id } = Astro.params;
+let error: string | null = null;
+/**
+ * WHICH form failed, so only that panel comes back open (issue #255).
+ *
+ * The record's own form is not a panel; what is one is the deletion, and its
+ * confirmation is closed by default. Reopening every panel on any error would
+ * put the destructive one back on screen because a logline failed to save.
+ */
+let failed: string | null = null;
+/**
+ * What was TYPED in the record's form when saving failed (issue #255, wave 63).
+ *
+ * **Scoped to the intent that failed.** `delete` and `adopt-client` carry an
+ * `intent` and nothing else, so repopulating the record from either of them
+ * would be repopulating it from another form; and without this the record came
+ * back showing the STORED storyline, i.e. sixteen lines of prose replaced by
+ * the previous ones on the screen that says the save did not go through.
+ */
+let submitted: Submitted | null = null;
+let saved = Astro.url.searchParams.has('saved');
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const intent = str(fd, 'intent');
+  try {
+    if (intent === 'delete') {
+      await api.del(`/v1/projects/${id}`, token);
+      // WITH the key: this redirected bare, so the project vanished and the list
+      // simply reappeared with one row fewer and not a word (`borrado-dossier.md`
+      // §6.4). `/studio/proyectos` mounts `<Flash>` and already knows `deleted`.
+      return Astro.redirect(
+        `/studio/proyectos?ok=deleted${str(fd, 'name') ? `&que=${encodeURIComponent(str(fd, 'name'))}` : ''}`,
+      );
+    }
+    if (intent === 'adopt-client') {
+      // Free text from before 0065 becomes a client record. It is the API that
+      // does it, in one transaction —it reuses the record if one already exists
+      // with that name and leaves the text at `NULL`—, not this page: two places
+      // deciding who the client is are two truths.
+      await api.post(`/v1/projects/${id}/adopt-client`, {}, token);
+      return Astro.redirect(`/studio/proyectos/${id}?saved`);
+    }
+    await api.patch(
+      `/v1/projects/${id}`,
+      {
+        title: str(fd, 'title'),
+        status: str(fd, 'status'),
+        client_id: optStr(fd, 'client_id'),
+        client_confidential: bool(fd, 'client_confidential'),
+        logline: optStr(fd, 'logline'),
+        storyline_md: optStr(fd, 'storyline_md'),
+      },
+      token,
+    );
+    return Astro.redirect(`/studio/proyectos/${id}?saved`);
+  } catch (e) {
+    error = errorMessage(e, locale);
+    failed = intent;
+    if (intent !== 'delete' && intent !== 'adopt-client') submitted = submittedValues(fd);
+    saved = false;
+  }
+}
+
+// «Pensar ideas en Lightwake» (#615) only exists where the API has an address for it.
+const lightwakeOn = await api
+  .get<{ enabled: boolean }>('/v1/lightwake/status', token)
+  .then((s) => s.enabled)
+  .catch(() => false);
+
+let project: Project;
+try {
+  project = await api.get<Project>(`/v1/projects/${id}`, token);
+} catch (e) {
+  // Failing to OPEN a project is not nothing having happened. See
+  // `backToProjectList` (review #164, M5).
+  return Astro.redirect(backToProjectList(e, locale));
+}
+
+/** The storyboard's state for the side card (#311): frames, sketches, banner. */
+interface StoryboardRow {
+  project_id: string;
+  frames: number;
+  sketches: number;
+  banner_generated_at: string | null;
+}
+const [allShoots, clients, boards] = await Promise.all([
+  api.get<Shoot[]>('/v1/shoots', token),
+  api.get<Client[]>('/v1/clients', token),
+  api.get<StoryboardRow[]>('/v1/storyboard/summary', token).catch(() => [] as StoryboardRow[]),
+]);
+const shoots = allShoots.filter((s) => s.project_id === id);
+const board = boards.find((b) => b.project_id === id) ?? null;
+const boardCopy = copyFor(locale, 'studioStoryboards');
+
+// The empty option goes first: no client is a legitimate state, not an oversight.
+const clientOptions: ComboboxOption[] = [
+  { value: '', label: copy.noClient },
+  ...clients.map((c) => ({
+    value: c.id,
+    label: c.name,
+    hint: c.tax_id ?? undefined,
+    keywords: c.contact_name ?? undefined,
+  })),
+];
+const client = clients.find((c) => c.id === project.client_id) ?? null;
+// What is really going to show up on `/p/<slug>`: BOTH things are needed, and
+// both are born switched off. The sentence below says which of the two is
+// missing, because «no se nombra» with no reason sends you hunting the switch blind.
+const isNamed = Boolean(client?.show_in_portfolio) && !project.client_confidential;
+
+/**
+ * Is the deletion asking for confirmation? (`?borrar`).
+ *
+ * It used to be a browser `confirm()`, which is crossed with Enter without
+ * reading it — and what has to be read here is that the shoots go too. The
+ * panel IS the confirmation: opening it is a GET that deletes nothing, and the
+ * destructive button lives inside, where the click that opened it was not.
+ */
+const confirmando = Astro.url.searchParams.has('borrar') || failed === 'delete';
+
+/** The way out of a project with no shoots: planning one is a SCREEN of its
+ *  own that carries the project with it, so the empty state hands over a link
+ *  and not a panel — `EmptyState` paints it primary without `aria-controls`,
+ *  because there is nothing on this page to control. Hoisted because the Astro
+ *  compiler refuses a `{{` opening an attribute inside an expression. */
+const planShootAction = {
+  href: `/studio/rodajes?proyecto=${project.id}`,
+  label: copy.planShoot,
+};
+---
+
+<Studio title={project.title} section="proyectos">
+  <PageHeader
+    n="01"
+    kicker={`${copy.kickerPrefix}${project.slug}`}
+    title={project.title}
+    section="proyectos"
+    trail={[{ label: project.title }]}
+    tight
+  >
+    <div slot="acciones" class="flex flex-wrap items-center gap-3">
+      <Tag tone="accent" label={labelIn('projectStatuses', project.status, locale)} />
+      <a href={`/studio/proyectos/${id}/storyboard`} class="btn-line">{copy.storyboard}</a>
+      <ActionButton panel="borrar" label={copy.dangerCta} open={confirmando} />
+      {/* The primary one, and it is a LINK and not a panel: planning a shoot is
+          a screen of its own that carries this project with it. It is what a
+          project exists for, so it is the filled button. */}
+      <a href={`/studio/rodajes?proyecto=${project.id}`} class="btn-primary">
+        {copy.planShoot}
+      </a>
+    </div>
+  </PageHeader>
+
+  <ActionPanel
+    id="borrar"
+    n="02"
+    title={copy.dangerLabel}
+    open={confirmando}
+    closeHref={`/studio/proyectos/${id}`}
+  >
+    {/* The error goes INSIDE the panel it came from (issue #255). Only the
+        `delete` intent has a panel; `adopt-client` posts from the body of the
+        page and keeps its message down there. */}
+    {error && failed === 'delete' && <p class="mb-6 border border-destructive p-3 font-mono text-sm text-destructive">{error}</p>}
+    <form method="POST">
+      <p class="col-span-full max-w-[70ch] text-sm text-muted-foreground">{copy.dangerBody}</p>
+      {shoots.length > 0 && (
+        <p class="col-span-full max-w-[70ch] text-sm text-foreground">
+          {copy.dangerShootsBefore}
+          <strong>{shoots.length}</strong>
+          {shoots.length === 1 ? copy.dangerShootsOne : copy.dangerShootsMany}
+          {shoots.map((s) => formatDate(s.scheduled_date, 'dayMonthYear', locale)).join(' · ')}.{' '}
+          <span class="text-muted-foreground">{copy.dangerFlightsKept}</span>
+        </p>
+      )}
+      <p class="col-span-full max-w-[70ch] text-sm text-foreground">{copy.dangerConfirm}</p>
+      <input type="hidden" name="intent" value="delete" />
+      <input type="hidden" name="name" value={project.title} />
+      <div class="col-span-full flex flex-wrap items-center gap-3">
+        <button type="submit" class="btn-danger">{copy.dangerCta}</button>
+        <a href={`/studio/proyectos/${id}`} class="btn-line">{copy.cancel}</a>
+      </div>
+    </form>
+  </ActionPanel>
+
+  {error && failed !== 'delete' && (
+    <p class="mt-6 border border-destructive p-3 font-mono text-sm text-destructive">{error}</p>
+  )}
+  {
+    saved && (
+      <p class="mt-6 border border-ok p-3 font-mono text-sm uppercase text-ok">{copy.saved}</p>
+    )
+  }
+
+  {/* The client as TEXT from before migration 0065. Measured on 2026-08-12:
+      zero rows with a value in local, stg and production, so this block is
+      almost never painted — it is here so that whatever gets typed between two
+      deployments does not stay invisible in a column nobody writes any more.
+
+      The conversion is a person's act and not an `INSERT ... SELECT` inside the
+      migration: minting a client per distinct text would have created duplicates
+      from spelling variants that somebody would have to merge later, and garbage
+      like «varios» or «-» turned into a record. */}
+  {
+    project.client && !project.client_id && (
+      <Notice
+        class="mt-6"
+        kicker={copy.handTypedKicker}
+        title={`${copy.handTypedTitleBefore}${project.client}${copy.handTypedTitleAfter}`}
+        description={copy.handTypedBody}
+      >
+        <form method="POST" class="mt-3">
+          <input type="hidden" name="intent" value="adopt-client" />
+          <button type="submit" class="btn-line">{copy.handTypedCta}</button>
+        </form>
+      </Notice>
+    )
+  }
+
+  {/* `max-w-4xl` and not the page's whole width: the 380 px the sidebar gave
+      back are width for the SHOOTS below, not for a `<textarea>` of 1.100 px.
+      A storyline sixteen lines tall and a screen wide is unreadable prose. */}
+  {/* Two columns on a wide screen (#311): the text of the project on the left
+      —prose keeps a readable measure— and its storyboard on the right, with the
+      banner that sums it up. The shoots below take the whole width. */}
+  <div class="mt-10 grid items-start gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+    <form method="POST" class="space-y-5">
+      <div>
+        <label for="title">{copy.title}</label>
+        <input id="title" name="title" value={fieldValue(submitted, project, 'title')} required />
+      </div>
+      <div class="grid gap-5 md:grid-cols-2">
+        <div>
+          <label for="status">{copy.status}</label>
+          <select id="status" name="status">
+            {
+              statuses.map(([value, label]) => (
+                <option
+                  value={value}
+                  selected={fieldValue(submitted, project, 'status') === value}
+                >
+                  {label}
+                </option>
+              ))
+            }
+          </select>
+        </div>
+        <div>
+          <label id="client-label" for="client_id">{copy.client}</label>
+          <Combobox
+            client:load
+            id="client_id"
+            labelId="client-label"
+            name="client_id"
+            value={fieldValue(submitted, project, 'client_id')}
+            options={clientOptions}
+            searchable={clients.length > 8}
+            searchPlaceholder={copy.searchPlaceholder}
+            emptyText={copy.emptyText}
+          />
+        </div>
+      </div>
+
+      <div class="border border-border p-5">
+        <Kicker label={copy.portfolioLabel} />
+        <label class="check mt-4 items-start whitespace-normal text-sm text-muted-foreground">
+          <input
+            type="checkbox"
+            id="client_confidential"
+            name="client_confidential"
+            class="mt-0.5"
+            checked={fieldChecked(submitted, project, 'client_confidential')}
+          />
+          <span>{copy.confidential}</span>
+        </label>
+        <p class="mt-3 text-sm text-muted-foreground">
+          {
+            !client
+              ? copy.noClientNoName
+              : isNamed
+                ? `${copy.namedBefore}${client.name}${copy.namedAfter}`
+                : project.client_confidential
+                  ? copy.confidentialSaid
+                  : copy.clientDoesNotAllow
+          }
+          {
+            client && !client.show_in_portfolio && (
+              <>
+                {' '}
+                <a href={`/studio/clientes/${client.id}`} class="underline underline-offset-4">
+                  {copy.openClientRecord}
+                </a>
+              </>
+            )
+          }
+        </p>
+      </div>
+      <div>
+        <label for="logline">{copy.logline}</label>
+        <textarea id="logline" name="logline" rows="2">{fieldValue(submitted, project, 'logline')}</textarea>
+      </div>
+      <div>
+        <label for="storyline_md">{copy.storyline}</label>
+        <textarea id="storyline_md" name="storyline_md" rows="16"
+          >{fieldValue(submitted, project, 'storyline_md')}</textarea
+        >
+      </div>
+      <div class="flex gap-4">
+        <button type="submit" class="btn-primary">{copy.save}</button>
+      </div>
+    </form>
+
+    <aside class="overflow-hidden rounded-lg border border-border bg-card lg:sticky lg:top-6">
+      <div class="relative aspect-[21/9] border-b border-border bg-muted">
+        {board?.banner_generated_at ? (
+          <img
+            src={`/api/storyboard/${id}/banner?v=${encodeURIComponent(board.banner_generated_at)}`}
+            alt={`${boardCopy.bannerAlt} ${project.title}`}
+            loading="lazy"
+            decoding="async"
+            class="absolute inset-0 h-full w-full object-cover"
+          />
+        ) : (
+          <p class="flex h-full items-center justify-center p-5 text-center text-sm text-muted-foreground">
+            {board && board.frames > 0 ? boardCopy.bannerNone : boardCopy.bannerNeedsFrames}
+          </p>
+        )}
+      </div>
+      <div class="p-5">
+        <Kicker label={copy.storyboard} />
+        <p class="mt-2 text-sm text-muted-foreground">
+          {!board || board.frames === 0
+            ? boardCopy.notStarted
+            : `${board.frames} ${board.frames === 1 ? boardCopy.frameOne : boardCopy.frameMany} · ${board.sketches} ${boardCopy.withSketch}`}
+        </p>
+        <div class="mt-4 flex flex-wrap gap-3">
+          <a href={`/studio/proyectos/${id}/storyboard`} class="btn-line">
+            {board && board.frames > 0 ? boardCopy.open : boardCopy.start}
+          </a>
+          {board && board.frames > 0 && (
+            <a href={`/studio/storyboards#sb-${id}`} class="btn-row">
+              {board.banner_generated_at ? boardCopy.bannerRedo : boardCopy.bannerCta}
+            </a>
+          )}
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  {/* Los rodajes del proyecto. It was a 380 px column painting one shoot per
+      row; with the sidebar gone it is a grid, so a season of twelve shoots is
+      three lines of cards instead of a list you scroll past the fold. */}
+  <section class="mt-14">
+    <Kicker n="03" label={copy.shootsLabel} />
+    {
+      shoots.length === 0 ? (
+        <EmptyState
+          class="mt-4"
+          title={copy.shootsEmpty}
+          description={copy.shootsEmptyBody}
+          action={planShootAction}
+        />
+      ) : (
+        <ul class="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-4">
+          {/* ADR-058: `auto-fit` and not a fixed column count — a project with one
+              shoot used to show one card and three empty cells beside it. */}
+          {shoots.map((s) => (
+            <li class="border border-border bg-card p-5">
+              <a
+                href={`/studio/rodajes/${s.id}`}
+                data-astro-prefetch="false"
+                class="block hover:text-foreground"
+              >
+                <span class="font-mono text-sm">{s.scheduled_date}</span>
+                <span class="mt-1 block text-sm text-muted-foreground">{s.location_name}</span>
+              </a>
+              <div class="mt-3">
+                <Tag label={labelIn('shootStatuses', s.status, locale)} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )
+    }
+  </section>
+
+  {/* // 04 · Ideas in Lightwake (#615). */}
+  {lightwakeOn && <div class="mt-14">
+    <LightwakeIdeas
+      kind="project"
+      id={id ?? ""}
+      numeral="04"
+      failed={Astro.url.searchParams.get('lightwake') === 'failed'}
+    />
+  </div>}
+</Studio>

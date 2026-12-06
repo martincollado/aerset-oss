@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Path -> service map for the per-service releases of the Community images (docs/releases.md).
+#
+# A service is released when a commit since its last tag `<service>-vX.Y.Z` touches one of its
+# paths. A path is a repository-relative directory (everything below it) or a file. Everything that
+# ends up inside the service's image must be listed, checked against its Dockerfile's COPY lines
+# (the build context is the repository root for every image, shaped by the root .dockerignore):
+#   - api, mcp, worker, agent: `COPY pyproject.toml uv.lock`, `COPY packages/shared-domain`,
+#     `COPY apps/<svc>`.
+#   - web: apps/web (its own package.json and pnpm-lock.yaml) and the packages it copies:
+#     brand-fonts, numbers, agent-ui, map-clusters, live-core.
+#   - postgres: infra/db (the Dockerfile only adds PostGIS and pgvector to postgres:18).
+# Nothing else triggers a release: docs/, scripts/, the root *.md, CI. If a Dockerfile COPY changes,
+# change this map too (scripts/tests/test_next_version.py checks the COPY lines against it, and
+# `next_version.py dockerfile-check` refuses to tag an image whose COPY sources are missing).
+# Order matters: it is the rollout order (the database first, the web last).
+
+# Files under a service path that never reach any image do not count as a change of the service.
+# Only what EVERY image leaves out may be listed: tests are not copied by any Dockerfile.
+[images]
+exclude = [
+  "**/tests/**",
+]
+
+[services.postgres]
+dockerfile = "infra/db/Dockerfile"
+paths = [
+  "infra/db",
+]
+
+[services.api]
+dockerfile = "apps/api/Dockerfile"
+paths = [
+  "apps/api",
+  "packages/shared-domain",
+  "uv.lock",
+  "pyproject.toml",
+  ".dockerignore",
+]
+
+[services.mcp]
+dockerfile = "apps/mcp/Dockerfile"
+paths = [
+  "apps/mcp",
+  "packages/shared-domain",
+  "uv.lock",
+  "pyproject.toml",
+  ".dockerignore",
+]
+
+[services.worker]
+dockerfile = "apps/worker/Dockerfile"
+paths = [
+  "apps/worker",
+  "packages/shared-domain",
+  "uv.lock",
+  "pyproject.toml",
+  ".dockerignore",
+]
+
+[services.agent]
+dockerfile = "apps/agent/Dockerfile"
+paths = [
+  "apps/agent",
+  "packages/shared-domain",
+  "uv.lock",
+  "pyproject.toml",
+  ".dockerignore",
+]
+
+[services.web]
+dockerfile = "apps/web/Dockerfile"
+paths = [
+  "apps/web",
+  "packages/brand-fonts",
+  "packages/numbers",
+  "packages/agent-ui",
+  "packages/map-clusters",
+  "packages/live-core",
+  ".dockerignore",
+]

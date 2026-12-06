@@ -1,0 +1,328 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ActionButton from '@/components/ActionButton.astro';
+import ActionPanel from '@/components/ActionPanel.astro';
+import EmptyState from '@/components/EmptyState.astro';
+import Flash from '@/components/Flash.astro';
+import Notice from '@/components/Notice.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import Tag from '@/components/Tag.astro';
+import Studio from '@/layouts/Studio.astro';
+import { api, type Client, type Tenant } from '@/lib/api';
+import {
+  bool,
+  errorMessage,
+  fieldChecked,
+  fieldValue,
+  optStr,
+  type Submitted,
+  str,
+  submittedValues,
+} from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * The client book: who the production company works for (issue #46).
+ *
+ * Until now a project's client was a text `input`, so
+ * «Ayuntamiento de Santander», «Ayto. Santander» and «ayuntamiento santander»
+ * were three clients and the work done for any of them could not be listed.
+ *
+ * A block is looked for in the shadcnblocks registry before writing anything
+ * (`pnpm dlx shadcn@latest search @shadcnblocks -q "clientes crm contactos"`) and
+ * what there is are MARKETING sections —`contact*`, `logos*`, `testimonial*`—:
+ * an agency's front page, not a panel's table of work. The studio's own registry
+ * is already built (`PageHeader`, `ActionPanel`, `.table-stack`, `EmptyState`) and
+ * it is the one that speaks the language of these screens; see `DESIGN.md`, where
+ * the same decision is written down for the button.
+ */
+
+const token = Astro.locals.session.token;
+/** In what language this person is being served (issue #226, migration 0096).
+ *  From the SESSION and never from the address: `/studio` carries no prefix. */
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioClients');
+let error: string | null = null;
+/** What was TYPED in a POST that came back with an error (issue #255, wave 63).
+ *  One form and one intent on this screen, so an error can only be this
+ *  panel's and there is nothing to tell apart with a `failedIntent`. */
+let submitted: Submitted | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  try {
+    await api.post(
+      '/v1/clients',
+      {
+        name: str(fd, 'name'),
+        tax_id: optStr(fd, 'tax_id'),
+        contact_name: optStr(fd, 'contact_name'),
+        contact_email: optStr(fd, 'contact_email'),
+        contact_phone: optStr(fd, 'contact_phone'),
+        address: optStr(fd, 'address'),
+        notes: optStr(fd, 'notes'),
+        show_in_portfolio: bool(fd, 'show_in_portfolio'),
+      },
+      token,
+    );
+    return Astro.redirect('/studio/clientes?ok=created');
+  } catch (e) {
+    error = errorMessage(e, locale);
+    submitted = submittedValues(fd);
+  }
+}
+
+const [clients, tenant] = await Promise.all([
+  api.get<Client[]>('/v1/clients', token),
+  api.get<Tenant>('/v1/tenant', token),
+]);
+
+// The counter comes from `/v1/tenant`, which counts it with the SAME function
+// that rejects (`tenancy.COUNTED`). Counting it here over `clients.length` would
+// give the same number today and a different one the day the list gets paginated
+// — and to whoever sees «3/3» and gets a 402 you gave a bug, not a cap.
+const quota = tenant.usage.clients ?? { used: clients.length, limit: null };
+const atLimit = quota.limit !== null && quota.used >= quota.limit;
+const nombrables = clients.filter((c) => c.show_in_portfolio).length;
+
+/**
+ * Whether the creation panel arrives open (issue #255).
+ *
+ * The `?nueva=1` somebody asked for, or a POST that came back with an error —
+ * where folding the panel away would hide the half-typed record behind a
+ * summary and read as if the work had been lost. This screen has ONE form and
+ * one intent, so there is nothing to tell apart with a `failedIntent`.
+ *
+ * The empty list is deliberately not one of them: the empty state carries the
+ * action itself now, which is what #255 asks for.
+ */
+const panelOpen = Astro.url.searchParams.has('nueva') || error != null;
+
+/**
+ * The way out of the empty screen, hoisted: the Astro compiler refuses a `{{`
+ * opening an attribute inside an expression —which is where this empty state
+ * lives, in the list's ternary— with a `CompilerError` that `astro check` does
+ * not see. Measured by 61a on `localizaciones/index.astro`.
+ */
+const newClientAction = { href: '?nueva=1#nueva', label: copy.form.label, open: panelOpen };
+/** What went wrong before landing here, if anything did (review #164, M5).
+ *  A client record writes it when it cannot be opened — see `lib/clients.ts`. */
+const loadError = Astro.url.searchParams.get('error');
+---
+
+<Studio title={copy.title} section="clientes">
+  <PageHeader n="01" kicker={copy.kicker} title={copy.title}>
+    {/* The counter and the action read as one block on a wide screen and stack
+        on a phone: the count is what says whether the button is going to be
+        allowed to do anything, so it is not sent to the other end of the row. */}
+    <div slot="acciones" class="flex flex-wrap items-end justify-end gap-x-6 gap-y-3">
+      <div class="text-right">
+        <p class="font-mono text-sm uppercase text-muted-foreground">
+          {quota.used}/{quota.limit ?? '∞'}{copy.countSuffix}
+        </p>
+        {
+          nombrables > 0 && (
+            <p class="mt-1 text-meta-xs text-muted-foreground">
+              {nombrables === 1
+                ? copy.nameableOne
+                : `${copy.nameableManyBefore}${nombrables}${copy.nameableManyAfter}`}
+            </p>
+          )
+        }
+      </div>
+      <ActionButton panel="nueva" label={copy.form.label} primary open={panelOpen} />
+    </div>
+  </PageHeader>
+
+  <Flash locale={locale} />
+
+  {
+    /* Why a client record could not be opened, if that is how this list was
+       reached (review #164, M5). Written by `lib/clients.ts`. Outside any panel
+       on purpose: a closed panel is `hidden`, and an explanation nobody sees is
+       the silence this fixes. Text from the URL, painted as TEXT. */
+    loadError && (
+      <p class="mt-6 max-w-[60ch] rounded-md border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
+        {loadError}
+      </p>
+    )
+  }
+
+  {
+    atLimit && (
+      <Notice
+        class="mt-6"
+        tone="warn"
+        kicker={copy.limitKicker}
+        title={`${copy.limitTitleBefore}${quota.limit}${copy.limitTitleAfter}`}
+        description={copy.limitBody}
+        actionHref="/precios"
+        actionLabel={copy.limitAction}
+      />
+    )
+  }
+
+  {/* The form under the header and at full width, and the list keeping the
+      page. It used to be a 380 px column that competed with the table always
+      and was the only thing on screen while the book was empty (#255). */}
+  <ActionPanel
+    id="nueva"
+    n="02"
+    title={copy.form.label}
+    open={panelOpen}
+    closeHref="/studio/clientes"
+  >
+    {error && <p class="mb-6 border border-destructive p-3 font-mono text-sm text-destructive">{error}</p>}
+    <form method="POST">
+      <div>
+        <label for="name">{copy.form.name}</label>
+        <input
+          id="name"
+          name="name"
+          required
+          maxlength="200"
+          value={fieldValue(submitted, null, 'name')}
+        />
+        <p class="mt-1 text-meta-xs text-muted-foreground">{copy.form.nameHelp}</p>
+      </div>
+      <div>
+        <label for="tax_id">{copy.form.taxId}</label>
+        {/* `type="text"` and not `pattern`: a native constraint blocks the
+            WHOLE form, so a CIF with a typo would stop the rest of the record
+            from being saved. The warning is given by the API inside its 200
+            and painted on the client's record. See `identity.py`. */}
+        <input
+          id="tax_id"
+          name="tax_id"
+          maxlength="30"
+          inputmode="text"
+          autocomplete="off"
+          value={fieldValue(submitted, null, 'tax_id')}
+        />
+      </div>
+      <div>
+        <label for="contact_name">{copy.form.contactName}</label>
+        <input
+          id="contact_name"
+          name="contact_name"
+          maxlength="200"
+          value={fieldValue(submitted, null, 'contact_name')}
+        />
+      </div>
+      {/* The email and the phone used to share a `md:grid-cols-2` of their own.
+          The panel puts the columns now, so a nested grid would be a second
+          answer to how wide a field is — and at `xl:` it came out as two halves
+          of one third. */}
+      <div>
+        <label for="contact_email">{copy.form.email}</label>
+        <input
+          id="contact_email"
+          name="contact_email"
+          maxlength="255"
+          inputmode="email"
+          value={fieldValue(submitted, null, 'contact_email')}
+        />
+      </div>
+      <div>
+        <label for="contact_phone">{copy.form.phone}</label>
+        <input
+          id="contact_phone"
+          name="contact_phone"
+          maxlength="30"
+          inputmode="tel"
+          value={fieldValue(submitted, null, 'contact_phone')}
+        />
+      </div>
+      {/* The free text takes the whole row: three columns of textarea would be
+          three columns of nothing, and what somebody writes here is an address. */}
+      <div class="col-span-full">
+        <label for="address">{copy.form.address}</label>
+        <textarea id="address" name="address" rows="2">{fieldValue(submitted, null, 'address')}</textarea>
+      </div>
+      <div class="col-span-full">
+        <label for="notes">{copy.form.notes}</label>
+        <textarea id="notes" name="notes" rows="3">{fieldValue(submitted, null, 'notes')}</textarea>
+      </div>
+      <label class="check col-span-full items-start whitespace-normal text-sm text-muted-foreground">
+        <input
+          type="checkbox"
+          id="show_in_portfolio"
+          name="show_in_portfolio"
+          class="mt-0.5"
+          checked={fieldChecked(submitted, null, 'show_in_portfolio')}
+        />
+        <span>{copy.form.portfolioCheck}</span>
+      </label>
+      <div class="col-span-full">
+        {/* No longer `w-full`: at full width that button was a metre of ink. */}
+        <button type="submit" class="btn-primary" disabled={atLimit}>{copy.form.submit}</button>
+      </div>
+    </form>
+  </ActionPanel>
+
+  <div class="mt-10">
+    <section>
+      {
+        clients.length === 0 ? (
+          /* The way out comes INSIDE, and it is the same component the header
+             mounts: two triggers, one address. */
+          <EmptyState
+            title={copy.emptyTitle}
+            description={copy.emptyBody}
+            action={newClientAction}
+          />
+        ) : (
+          <table class="table-stack table-stack-actions">
+            <thead>
+              <tr>
+                <th>{copy.columns.client}</th>
+                <th>{copy.columns.taxId}</th>
+                <th>{copy.columns.projects}</th>
+                <th>{copy.columns.portfolio}</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {clients.map((c) => (
+                <tr>
+                  <td data-label={copy.columns.client}>
+                    <a href={`/studio/clientes/${c.id}`} class="hover:text-foreground">
+                      {c.name}
+                    </a>
+                    {c.contact_name && (
+                      <p class="mt-1 text-sm text-muted-foreground">{c.contact_name}</p>
+                    )}
+                  </td>
+                  {/* Mono: it is what somebody is going to transcribe into a
+                      form or an invoice, and there a 0 cannot be taken for an O.
+                      Same rule as the registrations and the coordinates. */}
+                  <td data-label={copy.columns.taxId} class="font-mono text-sm text-muted-foreground">
+                    {c.tax_id ?? '—'}
+                  </td>
+                  <td data-label={copy.columns.projects} class="font-mono text-sm text-muted-foreground">
+                    {c.project_count}
+                  </td>
+                  <td data-label={copy.columns.portfolio}>
+                    {/* `mute` and not `ok`: green is OPERATIONAL state —permit
+                        approved, checklist done— and a client being nameable is
+                        not a flight function. See DESIGN.md. */}
+                    {c.show_in_portfolio ? (
+                      <Tag tone="accent" label={copy.named} />
+                    ) : (
+                      <Tag tone="mute" label={copy.notNamed} />
+                    )}
+                  </td>
+                  <td>
+                    <div class="flex flex-wrap items-center gap-2 md:justify-end">
+                      <a href={`/studio/clientes/${c.id}`} class="btn-row">{copy.open}</a>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )
+      }
+    </section>
+  </div>
+</Studio>

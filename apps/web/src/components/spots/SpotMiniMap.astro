@@ -1,0 +1,296 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+interface Props {
+  lat: number;
+  lon: number;
+  /** The spot's name: it goes to the pin's `title`, the only readable thing. */
+  name: string;
+  /** The verdict's colour, the same that tints the pin on the other four maps. */
+  color: string;
+  /** The approach route already decoded, `[[lon, lat], …]`, or `null`. */
+  track?: [number, number][] | null;
+  /** Where pressing the image leads. Kept from when this was an `<img>`. */
+  href: string;
+  /**
+   * The language MapLibre's own controls speak (issue #226, phase 4).
+   *
+   * It travels in a `data-` attribute and NOT through `define:vars`: that
+   * directive makes Astro's compiler DROP every other attribute of the tag, the
+   * `nonce` included, and the script is then thrown away by the CSP with nothing
+   * said anywhere. It defaults to the source language so a third screen that
+   * mounts this tomorrow and passes nothing prints what it printed before.
+   */
+  locale?: string;
+}
+
+/**
+ * The map on a spot's card: a MapLibre instance that is NOT touched.
+ *
+ * ## Why this is no longer an image (issue #212, 2026-08-13)
+ *
+ * It was the last thing in the product that asked Google for tiles: a call to
+ * the **Maps Static API** —an API different from the JavaScript one, and billed
+ * per REQUEST— for every visit to every card. Measured on 2026-08-13 over the
+ * real card of Faro del Caballo: `200 image/png`, **25.503 B**, 1280×520, and a
+ * paid request that is not cached between spots because the URL carries the
+ * coordinates inside.
+ *
+ * The other way out considered —composing a static image with tiles from
+ * OpenFreeMap or from the PNOA— **does not exist as a service**: neither of the
+ * two publishes a «static map» endpoint, so the compositor would have to be
+ * stood up on our own server. That is a new service (ADR), memory and CPU per
+ * visit, and a cache to maintain, to produce something the browser already knows
+ * how to draw.
+ *
+ * ## What it really costs, measured and not estimated
+ *
+ * The MapLibre bundle is **242.205 B gzip** (950.227 plain) plus 10.016 of CSS
+ * and 128.613 of the worker. What decides is not that number, it is that **the
+ * file is THE SAME one the studio's other five map surfaces already
+ * download**: checked by comparing the `dist` from before and after, the chunk
+ * keeps its hash (`maplibre-gl-worker.CfrxJOEP.js`, 950.227 B in both), that is,
+ * an immutable cache hit and zero bytes. This card is reached «almost always»
+ * from `/studio/spots/mapa` —the page's own breadcrumb says so—, and that screen
+ * brings it whole, so along the normal path what is added is **this component
+ * and nothing else: 1.746 B, 1.006 gzip**.
+ *
+ * The expensive case is whoever arrives straight at the card with a cold cache:
+ * they pay ~381 KB gzip where before they paid 25 KB of PNG. In exchange they
+ * spend not a single billed request, and by the second map screen they open they
+ * pay nothing — unlike the image, which was bought whole on every card because
+ * the URL carries the coordinates inside.
+ *
+ * ## It is not interactive, and that is the decision
+ *
+ * `interactive: false` switches off ALL the handlers at once: no drag, no wheel,
+ * no double click. That way the `<a>` wrapping the map keeps working exactly as
+ * when this was an `<img>` —nobody intercepts the click— and there is no scroll
+ * trap on a long page being read with a finger. Whoever wants to move the map
+ * has the community map one click away.
+ *
+ * **What is lost and has to be said: with no JavaScript there is no drawing.**
+ * Not one piece of data and not one action is lost — the coordinates are in mono
+ * under the title and «Abrir en Maps» is an ordinary link —, what is lost is the
+ * picture. It is accepted because the whole studio is an application with a
+ * session and because the opposite was paying one request per visit for ever.
+ *
+ * **It does not count a map load either**, and that is not an oversight: the
+ * counter (`kind = map_load`) has measured since 2026-08-13 the volume of the
+ * SHOOT's map, which was the only one calling it, and the static image that was
+ * here never entered that series. Adding a sixth surface now would change what
+ * the series counts just as it starts to have a history, and a series that
+ * changes definition halfway compares nothing.
+ */
+const { lat, lon, name, color, track = null, href, locale = 'es' } = Astro.props;
+---
+
+<a
+  href={href}
+  target="_blank"
+  rel="noopener noreferrer"
+  class="mb-10 block overflow-hidden rounded-lg border border-border"
+>
+  {
+    /* The track travels as JSON and not in an attribute: they are hundreds of
+       pairs and a `data-` with that inside reads terribly in the inspector. It
+       goes INSIDE the container because MapLibre does not empty it —checked on
+       6.1.0, it only adds its `.maplibregl-canvas-container`—, unlike Google's
+       API, which did empty the element it was mounted on. */
+    track && track.length > 1 && (
+      <script type="application/json" data-spot-track set:html={JSON.stringify(track)} />
+    )
+  }
+  <div
+    data-spot-map
+    data-lat={lat}
+    data-lon={lon}
+    data-name={name}
+    data-color={color}
+    data-locale={locale}
+    data-map-loading
+    aria-busy="true"
+    class="ll-mini h-[260px] w-full bg-card"
+  >
+  </div>
+</a>
+
+<style is:global>
+  /* MapLibre mounts its attribution control inside the container, so a scoped
+     style would not reach it. Narrowed to `.ll-mini` so as not to dress the
+     other five maps, which have decisions of their own. */
+  .ll-mini .maplibregl-ctrl-attrib {
+    background: color-mix(in oklab, var(--card) 88%, transparent);
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: 10px;
+  }
+  .ll-mini .maplibregl-ctrl-attrib a {
+    color: var(--muted-foreground);
+  }
+</style>
+
+<script>
+  import { Map as LibreMap } from 'maplibre-gl';
+  import 'maplibre-gl/dist/maplibre-gl.css';
+  import { isDark, pinDataUri } from '@/components/spots/maps';
+  import {
+    devHandle,
+    settle,
+    settleOnLoad,
+    pinElement,
+    baseStyle,
+    themedStyle,
+    hex,
+    maplibreLocale,
+    createMarker,
+    token,
+  } from '@/lib/maplibre-comun';
+
+  /** The live maps, to close them before the router throws the DOM away. */
+  const vivos = new Set<LibreMap>();
+
+  /** The framing of the route, with the point inside. */
+  function bounds(puntos: [number, number][]): [[number, number], [number, number]] {
+    let oeste = 180;
+    let sur = 90;
+    let east = -180;
+    let norte = -90;
+    for (const [x, y] of puntos) {
+      if (x < oeste) oeste = x;
+      if (x > east) east = x;
+      if (y < sur) sur = y;
+      if (y > norte) norte = y;
+    }
+    return [
+      [oeste, sur],
+      [east, norte],
+    ];
+  }
+
+  function traza(nodo: HTMLElement): [number, number][] {
+    const raw = nodo.parentElement?.querySelector<HTMLScriptElement>(
+      'script[data-spot-track]',
+    )?.textContent;
+    if (!raw) return [];
+    try {
+      return JSON.parse(raw);
+    } catch {
+      // A malformed payload draws no route; the map and its point carry on.
+      return [];
+    }
+  }
+
+  async function montar(nodo: HTMLElement) {
+    if (nodo.dataset.montado) return;
+    const lat = Number(nodo.dataset.lat);
+    const lon = Number(nodo.dataset.lon);
+    if (Number.isNaN(lat) || Number.isNaN(lon)) {
+      settle(nodo);
+      return;
+    }
+    nodo.dataset.montado = '1';
+
+    let base: unknown;
+    try {
+      base = await baseStyle();
+    } catch {
+      // With no style there is no map, and no notice is painted here: this is a
+      // supporting picture, not the safety function the shoot's map is. The
+      // coordinates and the link to Maps are still above, in the header.
+      settle(nodo);
+      return;
+    }
+
+    const track = traza(nodo);
+    const map = new LibreMap({
+      container: nodo,
+      style: themedStyle(base, isDark()),
+      center: [lon, lat],
+      // The same zoom the static image carried when there was no route: a point
+      // on its own defines no framing at all.
+      zoom: 14,
+      // ALL the handlers switched off in one go. What is around it is an
+      // `<a>`, and a map that keeps the wheel inside a long card is a scroll
+      // trap.
+      interactive: false,
+      // OpenFreeMap/OpenStreetMap attribution is a licence obligation, and in a
+      // 260 px band MapLibre would fold it behind an «i».
+      attributionControl: { compact: false },
+      // `maplibreLocale` folds anything it does not carry back to the source
+      // language and never throws: out here the locale is a `data-` string
+      // again, so the worst case is the buttons reading as they did before.
+      locale: maplibreLocale(nodo.dataset.locale ?? ''),
+    });
+    vivos.add(map);
+    settleOnLoad(map, nodo);
+    // MapLibre's classic failure is a blank canvas with NO error at all, and a
+    // WebGL canvas cannot be read from outside (without `preserveDrawingBuffer`
+    // a `drawImage` returns a flat colour), so the only thing that answers «¿ha
+    // pintado?» is the instance. In development only.
+    devHandle('ficha', map);
+
+    if (track.length > 1) {
+      // With a route the route rules, as the static image did: `center` was
+      // dropped so that the framing was decided by the whole track.
+      map.fitBounds(bounds([...track, [lon, lat]]), { padding: 28, animate: false, maxZoom: 16 });
+
+      map.on('load', () => {
+        // The brand's ink and its paper, resolved against the theme of NOW —
+        // the same maximum-contrast pair as the shoot map's dot (18,15:1 in
+        // light, 14,48:1 in dark), and for the same reason: red already means
+        // «esta zona puede afectarte» and `--ok` is operational state, so a
+        // coloured route would invent a third meaning.
+        const paper = hex(token('--background'), '#ffffff');
+        const tinta = hex(token('--foreground'), paper);
+        map.addSource('traza', {
+          type: 'geojson',
+          data: {
+            type: 'Feature',
+            properties: {},
+            geometry: { type: 'LineString', coordinates: track },
+          },
+        });
+        // Two lines and not one: the lower one is the paper, and it exists so
+        // the route reads the same when it crosses something dark. It is the
+        // shoot dot's ring applied to a line.
+        map.addLayer({
+          id: 'traza-fondo',
+          type: 'line',
+          source: 'traza',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': paper, 'line-width': 6, 'line-opacity': 0.9 },
+        });
+        map.addLayer({
+          id: 'traza-linea',
+          type: 'line',
+          source: 'traza',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': tinta, 'line-width': 2.5 },
+        });
+      });
+    }
+
+    // The pin, the same drawing as the other four maps, anchored by its TIP.
+    const height = 34;
+    const pin = pinElement(pinDataUri(nodo.dataset.color || '#71717a'), {
+      height,
+      title: nodo.dataset.name || '',
+    });
+    // Nothing is pressed here: the click belongs to the `<a>` around the map.
+    pin.style.cursor = 'inherit';
+    createMarker(pin, { height }).setLngLat([lon, lat]).addTo(map);
+  }
+
+  function arrancar() {
+    for (const nodo of document.querySelectorAll<HTMLElement>('[data-spot-map]')) montar(nodo);
+  }
+
+  // A WebGL context is not collected on its own and the browser grants a handful
+  // per tab: with Astro's router moving through the studio without reloading,
+  // leaving one per navigation ends in maps that do not paint and in no error.
+  document.addEventListener('astro:page-load', arrancar);
+  document.addEventListener('astro:before-swap', () => {
+    for (const map of vivos) map.remove();
+    vivos.clear();
+  });
+</script>

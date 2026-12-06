@@ -1,0 +1,111 @@
+{
+  "lat": 43.4623,
+  "lon": -3.81,
+  "for_date": "2026-09-26",
+  "covered": true,
+  "covered_country": "ES",
+  "requirements": [
+    {
+      "code": "AESA_OPERATOR",
+      "title": "Registro de operador y acreditación de piloto",
+      "authority": "AESA",
+      "lead_time_days": null,
+      "deadline": null,
+      "reachable": null,
+      "earliest_date": null,
+      "blocking": false,
+      "checklist_label": "Registro de operador y acreditación de piloto vigentes",
+      "source_url": "https://www.seguridadaerea.gob.es/es/ambitos/drones-uas",
+      "reviewed_at": "2026-08-12",
+      "lead_time_verified": false,
+      "lead_time_note": null
+    },
+    {
+      "code": "URBAN_INTERIOR",
+      "title": "Comunicación previa de vuelo en entorno urbano",
+      "authority": "Ministerio del Interior",
+      "lead_time_days": 5,
+      "deadline": "2026-09-21",
+      "reachable": true,
+      "earliest_date": "2026-09-22",
+      "blocking": false,
+      "checklist_label": "Comunicación de vuelo urbano enviada a Interior",
+      "source_url": "https://www.boe.es/buscar/act.php?id=BOE-A-2024-11377",
+      "reviewed_at": "2026-08-12",
+      "lead_time_verified": true,
+      "lead_time_note": "Verificado el 12/08/2026 contra el artículo 40 del RD 517/2024: «antelación mínima de cinco días naturales respecto a la fecha prevista para el inicio de la operación». Es el mínimo legal, no una recomendación."
+    },
+    {
+      "code": "CTR_COORDINATION",
+      "title": "Coordinación en espacio aéreo controlado (CTR)",
+      "authority": "ENAIRE / proveedor ATS",
+      "lead_time_days": 30,
+      "deadline": "2026-08-27",
+      "reachable": false,
+      "earliest_date": "2026-10-17",
+      "blocking": false,
+      "checklist_label": "Coordinación CTR confirmada",
+      "source_url": "https://www.boe.es/buscar/act.php?id=BOE-A-2024-11377",
+      "reviewed_at": "2026-08-12",
+      "lead_time_verified": true,
+      "lead_time_note": "Corregido el 12/08/2026 de 15 a 30 días. El artículo 43 del RD 517/2024 no fija antelación al operador: da al proveedor ATS un «plazo máximo de un mes» para coordinar (apartado 8) y da la solicitud por denegada tácitamente si pasa ese mes (apartado 9). Sin respuesta afirmativa expresa no se puede volar (apartado 1). 30 días es ese mes, y es un mínimo: cada ronda de cambios vuelve a abrirlo."
+    }
+  ],
+  "regime": {
+    "summary": "Por peso, el régimen que aplica es la subcategoría A1",
+    "subcategories": [
+      "A1"
+    ],
+    "near_people": "Ciudad: el régimen es A1, que no ampara sobrevolar a personas ajenas y prohíbe las aglomeraciones.",
+    "open_country": "Campo: A1 no añade distancias mínimas a zonas urbanizadas.",
+    "demands": [
+      "Registro de operador AESA",
+      "Certificado de piloto: A1 por debajo de 250 g no lo exige; la referencia es el manual del fabricante"
+    ]
+  },
+  "operation_subcategories": [
+    "A1"
+  ],
+  "zones": [
+    {
+      "name": "CTR SANTANDER",
+      "identifier": "ES-Z-LEXJ-CTR",
+      "kind": "REQ_AUTHORIZATION",
+      "reasons": "AIR_TRAFFIC",
+      "message": "Coordinación con la torre de Santander (LEXJ).",
+      "lower": 0.0,
+      "lower_reference": "AGL",
+      "upper": 60.0,
+      "upper_reference": "AGL",
+      "applies_at_height": true,
+      "updated_at": null
+    },
+    {
+      "name": "SANTANDER - ZONA URBANA",
+      "identifier": "ES-Z-0393",
+      "kind": "REQ_AUTHORIZATION",
+      "reasons": "POPULATION",
+      "message": "Sobrevuelo de aglomeración de edificios: comunicación previa.",
+      "lower": 0.0,
+      "lower_reference": "AMSL",
+      "upper": 120.0,
+      "upper_reference": "AMSL",
+      "applies_at_height": null,
+      "updated_at": null
+    }
+  ],
+  "zones_available": true,
+  "protected_areas": [],
+  "protected_available": true,
+  "nearest_aerodrome_km": 4.0,
+  "judged_at_height_m": 120,
+  "not_covered": [
+    "NOTAM: no se consultan aquí. Un NOTAM acota una ventana temporal y esta respuesta no describe un vuelo con horas; el visor de ENAIRE los publica.",
+    "Elevación del terreno: no se consulta, así que el suelo de una zona expresado en AMSL queda sin decidir y la zona CUENTA (se falla del lado restrictivo).",
+    "Obstáculos, meteorología y frecuencias: fuera de esta respuesta. Viven en `/v1/geo/airspace` y `/v1/geo/weather`, que sí llevan sesión porque cada llamada cuesta dinero a un proveedor."
+  ],
+  "attribution": "Zonas y NOTAM: ENAIRE. La última palabra la tiene su visor oficial.",
+  "viewer_url": "https://drones.enaire.es/",
+  "disclaimer": "Orientación con fuentes, no autorización. LOWLEVEL no concede permisos ni los tramita: lo que figura aquí es lo que consta en nuestras fuentes citadas, con la fecha de cada una. La última palabra la tienen AESA y el visor oficial de ENAIRE, y cada decisión operativa se consulta con la autoridad antes del vuelo.",
+  "checked_at": "2026-09-17T08:30:09.234179Z"
+}

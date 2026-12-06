@@ -1,0 +1,40 @@
+# path-regex	category	reason (mandatory)
+^apps/agent/tests/fixtures/airspace\.json$	email	recorded response of the public ENAIRE service: contains the published safety mailbox of the airport operator
+^packages/shared-domain/src/aerset_domain/protected_area_contacts\.py$	email	public contact mailboxes of regional environment authorities (the catalogue of who to ask for a protected-area permit)
+^packages/shared-domain/tests/test_authority_mail\.py$	email	asserts addresses of public authorities taken from the catalogue and the airport operator's published mailbox
+^apps/api/tests/test_permit_draft_route\.py$	email	asserts addresses of public authorities taken from the catalogue and the airport operator's published mailbox
+^packages/shared-domain/tests/test_mail_reserved_domains\.py$	email	addresses on domains that must NOT be reserved are the point of the test (examples.com, test.es, notexample.net)
+^apps/api/tests/test_sign_in_providers\.py$	email	shape of an Apple private-relay address, needed by the test; invented local part
+^apps/web/src/lib/agents\.ts$	email	contact mailbox that the Anthropic crawler publishes in its own user-agent string
+^apps/web/src/lib/seo\.test\.ts$	email	contact mailbox that the Anthropic crawler publishes in its own user-agent string
+^apps/web/src/lib/i18n/en\.ts$	email	input placeholders in UI copy (illustrative addresses, not contacts)
+^apps/web/src/lib/i18n/es\.ts$	email	input placeholders in UI copy (illustrative addresses, not contacts)
+^apps/mobile/src/live/preflight-video\.test\.ts$	email	not an email: mocked thumbnail file names that carry a scale suffix
+^apps/mobile/src/live/recording\.ts$	email	not an email: pnpm patch name package@version in a comment
+^pnpm-workspace\.yaml$	email	not an email: pnpm patchedDependencies key package@version
+^apps/mobile/src/auth/storage\.test\.ts$	email	not an email: URL with a userinfo section, the thing the test checks is dropped
+^apps/mobile/src/settings/server\.test\.ts$	email	not an email: URL with a userinfo section used as a host-spoofing case
+^apps/web/src/lib/equipment-qr\.test\.ts$	email	not an email: URL with a userinfo section, which the link builder must refuse
+^scripts/fuentes_catalogo\.tsv$	email	not an email: manufacturer CDN image URLs that end in @ultra.png
+^apps/api/tests/test_storyboard_banner_route\.py$	gcp-project	not a GCP resource: app route /projects/<uuid>/... with an all-zero UUID
+^apps/api/evals/bench\.toml$	ip	not an IP: section number of a regulation (four numeric levels)
+^apps/api/tests/test_eval_bench_format\.py$	ip	not an IP: section number of a regulation (four numeric levels)
+^apps/worker/corpus/manifest\.toml$	ip	not an IP: section number of a regulation (four numeric levels)
+^packages/shared-domain/src/aerset_domain/occurrences\.py$	ip	not an IP: version number of the ECCAIRS taxonomy
+^apps/mobile/src/settings/server\.test\.ts$	ip	boundary test vectors just outside the RFC 1918 ranges (172.32.x and 11.x): they must be public-range numbers
+^docker-compose\.yml$	internal-host	the standard Docker Desktop alias for the host machine, quoted in a comment about a local model server
+^\.env\.example$	internal-host	the standard Docker Desktop alias for the host machine, quoted in a comment about a local model server
+^apps/web/src/components/action-frames\.test\.ts$	personal-path	not a home directory: path of a component of the landing sections
+^apps/web/src/components/critical-css\.test\.ts$	personal-path	not a home directory: public image path /images/home/...
+^apps/web/src/components/marketing/HomePage\.astro$	personal-path	not a home directory: import path of a landing component
+^apps/web/src/components/mockups/dashboard\.tsx$	personal-path	not a home directory: path of a component of the landing sections
+^apps/web/src/components/sections/home/Avisos\.tsx$	personal-path	not a home directory: public image path /images/home/...
+^packages/shared-domain/tests/test_i18n_skeleton\.py$	personal-path	not a home directory: path of a component of the landing sections
+^scripts/oss_cut\.py$	personal-path	the cut tool documents the default folder of its private inputs, which holds no data of its own
+^\.env\.example$	money	public monthly price of a third-party API plan, quoted from the vendor's price list
+^docs/adr/ADR-056-servidor-mcp-publico\.md$	money	unit costs of model and cloud calls derived from public price lists, part of the design analysis
+^docs/adr/ADR-060-originales-privados-de-foto-y-video\.md$	money	unit costs of cloud storage and egress derived from public price lists, part of the design analysis
+^scripts/mail_preview\.py$	money	prices of the product's public plans quoted in comments about the mail templates
+^packages/shared-domain/src/aerset_domain/services_catalog\.py$	internal-host	in-cluster Kubernetes service DNS names of the LiteLLM gateway (default service names, not instance values): the catalogue documents which hosts the API may call
+^packages/shared-domain/tests/test_webhooks\.py$	ip	the SSRF guard test lists private, loopback and reserved addresses on purpose (they must be refused)
+^packages/shared-domain/tests/test_webhooks\.py$	internal-host	the SSRF guard test refuses `.local` hostnames on purpose

@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "Aerset \u2014 Comunicaci\u00f3n MIR",
+  "version": "1.6.0",
+  "description": "Rellena la comunicaci\u00f3n de operaciones con drones del Ministerio del Interior desde tus rodajes de Aerset.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://app.aerset.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://drones.ses.mir.es/drones-web/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "externally_connectable": {
+    "matches": [
+      "https://app.aerset.com/*"
+    ]
+  }
+}

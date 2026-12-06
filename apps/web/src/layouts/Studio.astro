@@ -1,0 +1,390 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import AgentPanel from '@/components/agent/AgentPanel';
+import LocaleOffer from '@/components/layout/LocaleOffer.astro';
+import type { EstudioElegible } from '@/components/layout/SelectorDeEstudio';
+import StudioSidebar, {
+  type ShootNav,
+  type SidebarGroupData,
+} from '@/components/layout/StudioSidebar';
+import { COMMAND_POST_RAIL_FOLDS_BELOW_PX, SIDEBAR_COOKIE_NAME } from '@/components/ui/sidebar';
+import Base from '@/layouts/Base.astro';
+import { api, type NotificationSummary, type Tenant } from '@/lib/api';
+import { badge } from '@/lib/capacidades';
+import { devAuthBypassActive } from '@/lib/config';
+import { offeredLocale } from '@/lib/i18n';
+import { agentPanelCopy, studioFor } from '@/lib/i18n/messages';
+import { currentEntry, currentRow } from '@/lib/studio-current';
+import {
+  PERSON_SECTIONS,
+  SHOOT_SCREENS,
+  type ShootScreenKey,
+  shootScreenHref,
+  studioGroups,
+} from '@/lib/studio-nav';
+
+interface Props {
+  title: string;
+  section?: string;
+  /**
+   * Full-bleed pages (the map) get a bare `relative flex-1` main and paint
+   * their own `absolute inset-0` world. The default main is a padded 1400px
+   * column, which turns a map into an illustration — the same lesson the old
+   * public `/spots` learned through two worse versions.
+   */
+  fullBleed?: boolean;
+  /**
+   * The studio, for the chrome: the sidebar marks what the plan does not
+   * include and the face says which plan you are on.
+   *
+   * **It is passed by the screens that ALREADY ask for it** —the dashboard,
+   * settings, documents, regulations—, because the layout is painted after the
+   * page and cannot lend it its call: without this slot, those four would ask
+   * `/v1/tenant` twice per load. The rest pass nothing and it asks itself.
+   *
+   * `undefined` is «no me lo han dado»; `null` is «me lo han dado y no se pudo
+   * leer», and then it is NOT asked again: the chrome is painted with no marks,
+   * which is right. See `capacidades.ts` — what is not known is not accused.
+   */
+  tenant?: Tenant | null;
+  /**
+   * The shoot this screen belongs to (#338). With it the rail nests the shoot's
+   * screens under «Rodajes» and the ink moves to `screen` — declared by the
+   * page, like `section`, never guessed from the path.
+   */
+  shoot?: { id: string; name: string; screen: ShootScreenKey };
+  /**
+   * Whether the floating assistant is mounted. `false` only on the live view of a
+   * shoot (#341): its launcher sits bottom right, over the command post's own
+   * buttons and checklist, on the one screen read at arm's length in the field.
+   */
+  assistant?: boolean;
+  /**
+   * A full-screen command post (Rodando, #341): below 1440 px the rail ENTERS
+   * folded to its icons, so the map gets the 200 px back (ADR-058 — at 1194×834
+   * an open rail squeezed the map until it was useless). Opening it there is a
+   * click and is NOT remembered: the folded state is this screen's, never the
+   * person's preference for the rest of the studio.
+   */
+  commandPost?: boolean;
+}
+
+const {
+  title,
+  section,
+  fullBleed = false,
+  shoot,
+  assistant = true,
+  commandPost = false,
+} = Astro.props;
+const path = Astro.url.pathname;
+const session = Astro.locals.session;
+
+/**
+ * The language of the studio, resolved ONCE per render (issue #226).
+ *
+ * It comes from the SESSION —`user."preferredLanguage"`, migration 0096— and
+ * never from the address: `/studio` carries no locale prefix and must not, or
+ * the session gate and the CSP, which both decide by raw path prefix, would
+ * stop recognising it (`test_i18n_routing_boundaries.py` fixes that).
+ *
+ * Resolved here and handed DOWN — to `Base` as the document's language, to each
+ * island as its slice of words — so no island imports the catalogue. Measured
+ * in the chrome wave and still true: an island that imports it drags `es.ts`
+ * and `en.ts`, marketing page copy included, into the client bundle, and
+ * property lookups do not tree-shake.
+ */
+const locale = session?.locale ?? 'es';
+const copy = studioFor(locale);
+
+/**
+ * THE OFFER, inside the studio (wave 81). Two conditions, and the order matters.
+ *
+ * 1. **Nobody has ever chosen** (`session.localeChosen === false`, i.e.
+ *    `user."preferredLanguage" IS NULL`). An account that chose Castellano has
+ *    answered this question, and asking again on every screen would be the product
+ *    forgetting an answer it was given. It is `NULL` and not «the value is the
+ *    default» for exactly that reason — which is why migration 0096 left the
+ *    column nullable instead of filling every row with `'es'`.
+ * 2. **The browser asks for a language we serve that is not the one being served.**
+ *
+ * **And it is an OFFER: rule A6 holds inside the studio too.** `Accept-Language`
+ * may not choose what somebody reads — here it could not even redirect, because
+ * `/studio` carries no locale prefix and must not — so what it does is raise a
+ * band, whose accept writes the ACCOUNT through the one writer there is. This file
+ * reads that header and redirects nowhere; the file that redirects reads a cookie
+ * and never this header.
+ *
+ * `offeredLocale` and not `localeOfferFor`: there is no second ADDRESS to point at
+ * here, which is the whole difference between a marketing page and this one.
+ */
+const offered =
+  session && !session.localeChosen
+    ? offeredLocale(Astro.request.headers.get('accept-language'), locale)
+    : null;
+
+/**
+ * The badge is counted by the API on every render instead of being carried
+ * around: a number that lags sends the operator looking for a warning that is
+ * no longer there, and this one is meant to be trusted. A failed count is `null`
+ * and draws nothing at all — an unknown backlog must not be rendered as zero.
+ * Between renders the sidebar keeps it counting (`StudioSidebar.tsx::useUnread`).
+ *
+ * The plan travels alongside it and under the same rule: if it fails, the
+ * chrome is painted with no plan marks. Not one working page goes down because
+ * we do not know what is contracted, and nobody with everything open gets half
+ * the navigation marked as closed.
+ */
+const [unread, tenant] = await Promise.all([
+  api
+    .get<NotificationSummary>('/v1/notifications/summary', session?.token)
+    .then((s): number | null => s.unread)
+    .catch(() => null),
+  Astro.props.tenant !== undefined
+    ? Promise.resolve(Astro.props.tenant)
+    : api.get<Tenant>('/v1/tenant', session?.token).catch(() => null),
+]);
+const plan = tenant?.plan ?? null;
+
+/**
+ * THE STUDIO SELECTOR (issue #185), and the three decisions that bound it.
+ *
+ * 1. **Only with TWO or more.** With one organization the dropdown is an
+ *    ornament in the header of the studio's 33 screens, and today that is
+ *    nearly everybody. With one, `estudios.length > 1` is false and the header
+ *    looks exactly as it did before this issue.
+ * 2. **It brings nothing down.** It is chrome: if the query fails the header is
+ *    painted with no selector, like the plan and the notice counter. Nobody is
+ *    left unable to work because we could not list their studios.
+ * 3. **With `DEV_AUTH_BYPASS` there is nothing to list**: the session is
+ *    synthetic and there is no Better Auth `user` to ask. It is said here
+ *    instead of letting the query return an empty list for a reason that looks
+ *    like another one.
+ */
+let estudios: EstudioElegible[] = [];
+if (!devAuthBypassActive && session?.orgId) {
+  try {
+    const { auth } = await import('@/lib/auth');
+    const { organizationsOf } = await import('@/lib/organizaciones');
+    const session = await auth.api.getSession({ headers: Astro.request.headers });
+    if (session?.user?.id) {
+      estudios = (await organizationsOf(session.user.id)).map((o) => ({
+        id: o.id,
+        name: o.name,
+        role: o.role,
+      }));
+    }
+  } catch (e) {
+    // A LOG line and not copy: it is read by whoever operates this, never
+    // served. English, like the rest of the code.
+    console.error('could not list the studios of this account', e);
+  }
+}
+
+const year = new Date().getFullYear();
+
+/**
+ * THE SIDEBAR'S DATA (issue #301). The map of the studio lives in
+ * `lib/studio-nav.ts` (the breadcrumb and two guards read it too); what is
+ * resolved HERE, once per render, is what the island cannot work out itself: the
+ * words in the account's language, the plan marks and which ONE row is current.
+ * The island imports none of the three —the catalogue would drag `es.ts` and
+ * `en.ts` into the browser, and `studio-nav.ts` reads `astro:env`—, so they
+ * travel as data.
+ *
+ * The current row comes from the SECTION the screen declares, and from the path
+ * only when it declares none (`lib/studio-current.ts` says why).
+ */
+const groups = studioGroups();
+const entry = currentEntry(groups, PERSON_SECTIONS, section, path);
+// With a shoot open, the ONE ink row is its screen, not «Rodajes» (#338).
+const current = currentRow(entry, shoot?.screen);
+const shootNav: ShootNav | undefined = shoot
+  ? {
+      parent: 'rodajes',
+      label: shoot.name,
+      listLabel: copy.nav.shootScreensLabel,
+      rows: SHOOT_SCREENS.map((s) => ({
+        key: currentRow(undefined, s.key) ?? s.key,
+        href: shootScreenHref(shoot.id, s.key),
+        icon: s.icon,
+        label: copy.nav.shootScreens[s.copy],
+        prefetch: s.prefetch,
+      })),
+    }
+  : undefined;
+const nav: SidebarGroupData[] = groups.map((g) => ({
+  key: g.key,
+  label: copy.nav.groups[g.key],
+  sections: g.sections.map((s) => {
+    const gate = s.capacidad ? badge(plan, s.capacidad, locale) : null;
+    return {
+      key: s.key,
+      href: s.href,
+      icon: s.icon,
+      label: copy.nav.sections[s.copyKey],
+      ...(gate ? { gate: { label: gate.etiqueta, help: gate.ayuda } } : {}),
+    };
+  }),
+}));
+
+/** What the phone's top bar says: the row that is marked, or the product. */
+const personTitles: Record<string, string> = {
+  notificaciones: copy.notices.label,
+  cuenta: copy.accountMenu.entries.account,
+  ajustes: copy.accountMenu.entries.settings,
+  soporte: copy.accountMenu.entries.support,
+};
+const barTitle =
+  shootNav?.rows.find((r) => r.key === current)?.label ??
+  nav.flatMap((g) => g.sections).find((s) => s.key === current)?.label ??
+  (current ? personTitles[current] : undefined) ??
+  copy.productName;
+
+/**
+ * The account screen being looked at, for the face: it is the current row of
+ * the rail for Cuenta, Ajustes and Soporte, whose entries are behind a click.
+ */
+const accountCurrent =
+  current === 'cuenta' || current === 'ajustes' || current === 'soporte'
+    ? PERSON_SECTIONS[current]
+    : undefined;
+
+/**
+ * Folded or not, from the cookie the island writes (`studio_sidebar`), read here
+ * so the server paints the rail at the width it is about to have and the page does
+ * not jump when React arrives. Absent means open, the kit's own default.
+ */
+const railOpen = Astro.cookies.get(SIDEBAR_COOKIE_NAME)?.value !== 'false';
+---
+
+<Base title={`${title} · Aerset STUDIO`} analytics lang={locale}>
+  {/* The first stop of the keyboard, past twenty-odd rows of rail. */}
+  <a
+    href="#contenido"
+    class="bg-foreground text-background text-meta sr-only z-50 rounded-md px-3 py-2 focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+    >{copy.sidebar.skipToContent}</a
+  >
+  <div class="flex min-h-svh w-full flex-1 flex-col md:flex-row">
+    {/*
+      THE RAIL (issue #301), which replaced the header's two rows of groups and
+      sections. It carries the brand, the studio selector (only with TWO or more
+      studios — the number decides, never a flag), the sections, Avisos with its
+      counter, the theme and the face; on a phone it is a drawer opened from a top
+      bar. See `StudioSidebar.tsx` for every decision and its trap.
+
+      `transition:persist`: the ClientRouter keeps this island's DOM and React
+      root across navigations (no remount, no flicker, the folded state and the
+      filter intact) and copies the NEW page's props onto it, which is what moves
+      the ink to the new row. Astro wraps the island in an `<astro-island>` that is
+      `display: contents`, and the island's own wrapper is `contents` too, so what
+      enters this flex row is the rail's gap and, on a phone, the top bar.
+    */}
+    <StudioSidebar
+      client:load
+      transition:persist="studio-sidebar"
+      nav={nav}
+      current={current}
+      shoot={shootNav}
+      here={path}
+      title={barTitle}
+      defaultOpen={railOpen}
+      foldBelow={commandPost ? COMMAND_POST_RAIL_FOLDS_BELOW_PX : undefined}
+      copy={copy.sidebar}
+      productName={copy.productName}
+      navLabel={copy.nav.groupsLabel}
+      notices={{
+        href: PERSON_SECTIONS.notificaciones,
+        label: copy.notices.label,
+        unreadBefore: copy.notices.unreadBefore,
+        unreadAfter: copy.notices.unreadAfter,
+        unread,
+      }}
+      studios={estudios.length > 1 && session?.orgId ? estudios : []}
+      activeStudio={session?.orgId ?? undefined}
+      pickerCopy={copy.picker}
+      account={{
+        name: session?.name ?? '',
+        email: session?.email ?? '',
+        plan: tenant?.plan_name,
+        copy: copy.accountMenu,
+        locale,
+        canChooseLanguage: !devAuthBypassActive,
+        current: accountCurrent,
+      }}
+    />
+
+    <div class="flex min-w-0 flex-1 flex-col">
+      {/* Full-bleed: the content goes absolute inside and that is why main brings
+          no height of its own — `flex-1` in a column that is at least the
+          viewport tall gives it exactly the viewport minus the phone's top bar
+          (and all of it on a desktop, where the rail is beside it), with no
+          calc() to maintain.
+
+          `id="contenido"` is the skip link's target, and `tabindex="-1"` lets it
+          take the focus the link hands it. */}
+      <main
+        id="contenido"
+        tabindex="-1"
+        class={fullBleed
+          ? 'relative min-h-[520px] flex-1 outline-none'
+          : 'mx-auto w-full max-w-[1400px] flex-1 px-6 py-10 outline-none'}
+      >
+        <slot />
+      </main>
+
+      {/* The studio footer: the brand, the year and nothing else.
+
+          Inside the tool a footer is NOT a second navigation: the rail is
+          already beside every screen, and every line added here is taken away
+          from what the person came to do. So it closes the page and keeps quiet:
+          the wordmark (which also takes you back to the dashboard) and the year.
+
+          Except on the full-bleed screens: there `main` paints its world in
+          `absolute inset-0` —the community map—, so a footer below would steal
+          height from the one screen that needs the whole viewport. */}
+      {
+        !fullBleed && (
+          <footer class="border-border border-t print:hidden">
+            <div class="text-meta text-muted-foreground mx-auto flex max-w-[1400px] items-center gap-3 px-6 py-5">
+              <a href="/studio" class="text-foreground font-mono text-sm font-medium tracking-[0.2em]">AERSET</a>
+              <span aria-hidden="true" class="text-muted-foreground/50">·</span>
+              <span>{year}</span>
+            </div>
+          </footer>
+        )
+      }
+    </div>
+  </div>
+
+  {/* The assistant island: a single one, mounted here and persisted across the
+      ClientRouter so the conversation survives navigations. */}
+  {
+    assistant && (
+      <div transition:persist="agent-panel">
+        <AgentPanel client:load copy={agentPanelCopy(locale)} locale={locale} />
+      </div>
+    )
+  }
+
+  {
+    offered && (
+      /* Bottom LEFT, which is the free corner: the assistant's panel is bottom
+         right. The words come out of the OFFERED locale's catalogue and not out
+         of `copy` — a band in Spanish telling somebody their language is
+         available is addressed to whoever does not need it.
+
+         Its two buttons POST to `/studio/cuenta`, whose `intent=idioma` handler
+         is the one caller of the single writer of this column. The DISMISS
+         records the language being served: «no thanks» has to mean something, or
+         the band asks the same question on all thirty-eight screens for ever. */
+      <LocaleOffer
+        current={locale}
+        offered={offered}
+        action="/studio/cuenta"
+        copy={studioFor(offered).localeOffer}
+      />
+    )
+  }
+</Base>
+

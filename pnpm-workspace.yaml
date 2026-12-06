@@ -1,0 +1,134 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# El workspace de pnpm de la RAÍZ, y solo tiene un miembro.
+#
+# `apps/web` y `apps/backoffice-web` NO están aquí a propósito: cada una lleva su
+# propio `pnpm-workspace.yaml` desde antes que esto existiera, o sea que cada una
+# es la raíz de SU workspace y su `pnpm-lock.yaml` es suyo. pnpm sube directorios
+# hasta encontrar el primer `pnpm-workspace.yaml`, así que un `pnpm install` en
+# `apps/web` sigue parando allí y este fichero no le cambia nada — medido antes de
+# escribirlo, no deducido.
+#
+# Meterlas aquí sería fusionar tres árboles de dependencias que hoy resuelven por
+# separado (React 19 de Astro contra el React que fija Expo, dos `typescript`, dos
+# `biome`) y regenerar dos locks que hoy están verdes. Eso es una oleada entera y
+# no es esta.
+packages:
+  - apps/mobile
+
+# La MISMA política que `apps/web/pnpm-workspace.yaml` y la del panel, y por el
+# mismo motivo: rechazar lo publicado hace menos de 24 h, que es la forma en la
+# que llega un paquete comprometido. Se declara aquí para que un lock que
+# fallaría en CI falle antes en la máquina de quien lo genera.
+minimumReleaseAge: 1440
+
+# UN parche, de comportamiento (2026-10-30, Expo SDK 58.0.21 estable). El que
+# queda es `expo-audio`: saca `prepareToRecordAsync`, `record` y `stop` del
+# grabador a una cola propia, y hace que `isRecording` no tome el cerrojo de
+# `AVAudioRecorder` si no se grabó (un `prepare` que CoreAudio no contesta
+# congelaba el hilo JS y la cola serie compartida de Expo; explicación entera en
+# `apps/mobile/src/live/recording.ts` y en `CLAUDE.md`). Solo toca Swift (iOS).
+# Se recreó contra 58.0.10 con `pnpm patch` y se aplicó limpio; se quita cuando
+# `expo-audio` lo haga arriba.
+#
+# Los otros SIETE (y el trozo `version` de este mismo) se quitaron al subir a la
+# estable, cada uno por MEDICIÓN y no por lectura (detalle en `docs/MOBILE.md`, «Expo SDK 58»):
+#
+# - `expo-modules-jsi` (Xcode 27, 2026-09-16): el `xcodebuild` anidado de la fase
+#   «Build ExpoModulesJSI xcframework» ya no imprime el `error:` falso con
+#   `expo-modules-jsi@58.0.21` + Xcode 27.1: `xcodebuild … archive` sin parche,
+#   forzando que la fase reconstruya el xcframework («Built xcframework
+#   successfully in 49s»), termina en ARCHIVE SUCCEEDED y el log crudo no tiene
+#   ninguna línea «failed with exit code 0» ni «emitted errors».
+#   Medido SOLO con Xcode 27.1 (27A9275); el parche se escribió con el 27.0, y no
+#   se sabe si lo arregló el paquete o el Xcode. Si un archivado con el 27.0 vuelve
+#   a dar el `error:`, hay que recrear el parche (`pnpm patch`).
+# - Los de `version` (`expo-audio` —solo ese trozo—, `expo-haptics`, `expo-keep-awake`,
+#   `expo-screen-orientation`, `expo-speech`, `expo-video-thumbnails`): sus
+#   `expo-module.config.json` SIGUEN sin `android.publication.version`, pero
+#   `expo-modules-autolinking` 58.0.16 (el que trae `expo@58.0.21`) lo rellena con
+#   la versión del `package.json` del paquete (`project.publication.version ??
+#   revision.version`, `platforms/android/android.js`), y `./gradlew assembleDebug`
+#   sobre un `expo prebuild --platform android --clean` SIN ninguno de los seis
+#   termina en BUILD SUCCESSFUL. Con el 58.0.2 del preview, no.
+# - `query-string@7.1.3` (alerta 107, 2026-09-23): `expo-router` 58.0.28 ya no
+#   depende de `query-string`; ni él ni `decode-uri-component` están en el lock,
+#   así que sobran el parche y el override.
+#
+patchedDependencies:
+  expo-audio@58.0.10: patches/expo-audio@58.0.10.patch
+
+# La misma política de scripts de instalación que las webs, con la lista MEDIDA
+# sobre este árbol: se ejecuta el `install` de lo que aquí está a `true` y nada
+# más. `esbuild` sigue bloqueado —su script solo copia un binario que pnpm ya ha
+# resuelto— y `unrs-resolver` es el resolvedor nativo que arrastra el plugin de
+# imports de ESLint por debajo de `expo`; su script solo elige el binario de la
+# plataforma, igual que el de esbuild, así que también se queda fuera.
+# `@parcel/watcher` (2026-10-30) llega por `jest-expo` 58.0.13 → `jest-haste-map`
+# 30, solo en pruebas; su script compila con node-gyp un respaldo y el binario
+# real viene de su paquete de plataforma, igual que los dos de arriba. Medido:
+# las 109 suites de `apps/mobile` pasan con el script bloqueado.
+allowBuilds:
+  '@parcel/watcher': false
+  esbuild: false
+  unrs-resolver: false
+
+# pnpm vuelve a verificar `node_modules` antes de cada `pnpm run`; con la política
+# de arriba esa comprobación reporta lo bloqueado como no aprobado y sale con 1.
+# Mismo motivo, palabra por palabra, que en `apps/web/pnpm-workspace.yaml`.
+verifyDepsBeforeRun: false
+
+# Versiones minimas forzadas por avisos de seguridad de Dependabot, oleada 70.
+#
+# La MISMA mecanica que `apps/web/pnpm-workspace.yaml` y la del panel, y por el
+# mismo motivo: las dos son dependencias TRANSITIVAS que Expo SDK 58 arrastra
+# por debajo, no las pedimos nosotros, asi que no se suben editando
+# `apps/mobile/package.json`. Y van AQUI y no en `package.json` porque pnpm 11
+# ya no lee el campo `pnpm` de ahi: lo ignora con un aviso facil de no ver.
+#
+# Ninguna toca una dependencia DIRECTA de `apps/mobile/package.json`, o sea que
+# `pnpm --filter mobile exec expo install --check` sigue verde: ese comando
+# compara lo declarado contra lo que el SDK espera, y lo declarado no cambia.
+#
+# Cada una con su alerta, para saber dentro de seis meses si se puede quitar
+# —cuando el padre suba su propio rango— en vez de quedarse para siempre.
+overrides:
+  # alerta 108 · GHSA-2883-xcg3-v3hh · `maxTotalMergeKeys` no limita la CPU
+  # cuando las fuentes del merge estan vacias. Entra por `@redocly/openapi-core`
+  # (pide `^4.1.0` y resolvia 4.3.1), que esta por debajo de
+  # `openapi-typescript` — una devDependency que solo corre en
+  # `pnpm generate:api`, sobre NUESTRO esquema OpenAPI. De compilacion, igual
+  # que las dos copias de las webs. Acotado a la rama 4: la 5 es otro major.
+  # **Y su radio de daño es MAYOR que su alerta, medido y no supuesto.** Un
+  # `override` no distingue quién pide: en este árbol había también un
+  # `js-yaml@3.15.2` bajo `@istanbuljs/load-nyc-config` (por
+  # `babel-plugin-istanbul`, la cobertura de Jest) que este suelo se lleva por
+  # delante hasta la 4. **No estaba en ninguna alerta** —el aviso empieza en
+  # `>= 4.0.0`— así que subirlo no arregla nada y sí puede romper. Lo que lo
+  # hace seguro es que ese paquete hace exactamente UNA llamada,
+  # `require('js-yaml').load(...)` (`index.js:80`), y `load` existe en las dos
+  # ramas; y que solo se ejecuta al leer un `.nycrc.yml`, que este repositorio
+  # no tiene. Comprobado además con la suite entera de `apps/mobile`: 1.117
+  # pruebas en verde.
+  js-yaml: '>=4.3.2 <5'
+
+  # alerta 104 · GHSA-w5hq-g745-h8pq (CVE-2026-41907) · falta la comprobacion de limites
+  # del buffer en v3/v5/v6 cuando se pasa `buf`.
+  #
+  # El unico que lo pide es `xcode@3.0.1` (rango `^7.0.3`) por debajo de
+  # `@expo/config-plugins`, y solo se ejecuta en `expo prebuild`, generando el
+  # `.pbxproj`. **Ademas llama solo a `uuid.v4()`** —medido en
+  # `lib/pbxProject.js`, no deducido— que no es ninguna de las tres versiones
+  # afectadas y nunca recibe un `buf`. O sea que la exposicion real es cero y
+  # esto se sube para apagar la alerta, no para tapar un agujero.
+  #
+  # Del 7 al 11 son cuatro majors, y lo que lo hace seguro es que `xcode` usa
+  # `require('uuid')` y la 11 sigue publicando un `dist/cjs` con `v4` entre sus
+  # exportaciones nombradas. Acotado a la rama 11 (hay 14 publicada): el aviso
+  # pide 11.1.1 y saltar mas majors de los necesarios es riesgo sin premio.
+  uuid: '>=11.1.1 <12'
+
+# Las alertas 106 y 105 (`image-size`, parsers ICNS/JXL/HEIF) las pedia
+# `metro@0.87.0` sin version parcheada publicada, y se CERRARON el 2026-09-16
+# con el salto a Expo SDK 58: su `@expo/metro` ya no la arrastra, y Dependabot
+# las marco «fixed» con el lock de `de54188`. Escritas para que el siguiente
+# barrido no las persiga.

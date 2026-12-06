@@ -1,0 +1,23 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { normalizeCode } from '@/lib/equipment-qr';
+
+/**
+ * A kit label's SHORT QR: `<origin>/q/<code>` (issue #371).
+ *
+ * This address does nothing but hand over to `/studio/q/<code>`, which sits behind
+ * the session gate: the middleware sends whoever is signed out to `/login` with the
+ * address in `next`, so the piece is still named after signing in. It is a separate
+ * step and not the studio route itself because the QR has to be SHORT — every byte
+ * of `/studio` would be eight more modules' worth of payload on a battery's label.
+ *
+ * The code is folded here (lower case, `I`/`L`/`O`, hyphens) so the studio route
+ * reads one spelling. Something that is not a code at all is a 404 of this site,
+ * with no lookup: there is nothing to look up.
+ */
+const code = normalizeCode(Astro.params.code ?? '');
+if (!code) {
+  return new Response(null, { status: 404 });
+}
+return Astro.redirect(`/studio/q/${code}`, 302);
+---

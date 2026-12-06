@@ -1,0 +1,220 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatDecimals } from '@numbers';
+/**
+ * One day of the forecast, hour by hour.
+ *
+ * The verdict in every row is the API's `worst`, computed by the same
+ * deterministic assessment that judges the shoot window. Nothing is re-derived
+ * here: a browser opinion that disagrees with the engine is worse than no
+ * opinion at all.
+ *
+ * Two absences are rendered explicitly, never as an empty grid:
+ *   - no hourly data for this day (the normal case past the hourly horizon),
+ *   - an unknown value inside an hour, shown as "—".
+ * An empty verdict cell means nothing crossed a generic threshold. It never
+ * means the flight is safe, and no row is ever painted "ok" green.
+ *
+ * NO SKY ICON PER ROW, ON PURPOSE. `hours[]` carries wind, gusts, rain
+ * probability, visibility and temperature — it carries no `weather_code`. The
+ * only way to put a sun or a cloud on an hour would be to invent one from the
+ * rain probability, which is a different quantity: 30% is not "a cloud", it is
+ * a chance. A made-up sky is exactly the kind of browser-side opinion this file
+ * exists to avoid. The one glyph here marks `daylight === false`, which the API
+ * does report, and which decides whether the flight is a night operation.
+ */
+import WeatherIcon from '@/components/WeatherIcon.astro';
+import type { ForecastHour } from '@/lib/api';
+import type { Locale } from '@/lib/i18n';
+import type { WeatherMessages } from '@/lib/i18n/messages';
+
+interface Props {
+  date: string;
+  hours: ForecastHour[];
+  /**
+   * The weather's words, handed down by the screen (issue #226, phase 2).
+   *
+   * The whole block and not just this table's slice, because the row state it
+   * prints is the SAME vocabulary the panel and the page print — one sentence,
+   * one author. Required and with no default, for the reason `locale` below has
+   * one: a default language is a language nobody chose.
+   */
+  copy: WeatherMessages;
+  /** Shoot window, HH:MM, only meaningful when this is the shoot's own day. */
+  windowStart?: string | null;
+  windowEnd?: string | null;
+  /**
+   * In what convention the figures are printed (issue #226, migration 0096).
+   *
+   * It is HANDED DOWN by the screen and never resolved here: this component is
+   * painted inside a page that already read the session once, and asking again
+   * per component is the same query spread over as many places as there are
+   * days in the forecast. Its default is Spanish, which is exactly what this
+   * table printed before the parameter existed.
+   */
+  locale?: Locale;
+  /**
+   * The published height the wind-aloft column is read at (issue #287), or
+   * `null` to leave the two columns out — no ceiling, nothing to show.
+   */
+  aloftHeight?: number | null;
+  /**
+   * Whether to print the density-altitude column. `false` when the API served
+   * the free weather (issue #306): a column of «—» would read as a figure that
+   * does not exist rather than as one this plan does not show.
+   */
+  density?: boolean;
+}
+
+const {
+  date,
+  hours,
+  copy,
+  windowStart = null,
+  windowEnd = null,
+  locale = 'es',
+  aloftHeight = null,
+  density = true,
+} = Astro.props;
+const aloftLabel =
+  aloftHeight == null
+    ? null
+    : `${copy.air.columnAloftBefore}${aloftHeight}${copy.air.columnAloftAfter}`;
+const m = (v: number | null) => formatDecimals(v, 0, '—', locale);
+
+// The comma is the decimal separator in Spanish, and this table painted it with
+// a dot (issue #178). `formatDecimals` is the same place that reads the fields,
+// and since #226 it prints in the convention of whoever is reading — through
+// these two helpers, which is why there is no per-cell call to forget.
+const n = (v: number | null, digits = 1) => formatDecimals(v, digits, '—', locale);
+const km = (v: number | null) => formatDecimals(v == null ? null : v / 1000, 1, '—', locale);
+
+// Inclusive on both ends: an operation from 19:00 to 21:00 is flying during the
+// 21:00 hour too, and dropping it would hide the worst moment of the evening.
+const inWindow = (hour: string) =>
+  windowStart != null && windowEnd != null && hour >= windowStart && hour <= windowEnd;
+
+// Nothing is judged here: `worst` arrives computed. This only names it, and it
+// names it with the same words the panel and the page use.
+const ROW_STATE: Record<string, string> = {
+  STOP: copy.hour.stop,
+  CAUTION: copy.hour.caution,
+  INFO: copy.hour.info,
+};
+---
+
+{
+  hours.length === 0 ? (
+    <p class="border border-border p-6 text-sm text-muted-foreground">
+      <span class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+        {copy.hoursTable.emptyLabel}
+      </span>
+      <span class="mt-2 block">
+        {copy.hoursTable.emptyBodyBefore}{date}{copy.hoursTable.emptyBodyAfter}
+      </span>
+    </p>
+  ) : (
+    <div class="overflow-x-auto">
+      <table class="table-stack hours-table">
+        <thead>
+          <tr>
+            <th scope="col">{copy.hoursTable.columns.hour}</th>
+            <th scope="col">{copy.hoursTable.columns.wind}</th>
+            <th scope="col">{copy.hoursTable.columns.gusts}</th>
+            <th scope="col">{copy.hoursTable.columns.rain}</th>
+            <th scope="col">{copy.hoursTable.columns.visibility}</th>
+            <th scope="col">{copy.hoursTable.columns.temp}</th>
+            {aloftLabel && <th scope="col">{aloftLabel}</th>}
+            {aloftLabel && <th scope="col">{copy.factors.SHEAR}</th>}
+            {density && <th scope="col">{copy.air.densityColumn}</th>}
+            <th scope="col">{copy.hoursTable.columns.assessment}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {hours.map((h) => (
+            <tr
+              data-night={h.daylight === false ? 'true' : undefined}
+              data-window={inWindow(h.hour) ? 'true' : undefined}
+            >
+              <td data-label={copy.hoursTable.columns.hour}>
+                <span class="font-mono text-foreground">{h.hour}</span>
+                {h.daylight === false && (
+                  <span class="ml-2 inline-flex items-center gap-1 align-middle font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                    <WeatherIcon glyph="night" size={13} labels={copy.sky} />
+                    {copy.hoursTable.night}
+                  </span>
+                )}
+                {inWindow(h.hour) && (
+                  <span class="ml-2 font-mono text-xs uppercase tracking-[0.12em] text-foreground">
+                    {copy.hoursTable.shoot}
+                  </span>
+                )}
+              </td>
+              <td class="font-mono" data-label={copy.hoursTable.columns.wind}>{n(h.wind_ms)}</td>
+              <td class="font-mono" data-label={copy.hoursTable.columns.gusts}>{n(h.gusts_ms)}</td>
+              <td class="font-mono" data-label={copy.hoursTable.columns.rain}>
+                {h.precipitation_probability ?? '—'}
+              </td>
+              <td class="font-mono" data-label={copy.hoursTable.columns.visibility}>
+                {km(h.visibility_m)}
+              </td>
+              <td class="font-mono" data-label={copy.hoursTable.columns.temp}>
+                {n(h.temperature_c, 0)}
+              </td>
+              {aloftLabel && (
+                <td class="font-mono" data-label={aloftLabel}>
+                  {n(h.wind_aloft_ms)}
+                </td>
+              )}
+              {aloftLabel && (
+                <td class="font-mono" data-label={copy.factors.SHEAR}>
+                  {n(h.shear_ms)}
+                </td>
+              )}
+              {density && (
+                <td class="font-mono" data-label={copy.air.densityColumn}>
+                  {m(h.density_altitude_m)}
+                </td>
+              )}
+              <td data-label={copy.hoursTable.columns.assessment}>
+                {h.worst ? (
+                  <span
+                    class={`inline-block border px-2 py-[3px] font-mono text-xs uppercase tracking-[0.12em] ${
+                      h.worst === 'STOP' ? 'border-destructive text-destructive' : 'border-border text-muted-foreground'
+                    }`}
+                  >
+                    {ROW_STATE[h.worst] ?? h.worst}
+                  </span>
+                ) : (
+                  <span class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                    {copy.hoursTable.noThresholdCrossed}
+                  </span>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+<style>
+  /* Night hours are dimmed rather than coloured: they are not a warning, they
+     are a different kind of operation. The permit engine is what decides what a
+     night flight requires; this only makes them impossible to misread as day. */
+  .hours-table tr[data-night='true'] td {
+    color: var(--muted-foreground);
+    background: var(--card);
+  }
+
+  /* The shoot's own hours. A single flat rule instead of a per-row border, so
+     the block reads as one band and not as eight decorated rows. */
+  .hours-table tr[data-window='true'] td:first-child {
+    box-shadow: inset 2px 0 0 var(--foreground);
+  }
+
+  .hours-table tr[data-window='true'] td {
+    color: var(--foreground);
+  }
+</style>

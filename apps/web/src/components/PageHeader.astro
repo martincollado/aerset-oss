@@ -1,0 +1,117 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Breadcrumb from '@/components/Breadcrumb.astro';
+import Kicker from '@/components/Kicker.astro';
+
+/**
+ * The header of a studio screen: `// NN` kicker and `<h1>`.
+ *
+ * It exists for two reasons, and the second one is not about style:
+ *
+ * 1. **The numbered kicker was repeated by hand.** It is the most recognisable
+ *    habit of the system (`DESIGN.md`), and even so only 7 of the studio's 32
+ *    screens carried it; the rest opened with a bare `<h1>`.
+ *
+ * 2. **The CAPITALS were WRITTEN IN THE TEXT.** `<h1>PANEL</h1>`,
+ *    `<h1>LIBRO DE VUELO</h1>`, `<h1>COMUNICACIÓN DE OPERACIONES</h1>`… on some
+ *    twenty screens. That is an accessibility defect, not a typographic
+ *    decision: a screen reader decides whether to spell out or pronounce a word
+ *    according to how it is written, so «MIR» in the source is heard
+ *    «eme-i-erre» and «Mir» is heard «mir». It also prevents changing our mind
+ *    about the caps and breaks the copy-paste of somebody filling in a Ministry
+ *    form with what they see on screen.
+ *
+ *    Here the title is written the way it is written in Spanish and the caps are
+ *    applied by `uppercase`, which is CSS and does not reach the a11y tree.
+ *
+ * ## And since wave 60 it also carries the BREADCRUMB (issue #254)
+ *
+ * The owner opened a flight's replay and reported that nothing on that screen
+ * said where he was: the row of groups marked Operación, the row of sections
+ * marked Vuelos, and the page itself had no title, no trail and one small
+ * «Volver al libro de vuelo» in running text. That was not one screen's
+ * oversight — the studio had **eight different ways back**, each with its arrow
+ * written into the copy (`'← TRIPULACIÓN'`, `'← RODAJE'`, `'Rodajes'`,
+ * `'← Comunidad'`…), and each one placed wherever that screen happened to put
+ * it.
+ *
+ * One pattern replaces all eight: «Operación › Vuelos › 3 oct 2022», above the
+ * title, in the same place on every screen. It is the way back AND the answer to
+ * «dónde estoy», which a loose «volver a» never was — it names the destination
+ * without naming the road.
+ *
+ * **It only appears when there is a trail to show.** On a section's own index
+ * —Vuelos, Rodajes, Documentos— the crumb would read «Operación › Vuelos» right
+ * under a row that is already marking Operación and Vuelos: the same sentence
+ * twice, four pixels apart. So `trail` is what turns it on, and a screen that is
+ * its section's landing page passes none.
+ */
+interface Props {
+  /**
+   * The kicker's numeral, and therefore **the screen's first: `01`**. The
+   * sections follow with `02`, `03`, … in DOM order.
+   *
+   * This line used to document ANOTHER convention for a section's cover page,
+   * and it was the only thing written holding it up while 27 of the 34 screens
+   * with a numeral did the opposite. Unified on 2026-08-13 (issue #204): the why
+   * is in `DESIGN.md` and it is watched by
+   * `packages/shared-domain/tests/test_screen_numeral.py`, which also checks
+   * that this documentation does not name the withdrawn numeral again — the
+   * signal is textual, so explaining it here would be having it here.
+   *
+   * Having no numeral is a legitimate option —a single-piece screen has no
+   * column to number— but then NO section of that screen carries one: an index
+   * that starts halfway is not an index.
+   */
+  n?: string;
+  /** What the screen answers, in lower case: «Qué tienes por delante». */
+  kicker: string;
+  /**
+   * The title, **in plain Spanish**. Never in capitals: the CSS takes care of
+   * that. See above.
+   */
+  title: string;
+  /**
+   * Headers with a breadcrumb above them (a shoot's card, a project) pull the
+   * kicker a little higher. It is the only variation that was repeated.
+   */
+  tight?: boolean;
+  /**
+   * The section the trail passes through — normally **the same key the screen
+   * hands `layouts/Studio.astro`**, so the trail and the marked entry of the row
+   * cannot say different things. It builds the first two crumbs: the group this
+   * section belongs to, and the section itself. See `Breadcrumb.astro` for the
+   * one screen where the two deliberately part.
+   */
+  section?: string;
+  /**
+   * What comes AFTER the section: the record this screen is about, and any step
+   * between. `href` is the way back to a step; the LAST crumb never carries one
+   * — it is the page you are on, and a link to here is a link to nowhere.
+   *
+   * Empty or absent means no breadcrumb at all. See the note in the header.
+   */
+  trail?: { label: string; href?: string }[];
+  class?: string;
+}
+
+const { n, kicker, title, tight = false, section, trail = [], class: className = '' } = Astro.props;
+---
+
+<div class={className}>
+  {trail.length > 0 && <Breadcrumb section={section} trail={trail} class="mb-4" />}
+  {/* `items-end` and not `items-center`: the action lines up with the baseline
+      of the headline, which is the line the eye is already following.
+      `flex-wrap` + `gap-y` so that on a phone the action falls underneath
+      instead of squeezing the headline — measured at 375 px. */}
+  <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+    <div class="min-w-0">
+      <Kicker n={n} label={kicker} />
+      <h1 class={`${tight ? 'mt-3' : 'mt-4'} text-3xl tracking-tight uppercase md:text-4xl`}>
+        {title}
+      </h1>
+    </div>
+    <slot name="acciones" />
+  </div>
+  <slot />
+</div>

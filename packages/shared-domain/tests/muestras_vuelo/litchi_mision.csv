@@ -1,0 +1,5 @@
+latitude,longitude,altitude(m),heading(deg),curvesize(m),rotationdir,gimbalmode,gimbalpitchangle,actiontype1,actionparam1,altitudemode,speed(m/s),poi_latitude,poi_longitude,poi_altitude(m),poi_altitudemode,photo_timeinterval,photo_distinterval
+43.462300,-3.809900,60,0,0.2,0,2,-30,-1,0,1,5,0,0,0,0,-1,-1
+43.463300,-3.809900,60,0,0.2,0,2,-30,-1,0,1,5,0,0,0,0,-1,-1
+43.464300,-3.809900,60,0,0.2,0,2,-30,-1,0,1,5,0,0,0,0,-1,-1
+43.465300,-3.809900,60,0,0.2,0,2,-30,-1,0,1,5,0,0,0,0,-1,-1

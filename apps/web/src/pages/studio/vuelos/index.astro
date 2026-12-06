@@ -1,0 +1,1221 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatNumber } from '@numbers';
+import ActionButton from '@/components/ActionButton.astro';
+import ActionPanel from '@/components/ActionPanel.astro';
+import Flash from '@/components/Flash.astro';
+import ActivityBlock from '@/components/flights/ActivityBlock.astro';
+import FlightLogImporter from '@/components/flights/FlightLogImporter';
+import Logbook from '@/components/flights/Logbook.astro';
+import { metres } from '@/components/flights/metres';
+import { MANUAL_TAG_MAX_LENGTH, parseManualTags } from '@/components/flights/tags';
+import Kicker from '@/components/Kicker.astro';
+import Notice from '@/components/Notice.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import { readFlightStats } from '@/components/panel/flight-stats';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import {
+  errorMessage,
+  fieldValue,
+  keepCurrentOption,
+  num,
+  optStr,
+  type Submitted,
+  str,
+  submittedValues,
+} from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+import {
+  ApiError,
+  api,
+  type Equipment,
+  type Flight,
+  type FlightImport,
+  type Shoot,
+  saveFlightTags,
+  type Tenant,
+  upload,
+} from '../../../lib/api';
+
+const token = Astro.locals.session.token;
+/** In what convention this person writes numbers (issue #226, migration 0096).
+ *  From the SESSION, and it goes to BOTH halves of the journey: `num()` on the
+ *  way in and `formatNumber()` on the way out. Half of it is worse than none —
+ *  a value painted in one convention and read back in another is #178 again.
+ *  See the header of `equipo/index.astro`. */
+const locale = Astro.locals.session.locale;
+/**
+ * This screen's words, in that same language (issue #226, phase 3).
+ *
+ * `imported.source_name` and `imported.no_leido` are NOT here: they are the
+ * exporter's name and the list of fields the file did not carry, both composed
+ * by `aerset_domain/flightlog.py` and painted as they arrive.
+ */
+const copy = copyFor(locale, 'studioFlights');
+/**
+ * The words of `/studio/vuelos/importar` (issue #242), for the two things this
+ * screen borrows from it: the way IN to the DJI flow, and the tag and the link
+ * a flight with telemetry carries. They live in that block and not in this one
+ * because they are that screen's vocabulary — and a sentence written twice is a
+ * sentence that gets corrected once.
+ */
+const importCopy = copyFor(locale, 'flightImport');
+/**
+ * The words of a flight's LABELS (issue #245). Their own block for the same
+ * reason `flightImport` has one: the chips are painted here, the filter bar sits
+ * above the table, and the readings' keys live once in
+ * `components/flights/tags.ts` — the words are the only half that is copy.
+ */
+const tagCopy = copyFor(locale, 'flightTags');
+/**
+ * The words of taking data OUT (issue #248). Their own block for the reason
+ * `flightTags` has one: the four per-flight formats are offered on the replay,
+ * the whole-logbook ZIP is asked for here, and both are the same vocabulary.
+ */
+const exportCopy = copyFor(locale, 'flightExport');
+/**
+ * The words of the fleet's figures (issue #245), BORROWED from the panel's block.
+ *
+ * Same reason as `flightImport` and `flightTags` above: «una frase escrita dos
+ * veces es una frase que se corrige una vez». The «Actividad» block under the table
+ * draws the same year and the same three bars the panel draws, so it says the same
+ * words — and copying fifteen keys into this block would be fifteen chances for the
+ * two screens to disagree about what a bar is called.
+ */
+const fleetCopy = copyFor(locale, 'studioPanel').fleet;
+
+/**
+ * THE WHOLE LOGBOOK WITH ITS TELEMETRY (#248), which is a job and not a
+ * download — so what this screen holds is the id of the job and nothing else.
+ *
+ * `historico=fallo` is the failure, `historico=<id>` is the one that was just
+ * asked for, and `&espera=1` says somebody has checked and it was not ready yet.
+ * They travel in the ADDRESS rather than in a cookie because they are about THIS
+ * request and nothing changed on the server — the same reasoning the replay's
+ * `?recompute=failed` writes down.
+ *
+ * The notice that closes this properly is the worker's (`notifications`): this
+ * link is for whoever is in a hurry, not instead of it.
+ */
+const historyJob = Astro.url.searchParams.get('historico');
+const historyFailed = historyJob === 'fallo';
+const historyWaiting = Astro.url.searchParams.get('espera') === '1';
+/**
+ * WHY it could not be prepared, when the API said so in words (#241 phase 3).
+ *
+ * The four narrowings each have their own sentence over there — a range that
+ * runs backwards, a pilot who is not in the book, an aircraft that is not in the
+ * inventory, a filter that caught nothing — and every one of them is something
+ * the person can fix in the form they just filled in. Painting all of them as
+ * «no hemos podido preparar la exportación» would blame our side for what is a
+ * filter, which is the failure this repo has already paid for four times.
+ */
+const historyReason = Astro.url.searchParams.get('motivo');
+let error: string | null = null;
+/** What was TYPED into a POST that came back with an error (issue #255, wave 63).
+ *  Scoped to the panel's two intents: `delete`, `tags` and `import` send an id, a
+ *  tag or a file, and repopulating this form from one of those would be
+ *  repopulating it from another form. */
+let failedIntent: string | null = null;
+let submitted: Submitted | null = null;
+/**
+ * The proposal that came out of a CSV, when one has just been uploaded. It is
+ * the only thing that survives a POST with no redirect on this screen, and on
+ * purpose: importing **creates nothing**, so there is nothing to show elsewhere.
+ */
+let imported: FlightImport | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  try {
+    const intent = str(fd, 'intent');
+    if (intent === 'delete') {
+      await api.del(`/v1/flights/${str(fd, 'id')}`, token);
+      return Astro.redirect('/studio/vuelos?ok=deleted');
+    }
+    /**
+     * The MANUAL labels of one row (issue #245), with the JavaScript off.
+     *
+     * A plain POST-redirect-GET, and the redirect goes back to the address the
+     * form came from — filter and order included — because a save that landed on
+     * a bare `/studio/vuelos` would look like the filter cleared itself. The
+     * enhanced path is the same form intercepted by the script at the bottom of
+     * this file and it ends at the same `saveFlightTags`; one writer, two ways in.
+     *
+     * The AUTOMATIC labels are not in this body and cannot be: they are what the
+     * record measured, and the API keeps them whatever arrives here.
+     */
+    if (intent === 'tags') {
+      const typed = optStr(fd, 'tags') ?? '';
+      const tags = parseManualTags(typed);
+      if (tags === null) {
+        // Which limit was hit: «no vale» does not tell anybody what to change.
+        const tooLong = typed.split(',').some((one) => one.trim().length > MANUAL_TAG_MAX_LENGTH);
+        throw new ApiError(400, tooLong ? tagCopy.tooLong : tagCopy.tooMany);
+      }
+      await saveFlightTags(str(fd, 'id'), tags, token);
+      const back = optStr(fd, 'back') ?? '';
+      // Only the query the form carried, never a whole address: a hidden field
+      // that could name a destination is an open redirect with extra steps.
+      const query = new URLSearchParams(back.startsWith('?') ? back.slice(1) : back);
+      query.set('ok', 'updated');
+      return Astro.redirect(`/studio/vuelos?${query.toString()}`);
+    }
+    if (intent === 'import') {
+      const file = fd.get('file');
+      if (!(file instanceof File) || file.size === 0) throw new ApiError(400, copy.pickAFile);
+      const out = new FormData();
+      out.set('file', file);
+      // No `Astro.redirect`: the result of reading the file is what fills in
+      // the form beside it, and a redirect would lose it. The flight is created
+      // afterwards, with its own POST and its own redirect (PRG).
+      imported = await upload<FlightImport>('/v1/flights/import', out, token);
+    } else {
+      const body = {
+        equipment_id: str(fd, 'equipment_id'),
+        flown_on: str(fd, 'flown_on'),
+        shoot_id: optStr(fd, 'shoot_id'),
+        place: optStr(fd, 'place'),
+        start_time: optStr(fd, 'start_time'),
+        end_time: optStr(fd, 'end_time'),
+        // Left blank the API derives it from start/end.
+        duration_min: num(fd, 'duration_min', {
+          label: copy.form.durationField,
+          integer: true,
+          min: 0,
+          locale,
+        }),
+        activity: optStr(fd, 'activity'),
+        pilot_name: optStr(fd, 'pilot_name'),
+        notes: optStr(fd, 'notes'),
+        /**
+         * What the file measured, if this row comes from one. The API only reads
+         * it on CREATE: a later correction cannot erase the track, because there
+         * is no copy of the CSV anywhere.
+         */
+        log: optStr(fd, 'log_source')
+          ? {
+              source: str(fd, 'log_source'),
+              filename: optStr(fd, 'log_filename'),
+              polyline: optStr(fd, 'log_polyline'),
+              points: num(fd, 'log_points', {
+                label: copy.form.trackPointsField,
+                integer: true,
+                min: 0,
+                locale,
+              }),
+              max_altitude_m: num(fd, 'log_max_altitude_m', {
+                label: copy.form.maxAltitudeField,
+                integer: true,
+                locale,
+              }),
+              max_distance_m: num(fd, 'log_max_distance_m', {
+                label: copy.form.maxDistanceField,
+                integer: true,
+                min: 0,
+                locale,
+              }),
+              travelled_m: num(fd, 'log_travelled_m', {
+                label: copy.readFields.travelled,
+                integer: true,
+                min: 0,
+                locale,
+              }),
+              max_speed_kmh: num(fd, 'log_max_speed_kmh', {
+                label: copy.readFields.maxSpeed,
+                integer: true,
+                min: 0,
+                locale,
+              }),
+            }
+          : null,
+      };
+      if (intent === 'update') {
+        await api.patch(`/v1/flights/${str(fd, 'id')}`, body, token);
+        return Astro.redirect('/studio/vuelos?ok=updated');
+      }
+      await api.post('/v1/flights', body, token);
+      return Astro.redirect('/studio/vuelos?ok=created');
+    }
+  } catch (e) {
+    error = errorMessage(e, locale);
+    failedIntent = str(fd, 'intent');
+    if (failedIntent === 'create' || failedIntent === 'update') submitted = submittedValues(fd);
+  }
+}
+
+/**
+ * THE WINDOW OF THE «ACTIVIDAD» BLOCK: the last twelve months, ending today.
+ *
+ * 364 days and not 365, and it is the same arithmetic `/studio` uses for the same
+ * grid: the range is INCLUSIVE at both ends, so today plus 364 days back is 365
+ * days of calendar — which is exactly 53 columns of the year's grid with the
+ * current week last.
+ *
+ * `YYYY-MM-DD` sliced off an ISO string in UTC and never composed from local
+ * parts: the API decides which calendar day a flight belongs to and re-deciding it
+ * in the server's zone would move flights across midnight for nothing.
+ */
+const activityTo = new Date(Date.now()).toISOString().slice(0, 10);
+const activityFrom = new Date(Date.now() - 364 * 86_400_000).toISOString().slice(0, 10);
+
+const [allFlights, equipment, shoots, tenant, rawStats] = await Promise.all([
+  api.get<Flight[]>('/v1/flights', token),
+  api.get<Equipment[]>('/v1/equipment', token),
+  api.get<Shoot[]>('/v1/shoots', token),
+  api.get<Tenant>('/v1/tenant', token).catch(() => null),
+  /**
+   * What the logbook adds up (issue #245, phase 4). **`null` on ANY failure**, the
+   * same decision `/studio` writes down for the same call: this block sits UNDER
+   * the table, so it must not be able to take the logbook down with it. The section
+   * then simply does not paint — which is not the same as painting zeros, and the
+   * reason `readFlightStats` answers `null` instead.
+   */
+  api
+    .get<unknown>(`/v1/flights/stats?from=${activityFrom}&to=${activityTo}`, token)
+    .catch(() => null),
+]);
+
+/** The payload, through the ONE reader that knows the wire names. */
+const activity = readFlightStats(rawStats);
+
+const drones = equipment.filter((e) => e.category === 'DRONE_FPV' || e.category === 'DRONE_STAB');
+
+// The default pilot from settings, so the field is prefilled for the common
+// single-operator case instead of being typed on every flight.
+const defaultPilot = [tenant?.operator?.pil_first_name, tenant?.operator?.pil_first_surname]
+  .filter(Boolean)
+  .join(' ');
+
+/** Over ALL the flights and never the filtered ones: a correction reached from
+ *  anywhere must not depend on whether a filter happens to be on — with the
+ *  filtered list this silently opened the CREATE form instead. */
+const editing = allFlights.find((f) => f.id === Astro.url.searchParams.get('edit')) ?? null;
+
+// The API returns HH:MM:SS and `input type="time"` rejects a value with seconds
+// unless `step` allows them — it would silently render EMPTY, and saving would
+// then wipe the times it was meant to preserve.
+const hhmm = (t: string | null) => (t ? t.slice(0, 5) : '');
+
+/**
+ * Minutes the clock implies, mirroring the API's own derivation (a flight past
+ * midnight wraps to the next day).
+ */
+const derivedMin = (start: string | null, end: string | null): number | null => {
+  if (!start || !end) return null;
+  const [sh, sm] = start.split(':').map(Number);
+  const [eh, em] = end.split(':').map(Number);
+  const s = sh * 60 + sm;
+  const e = eh * 60 + em;
+  return e >= s ? e - s : 24 * 60 - s + e;
+};
+
+/*
+ * Prefill the duration only when it does NOT match the clock — that is, when
+ * the pilot typed a real battery time. Echoing a derived value back into the
+ * field would pin it: correcting the landing time afterwards would leave the
+ * old duration in place, because an explicit duration always wins.
+ */
+const editingDuration =
+  editing && editing.duration_min !== derivedMin(editing.start_time, editing.end_time)
+    ? editing.duration_min
+    : '';
+
+/*
+ * What gets painted in the form. Editing wins over importing because the two
+ * cannot coincide: importing leaves edit mode. And from an import the duration
+ * IS pre-filled, which is what the file measured, instead of letting it be
+ * derived from the clock: they are the same number, but the file's is the one
+ * the log itself counts.
+ */
+// The `formatNumber(…, locale)` stays INSIDE the screen, which is what
+// `test_spanish_decimals.py` reads: the helper never decides a separator.
+const value = {
+  flown_on: fieldValue(submitted, null, 'flown_on', editing?.flown_on ?? imported?.flown_on ?? ''),
+  start_time: fieldValue(
+    submitted,
+    null,
+    'start_time',
+    hhmm(editing?.start_time ?? imported?.start_time ?? null),
+  ),
+  end_time: fieldValue(
+    submitted,
+    null,
+    'end_time',
+    hhmm(editing?.end_time ?? imported?.end_time ?? null),
+  ),
+  duration_min: fieldValue(
+    submitted,
+    null,
+    'duration_min',
+    formatNumber(editing ? editingDuration : imported?.duration_min, locale),
+  ),
+};
+
+/**
+ * Whether «Anotar vuelo» arrives open (issue #255).
+ *
+ * `imported` is the one worth reading: a record just read by the plain form
+ * —the `<noscript>` path— comes back with the flight's figures already filled
+ * in, and closing the panel over them would look like the file had been lost.
+ */
+const panelOpen =
+  Astro.url.searchParams.has('nueva') || editing != null || error != null || imported != null;
+
+/** Whether «Exportar el histórico» arrives open. Only the address decides: this
+ *  form creates nothing, so there is no failed POST to reopen it for. */
+const exportOpen = Astro.url.searchParams.has('exportar');
+
+/**
+ * The pilots this BOOK names, for the filter. Distinct, ordered, and taken from
+ * the flights already in hand rather than from `/v1/crew`: the API checks the
+ * filter against `flights.pilot_name`, so offering a crew member who has never
+ * flown would be offering a choice that can only come back refused.
+ */
+const pilotsInTheBook = [
+  ...new Set(allFlights.map((f) => f.pilot_name).filter((n): n is string => Boolean(n))),
+].sort((a, b) => a.localeCompare(b, locale));
+---
+
+<Studio title={copy.title} section="vuelos" tenant={tenant}>
+  {/* Written by hand until wave 61, with the caps typed into the copy. */}
+  <PageHeader n="01" kicker={copy.kicker} title={copy.title}>
+    <Fragment slot="acciones">
+      {/* Two actions and ONE of them filled: «Anotar vuelo» is what this screen
+          exists for, and a second filled button beside it would be a screen that
+          has not decided (`ActionButton.astro`). */}
+      <ActionButton panel="exportar" label={exportCopy.history.action} open={exportOpen} />
+      <ActionButton panel="nueva" label={copy.addLabel} primary open={panelOpen} />
+    </Fragment>
+  </PageHeader>
+  <Flash locale={locale} />
+  <p class="mt-4 max-w-[60ch] text-sm text-muted-foreground">{copy.lead}</p>
+
+  {
+    historyFailed ? (
+      <Notice
+        class="mt-6"
+        tone="warn"
+        title={exportCopy.history.failedTitle}
+        description={historyReason ?? exportCopy.history.failedBody}
+      />
+    ) : historyJob ? (
+      <Notice
+        class="mt-6"
+        tone="info"
+        title={historyWaiting ? exportCopy.history.waitingTitle : exportCopy.history.startedTitle}
+        description={historyWaiting ? exportCopy.history.waitingBody : exportCopy.history.startedBody}
+        actionHref={`/studio/vuelos/historico?trabajo=${encodeURIComponent(historyJob)}`}
+        actionLabel={exportCopy.history.check}
+      />
+    ) : null
+  }
+
+  <ActionPanel
+    id="nueva"
+    n="02"
+    title={editing ? copy.editLabel : copy.addLabel}
+    open={panelOpen}
+    closeHref="/studio/vuelos"
+  >
+      {error && <p class="mb-6 border border-destructive p-3 font-mono text-sm text-destructive">{error}</p>}
+
+      {
+        imported && (
+          <div class="mb-6 border border-border p-4">
+            <p class="text-meta text-muted-foreground">
+              {copy.readFromPrefix}{imported.source_name}
+              {imported.filename && ` · ${imported.filename}`}
+            </p>
+            <dl class="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 font-mono text-sm">
+              <dt class="text-muted-foreground">{copy.readFields.duration}</dt>
+              <dd>
+                {imported.duration_min == null
+                  ? '—'
+                  : `${imported.duration_min} ${copy.minuteUnit}`}
+              </dd>
+              <dt class="text-muted-foreground">{copy.readFields.maxAltitude}</dt>
+              <dd>{imported.max_altitude_m == null ? '—' : metres(imported.max_altitude_m)}</dd>
+              <dt class="text-muted-foreground">{copy.readFields.maxDistance}</dt>
+              <dd>{imported.max_distance_m == null ? '—' : metres(imported.max_distance_m)}</dd>
+              <dt class="text-muted-foreground">{copy.readFields.travelled}</dt>
+              <dd>{imported.travelled_m == null ? '—' : metres(imported.travelled_m)}</dd>
+              <dt class="text-muted-foreground">{copy.readFields.maxSpeed}</dt>
+              <dd>{imported.max_speed_kmh == null ? '—' : `${imported.max_speed_kmh} km/h`}</dd>
+              <dt class="text-muted-foreground">{copy.readFields.samples}</dt>
+              <dd>{imported.sample_count}</dd>
+            </dl>
+            {/* The height is above the take-off point. Said here and not in a
+                footnote: a figure that looks like an aeronautical altitude
+                without being one is worse than not having it. */}
+            <p class="mt-3 text-xs text-muted-foreground">{copy.heightNote}</p>
+            {imported.times_are_utc && (
+              <p class="mt-3 border-l-2 border-destructive pl-3 text-sm text-muted-foreground">
+                <span class="text-meta text-destructive">{copy.utcKicker}</span>
+                <span class="mt-1 block">
+                  {copy.utcBefore}<strong class="text-foreground">{copy.utcStrong}</strong>
+                  {copy.utcAfter}
+                </span>
+              </p>
+            )}
+            {imported.no_leido.length > 0 && (
+              <p class="mt-3 text-sm text-muted-foreground">
+                {copy.notReadBefore}{imported.no_leido.join(', ')}{copy.notReadAfter}
+              </p>
+            )}
+          </div>
+        )
+      }
+
+      {
+        drones.length === 0 ? (
+          <p class="font-mono text-sm uppercase text-muted-foreground">
+            {copy.needDroneBefore}{' '}
+            <a href="/studio/equipo" class="text-foreground">
+              {copy.needDroneLinkLabel}
+            </a>
+          </p>
+        ) : (
+          <form method="POST">
+            <input type="hidden" name="intent" value={editing ? 'update' : 'create'} />
+            {editing && <input type="hidden" name="id" value={editing.id} />}
+            {/* What the file measured travels with the flight being created.
+                The API only reads it on CREATE, so these fields do not exist in
+                the edit form: a correction cannot erase a track of which there
+                is no copy. */}
+            {imported && (
+              <>
+                <input type="hidden" name="log_source" value={imported.source} />
+                <input type="hidden" name="log_filename" value={imported.filename ?? ''} />
+                <input type="hidden" name="log_polyline" value={imported.polyline ?? ''} />
+                <input type="hidden" name="log_points" value={imported.track_points} />
+                <input
+                  type="hidden"
+                  name="log_max_altitude_m"
+                  value={imported.max_altitude_m ?? ''}
+                />
+                <input
+                  type="hidden"
+                  name="log_max_distance_m"
+                  value={imported.max_distance_m ?? ''}
+                />
+                <input type="hidden" name="log_travelled_m" value={imported.travelled_m ?? ''} />
+                <input type="hidden" name="log_max_speed_kmh" value={imported.max_speed_kmh ?? ''} />
+              </>
+            )}
+            <div>
+              <label for="equipment_id">{copy.form.aircraft}</label>
+              <select id="equipment_id" name="equipment_id" required>
+                {/* The flight's own aircraft is always an option, even if the
+                    unit has since left the drone categories: otherwise the
+                    browser preselected the first drone and saving moved the
+                    flight to it (2026-10-02 sweep). */}
+                {keepCurrentOption(
+                  drones.map((d) => [d.id, `${d.brand ?? ''} ${d.model}`.trim()] as const),
+                  editing?.equipment_id,
+                  (() => {
+                    const own = equipment.find((e) => e.id === editing?.equipment_id);
+                    return own ? `${own.brand ?? ''} ${own.model}`.trim() : '—';
+                  })(),
+                ).map(([value, label]) => (
+                  <option value={value} selected={fieldValue(submitted, editing, 'equipment_id') === value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label for="flown_on">{copy.form.date}</label>
+              <input
+                id="flown_on"
+                name="flown_on"
+                type="date"
+                required
+                value={value.flown_on}
+              />
+            </div>
+            <div>
+              <label for="start_time">{copy.form.startTime}</label>
+              <input id="start_time" name="start_time" type="time" value={value.start_time} />
+            </div>
+            <div>
+              <label for="end_time">{copy.form.endTime}</label>
+              <input id="end_time" name="end_time" type="time" value={value.end_time} />
+            </div>
+            <div>
+              <label for="duration_min">{copy.form.duration}</label>
+              {/* `text` + `inputmode`, nunca `type="number"`: ver `packages/numbers`. */}
+              <input
+                id="duration_min"
+                name="duration_min"
+                type="text"
+                inputmode="numeric"
+                value={value.duration_min}
+              />
+              <p class="mt-1 font-mono text-xs text-muted-foreground">{copy.form.durationHelp}</p>
+            </div>
+            <div>
+              <label for="place">{copy.form.place}</label>
+              <input id="place" name="place" value={fieldValue(submitted, editing, 'place')} />
+            </div>
+            {/* WHAT THE RECORD CANNOT KNOW, grouped and named (wave 60, #254).
+
+                The same hierarchy as the imported form beside it, and it has to
+                be the same: this is where somebody lands when the record could
+                not be read, so two orders for one flight would make the
+                hand-typed row feel like a different screen. */}
+            <div class="col-span-full border-t border-border pt-5">
+              <p class="text-meta text-muted-foreground">{importCopy.prefill.byHandTitle}</p>
+              <p class="mt-1 text-sm text-muted-foreground">{importCopy.prefill.byHandBody}</p>
+            </div>
+            <div>
+              <label for="shoot_id">{copy.form.shoot}</label>
+              <select id="shoot_id" name="shoot_id">
+                <option value="">{copy.form.shootNone}</option>
+                {shoots.map((s) => (
+                  <option value={s.id} selected={fieldValue(submitted, editing, 'shoot_id') === s.id}>
+                    {`${s.scheduled_date} · ${s.location_name}`}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label for="activity">{copy.form.activity}</label>
+              <input id="activity" name="activity" value={fieldValue(submitted, editing, 'activity')} />
+            </div>
+            <div>
+              <label for="pilot_name">{copy.form.pilot}</label>
+              <input
+                id="pilot_name"
+                name="pilot_name"
+                value={fieldValue(
+                  submitted,
+                  null,
+                  'pilot_name',
+                  editing ? (editing.pilot_name ?? '') : defaultPilot,
+                )}
+              />
+            </div>
+            <div class="col-span-full">
+              <label for="notes">{copy.form.notes}</label>
+              <textarea id="notes" name="notes" rows="2">{fieldValue(submitted, editing, 'notes')}</textarea>
+            </div>
+            <div class="col-span-full flex flex-wrap items-center gap-4">
+              <button type="submit" class="btn-primary">
+                {editing ? copy.form.save : copy.form.create}
+              </button>
+              {editing && (
+                <a href="/studio/vuelos" class={studioButtonVariants({ variant: 'quiet' })}>
+                  {copy.form.cancel}
+                </a>
+              )}
+            </div>
+          </form>
+        )
+      }
+  </ActionPanel>
+
+  {/* THE WHOLE LOGBOOK, out (#248 for the ZIP, #241 phase 3 for the PDF and the
+      filters). Its own panel and not a corner of «Anotar vuelo»: one asks the
+      product to write a row down and the other asks it to hand the book over,
+      and a form that did both would be a form nobody reads before submitting.
+
+      It lives on the PAGE and not inside `Logbook.astro` because that component
+      is mounted twice — by this page and by the `libro.astro` partial that
+      re-reads the table after an import — and a panel painted by a fragment
+      swapped into the middle of the page would be a second copy of this form
+      with its own `id`. What the component holds is the ACTION that opens it. */}
+  <ActionPanel
+    id="exportar"
+    n="03"
+    title={exportCopy.history.panelTitle}
+    open={exportOpen}
+    closeHref="/studio/vuelos"
+  >
+    {/* INSIDE the form, and that is not cosmetic: `ActionPanel` puts its grid —
+        and its `gap-y-5` — on `[&>form]`, so a paragraph left as a sibling of
+        the form gets no space under it and «Forma» ends up glued to the lead.
+        Seen by looking at the panel. */}
+    <form method="POST" action="/studio/vuelos/historico">
+      <p class="col-span-full max-w-[70ch] text-sm text-muted-foreground">
+        {exportCopy.history.panelLead}
+      </p>
+      <div class="col-span-full">
+        <fieldset>
+          <legend class="text-meta text-muted-foreground">{exportCopy.history.formatLabel}</legend>
+          {/* Radios and not a `<select>`: there are two options, each needs a
+              line of explanation, and a person who has never asked for either
+              should be able to read what they do without opening anything. */}
+          <div class="mt-2 flex flex-wrap gap-x-8 gap-y-2">
+            <label class="flex items-center gap-2">
+              <input type="radio" name="format" value="zip" checked />
+              {exportCopy.history.formatZip}
+            </label>
+            <label class="flex items-center gap-2">
+              <input type="radio" name="format" value="pdf" />
+              {exportCopy.history.formatPdf}
+            </label>
+          </div>
+        </fieldset>
+        <p class="mt-2 max-w-[70ch] text-xs text-muted-foreground">
+          {exportCopy.history.formatHint}
+        </p>
+      </div>
+      <div>
+        <label for="from_date">{exportCopy.history.fromLabel}</label>
+        <input id="from_date" name="from_date" type="date" />
+      </div>
+      <div>
+        <label for="to_date">{exportCopy.history.toLabel}</label>
+        <input id="to_date" name="to_date" type="date" />
+      </div>
+      <div>
+        <label for="export_pilot">{exportCopy.history.pilotLabel}</label>
+        {/* The names the BOOK carries and not a crew list: `flights.pilot_name`
+            is free text, so a ficha that never flew would be an option that can
+            only ever come back refused. */}
+        <select id="export_pilot" name="pilot">
+          <option value="">{exportCopy.history.everyone}</option>
+          {pilotsInTheBook.map((name) => <option value={name}>{name}</option>)}
+        </select>
+      </div>
+      <div>
+        <label for="export_aircraft">{exportCopy.history.aircraftLabel}</label>
+        <select id="export_aircraft" name="aircraft">
+          <option value="">{exportCopy.history.everyone}</option>
+          {drones.map((d) => (
+            <option value={d.id}>{`${d.brand ?? ''} ${d.model}`.trim()}</option>
+          ))}
+        </select>
+      </div>
+      <p class="col-span-full text-xs text-muted-foreground">{exportCopy.history.datesHint}</p>
+      <div class="col-span-full">
+        <button type="submit" class="btn-primary">{exportCopy.history.submit}</button>
+      </div>
+    </form>
+  </ActionPanel>
+
+    {
+      !editing && (
+        <section id="importar" class="border border-border bg-card p-6">
+          <Kicker n="04" label={copy.importLabel} />
+          <p class="mt-4 text-sm text-muted-foreground">
+            {copy.importBefore} <strong class="text-foreground">Litchi</strong> {copy.importAnd}{' '}
+            <strong class="text-foreground">Airdata</strong> {copy.importAfter}{' '}
+            <strong class="text-foreground">{copy.importNothingStrong}</strong> {copy.importTail}
+          </p>
+          {/* ONE ENTRANCE FOR ANY RECORD (wave 60, issue #254).
+
+              What was here was a plain `<input type="file">` with
+              `accept=".csv,text/csv"` and a link to the DJI page beside it —
+              two doors for a person who does not know which of three formats
+              their aircraft wrote. The owner met all four failures of that
+              shape in one sitting: he could not see the picker, the macOS
+              dialog greyed his `.txt` records out, forcing one through anyway
+              came back as `dji.consent_required` painted as the red error of
+              «03 Anotar vuelo», and the form kept asking for what the record
+              already said.
+
+              So the importer island IS the way in here too. It decides what a
+              file is from its first twelve bytes and confirms the proposal
+              without leaving this screen (no consent step since 62f) —
+              and it does NOT repaint the logbook (`showList={false}`), which
+              is already the table on the left.
+
+              The plain form lives on in `<noscript>` below, taking the CSV
+              only: a DJI record answers 202 with a job that has to be polled,
+              and a form cannot poll. */}
+          <div class="mt-5">
+            <FlightLogImporter
+              client:load
+              copy={importCopy}
+              drones={drones.map((d) => ({
+                id: d.id,
+                label: `${d.brand ?? ''} ${d.model}`.trim(),
+                serial: d.serial,
+              }))}
+              shoots={shoots.map((s) => ({
+                id: s.id,
+                label: `${s.scheduled_date} · ${s.location_name}`,
+              }))}
+              flights={[]}
+              defaultPilot={defaultPilot}
+              locale={locale}
+              showList={false}
+            />
+          </div>
+          <noscript>
+            <div class="mt-5 border-t border-border pt-5">
+              <p class="text-meta text-muted-foreground">{importCopy.noscript.title}</p>
+              <p class="mt-2 text-sm text-muted-foreground">{importCopy.noscript.body}</p>
+              {/* No size cap is written here: the number that refuses lives in
+                  the API and arrives in its message, and a copy on the screen
+                  is a copy that drifts apart. */}
+              <form method="POST" enctype="multipart/form-data" class="mt-4 space-y-4">
+                <input type="hidden" name="intent" value="import" />
+                <div>
+                  <label for="file">{copy.fileLabel}</label>
+                  <input id="file" name="file" type="file" accept=".csv,text/csv" required />
+                </div>
+                <button type="submit" class="btn-line w-full">
+                  {copy.readFile}
+                </button>
+              </form>
+            </div>
+          </noscript>
+        </section>
+      )
+    }
+
+  <div class="mt-10">
+      {/* THE BOOK, AND THE ONE PLACE IT IS PAINTED (issue #257).
+
+          It used to be three hundred lines of table right here, and that was
+          the seam the owner met: the importer island on this screen runs with
+          `showList={false}` —the book is already on the left— so confirming a
+          proposal re-read the island's own hidden list and this table never
+          heard about it. «La web se queda con la info anterior».
+
+          What the fix needs is to ask for this same markup again and put it
+          where the old one was, which means it gets rendered TWICE: here on the
+          first paint and at `/studio/vuelos/libro` on every re-read. Two renders
+          of one table is how two tables are born, so there is one author —
+          `components/flights/Logbook.astro` — and this file holds no `<tr>`.
+
+          `data-logbook` is what the script at the bottom replaces the INSIDE of.
+          The `<section>` itself, the live region under it and everything above
+          survive the swap: no reload, no lost scroll, no lost focus. */}
+      <section data-logbook>
+        <Logbook
+          flights={allFlights}
+          equipment={equipment}
+          shoots={shoots}
+          locale={locale}
+          search={Astro.url.search}
+          panelOpen={panelOpen}
+        />
+      </section>
+      {/* What just happened, for whoever is not looking at the table. It lives
+          OUTSIDE `[data-logbook]` on purpose: a live region that is replaced at
+          the same moment its text is written is a region screen readers do not
+          announce — the node they were watching is gone. Empty on the first
+          paint, so it announces nothing on arrival. */}
+      <p
+        data-logbook-live
+        aria-live="polite"
+        class="sr-only"
+        data-added={copy.live.added}
+        data-added-many-before={copy.live.addedManyBefore}
+        data-added-many-after={copy.live.addedManyAfter}
+        data-updated={copy.live.updated}
+        data-failed={copy.live.refreshFailed}
+      >
+      </p>
+
+      {/* // «ACTIVIDAD»: the year and the three splits (#245, last bullet).
+          It goes UNDER the table and outside `[data-logbook]` — the script at the
+          bottom replaces that node's insides on every save, and a block whose
+          figures are a whole-logbook aggregate would either be wiped or be
+          re-rendered from a response that does not carry it.
+          It paints only when there is something to add up: a studio with no flights
+          already has the table's own empty state above, and a year of blank squares
+          under it would be a second, emptier way of saying the same thing. */}
+      {
+        activity !== null && activity.activity.byDay.length > 0 && (
+          <ActivityBlock
+            stats={activity}
+            locale={locale}
+            copy={fleetCopy}
+            from={activityFrom}
+            to={activityTo}
+          />
+        )
+      }
+  </div>
+</Studio>
+
+<script>
+  /**
+   * The labels of a row saved WITHOUT reloading the logbook (issue #245).
+   *
+   * ## It enhances a form that already works
+   *
+   * Every `[data-tags-form]` is a real `<form method="POST">` that posts to this
+   * screen and redirects back to the same address. This listener intercepts the
+   * submit and sends the same list to `/studio/vuelos/etiquetas`, which is behind
+   * the same session — the browser holds no bearer, that is the house rule. With
+   * the JavaScript off nothing here runs and the form is still the whole feature.
+   *
+   * ## It repaints what the SERVER answered
+   *
+   * The chips come back from the response, automatic ones included, so the row
+   * shows what the API holds and not what the field said. Repainting the request
+   * would show a label the server refused — and it would show the readings as if
+   * this save could change them, which it cannot.
+   *
+   * The readings arrive ALREADY WORDED, because this file cannot read the
+   * catalogue: importing `i18n/messages` here would drag both languages' copy
+   * into the browser bundle. Measured — the first version repainted them as
+   * `RTH_BATTERY` and `REGION:PT` beside chips the server had written as «vuelta
+   * a casa por batería» and «zona PT», i.e. two vocabularies in one row, and only
+   * after a save.
+   *
+   * ## No island, and no framework
+   *
+   * A logbook can hold ten years of flights, so one React root per row would be
+   * one bundle boot per row. What this needs is one `fetch` and one list of chips.
+   *
+   * `astro:page-load` as well as the first run, like every other enhanced screen
+   * in the studio: with view transitions the document is swapped and a listener
+   * bound only once would stop working on the second visit — silently.
+   */
+  interface TagsAnswer {
+    automatic?: string[];
+    manual?: string[];
+    error?: string;
+  }
+
+  /** The chip classes, the same two the server writes. They are here as strings
+   *  because a chip built by the browser that does not look like a chip built by
+   *  the server is a row that changes appearance when it is saved. */
+  const AUTO_CHIP =
+    'border border-dashed border-border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground';
+  const MANUAL_CHIP =
+    'border border-border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-foreground';
+
+  function enhanceTagForms() {
+    const forms = document.querySelectorAll<HTMLFormElement>('[data-tags-form]');
+    for (const form of forms) {
+      if (form.dataset.enhanced === 'true') continue;
+      form.dataset.enhanced = 'true';
+      const id = form.dataset.tagsForm;
+      const cell = form.closest<HTMLElement>('[data-tags-cell]');
+      const list = cell?.querySelector<HTMLElement>('[data-tags-list]');
+      const status = form.querySelector<HTMLElement>('[data-tags-status]');
+      const button = form.querySelector<HTMLButtonElement>('[data-tags-save]');
+      const field = form.querySelector<HTMLInputElement>('input[name="tags"]');
+      if (!id || !list || !status || !button || !field) continue;
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        // The words come off the form's own markup: the status line is filled by
+        // the server on the first paint and this file must not carry a second
+        // copy of any sentence (`test_i18n_skeleton.py`).
+        const saving = form.dataset.savingLabel ?? '';
+        const saved = form.dataset.savedLabel ?? '';
+        const failed = form.dataset.failedLabel ?? '';
+        button.disabled = true;
+        status.textContent = saving;
+        try {
+          const res = await fetch(`/studio/vuelos/etiquetas?id=${encodeURIComponent(id)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            // Split here and cleaned on the server, which is the one parser.
+            body: JSON.stringify({ tags: field.value.split(',') }),
+          });
+          const answer = (await res.json()) as TagsAnswer;
+          if (!res.ok) {
+            // The server's own sentence when it sent one: it names which limit
+            // was hit, which «no se pudo» never does.
+            status.textContent = answer.error || failed;
+            return;
+          }
+          list.replaceChildren(
+            ...(answer.automatic ?? []).map((word) => chip(word, AUTO_CHIP)),
+            ...(answer.manual ?? []).map((word) => chip(word, MANUAL_CHIP)),
+          );
+          // What the server holds, back into the field: a label it folded or
+          // dropped must not stay in the box looking saved.
+          field.value = (answer.manual ?? []).join(', ');
+          status.textContent = saved;
+        } catch {
+          status.textContent = failed;
+        } finally {
+          button.disabled = false;
+        }
+      });
+    }
+  }
+
+  /** A chip. It is a `<span>` and not an `<a>` on purpose: the server's chips link
+   *  into the filter, and the words of that address are the page's to compose —
+   *  rebuilding one here would put a second copy of the query logic in the
+   *  browser. Whoever wants the filter has the bar above the table, and the next
+   *  render brings the links back. */
+  function chip(word: string, className: string): HTMLElement {
+    const span = document.createElement('span');
+    span.className = className;
+    span.textContent = word;
+    return span;
+  }
+
+  enhanceTagForms();
+  document.addEventListener('astro:page-load', enhanceTagForms);
+  /**
+   * And when the TABLE is swapped in (issue #257). The block below re-reads the
+   * book as a fragment and replaces the inside of `[data-logbook]`, so the label
+   * forms of the new rows are markup this listener has never seen: without this
+   * they would fall back to the plain POST-redirect-GET, i.e. a save that
+   * reloads the screen — the very thing both changes exist to avoid, and it
+   * would fail by WORKING, which is the kind nobody reports.
+   *
+   * The two blocks are `<script>`s of their own —Astro compiles each as its own
+   * module— so they talk through the document and not through a shared name.
+   * That is also the honest shape: this file owns «a label form gets enhanced»,
+   * whatever moved the DOM underneath it.
+   */
+  document.addEventListener('aerset:logbook-swapped', enhanceTagForms);
+</script>
+
+<style is:global>
+  /**
+   * The row that has just arrived, marked for a moment (issue #257).
+   *
+   * A GLOBAL rule and not a scoped one, and the reason is the mechanism: the
+   * row is painted by `/studio/vuelos/libro`, a page partial, and swapped in
+   * with `innerHTML` — so it never carries this page's scoped-style hash and a
+   * scoped selector would match nothing. Written here rather than in
+   * `Logbook.astro` because it is not how the table LOOKS, it is what the swap
+   * says: the fragment itself never marks a row.
+   *
+   * The mark is a background that fades out over two seconds and it is not the
+   * only signal: the sentence goes to the `aria-live` region under the table,
+   * because a colour tells a screen reader nothing.
+   *
+   * `no-preference` and not a `reduce` override, the rule `ActionPanel.astro`
+   * writes down: whoever asked for less movement gets NONE, not a shorter
+   * version of it — and they still get a resting mark, which is the half that
+   * carries the information.
+   */
+  tr[data-just-added] {
+    background-color: var(--accent);
+  }
+
+  /* The bar down the left of the row. It is the mark and the tint is the
+     emphasis: `--accent` is `oklch(0.97 0 0)` on the light theme, which is a
+     tint you can miss on a white table — measured, not assumed. This is the
+     studio's own idiom for «this one»: the importer marks a saved record with
+     exactly this, a two-pixel rule in `--foreground` down its left edge.
+
+     `box-shadow` and not `border-left`: with `border-collapse` a border on a
+     `<tr>` is not painted at all, and one on the cell would move the column. */
+  tr[data-just-added] > *:first-child {
+    box-shadow: inset 3px 0 0 var(--foreground);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    tr[data-just-added] {
+      animation: logbook-row-in 2000ms ease-out forwards;
+    }
+  }
+
+  @keyframes logbook-row-in {
+    0%,
+    45% {
+      background-color: var(--accent);
+    }
+    100% {
+      background-color: transparent;
+    }
+  }
+</style>
+
+<script>
+  /**
+   * THE BOOK REPAINTS ITSELF WHEN A FLIGHT ARRIVES (issue #257).
+   *
+   * The owner's report: «cuando se carga un vuelo, al terminar el import y
+   * crearlo, la web se queda con la info anterior». The cause is the seam wave
+   * 60 left on this screen — the importer island runs with `showList={false}`
+   * because the book is already here, so confirming a proposal re-read the
+   * island's own hidden list and this table never heard about it.
+   *
+   * ## The mechanism, in three moves
+   *
+   *   1. the island announces on `document`: `aerset:flight-created` with the
+   *      id of the flight it just created, and `aerset:flight-import-finished`
+   *      when a job it was polling reaches `done`, `failed` or `duplicate`;
+   *   2. this asks `/studio/vuelos/libro` —a page PARTIAL, the same
+   *      `Logbook.astro` the server painted the first time— **with this page's
+   *      own query string**, so the fragment comes back filtered and ordered
+   *      the way the screen is;
+   *   3. and it replaces the inside of `[data-logbook]`.
+   *
+   * No navigation, so no `beforeunload` and no `astro:before-swap`: the scroll
+   * stays where it was, the panel above stays open with what is typed in it and
+   * the files the person just dropped are still on the screen. Which is the
+   * house rule (`feedback_responsive_ux`) and the reason
+   * `pages/studio/vuelos/importar/vuelos.ts` was written in the first place —
+   * this is the same idea for the screen instead of for the island.
+   *
+   * ## Why the fragment and not a row built here
+   *
+   * Because a row built here is a second table. What the server writes carries
+   * the name and colour the black box gave the flight, the telemetry tag, the
+   * battery that may or may not be in the inventory, two kinds of chip, a
+   * replay link only some rows earn and a delete form with a confirmation. A
+   * copy of all that in the browser drifts, and it drifts silently.
+   *
+   * ## Coalesced, because «guardar todos» saves twelve
+   *
+   * `saveAll()` in the island confirms the ready rows ONE BY ONE, so twelve
+   * flights are twelve events. They are gathered into one re-read: twelve
+   * fetches of the whole book would be twelve renders of the same table, and
+   * the eleven early ones would each mark a row that the twelfth repaints.
+   */
+  const REGION = '[data-logbook]';
+  const PARTIAL = '/studio/vuelos/libro';
+  /** How long the new rows keep their mark. It matches the CSS above, and it is
+   *  a number in two places because one of them is a stylesheet. */
+  const MARK_MS = 2000;
+  /** The gathering window. Long enough that a batch saved one by one arrives as
+   *  one re-read, short enough that a single save feels immediate. */
+  const COALESCE_MS = 120;
+
+  /** The ids waiting to be marked, and the timer that will ask for the book. */
+  const waiting = new Set<string>();
+  let timer: number | undefined;
+  /** One re-read at a time. A second event while a fetch is in flight re-arms
+   *  the timer instead of racing it: two answers swapped in in an unknown order
+   *  is a table that can end up showing the older one. */
+  let asking = false;
+
+  function region(): HTMLElement | null {
+    return document.querySelector<HTMLElement>(REGION);
+  }
+
+  function live(): HTMLElement | null {
+    return document.querySelector<HTMLElement>('[data-logbook-live]');
+  }
+
+  /**
+   * What was focused, described in a way that survives the swap.
+   *
+   * The ordinary case is that nothing is: the button that confirms a proposal
+   * lives in the island, OUTSIDE the region, and replacing the inside of a
+   * region that does not contain the focus leaves it exactly where it was. What
+   * this covers is the other case — somebody editing the labels of a row while
+   * an import finishes — where `innerHTML` would drop the caret on `<body>`.
+   */
+  interface Mark {
+    row: string | null;
+    name: string | null;
+    href: string | null;
+  }
+
+  function markOf(el: Element): Mark {
+    return {
+      row: el.closest('[data-flight-id]')?.getAttribute('data-flight-id') ?? null,
+      name: el.getAttribute('name'),
+      href: el.getAttribute('href'),
+    };
+  }
+
+  function findAgain(root: HTMLElement, mark: Mark): HTMLElement | null {
+    const scope = mark.row
+      ? root.querySelector<HTMLElement>(`[data-flight-id="${CSS.escape(mark.row)}"]`)
+      : root;
+    if (!scope) return null;
+    if (mark.name) return scope.querySelector<HTMLElement>(`[name="${CSS.escape(mark.name)}"]`);
+    if (mark.href) return scope.querySelector<HTMLElement>(`[href="${CSS.escape(mark.href)}"]`);
+    return null;
+  }
+
+  /** The sentence, off the markup: this file carries no copy of its own, which
+   *  is the frontier `test_i18n_skeleton.py` keeps. */
+  function announce(created: number, failed: boolean) {
+    const box = live();
+    if (!box) return;
+    const d = box.dataset;
+    if (failed) box.textContent = d.failed ?? '';
+    else if (created === 1) box.textContent = d.added ?? '';
+    else if (created > 1) box.textContent = `${d.addedManyBefore ?? ''}${created}${d.addedManyAfter ?? ''}`;
+    else box.textContent = d.updated ?? '';
+  }
+
+  async function repaint() {
+    const root = region();
+    if (!root || asking) return;
+    const ids = [...waiting];
+    waiting.clear();
+    asking = true;
+    // The scroll is saved and put back because a book that gets SHORTER —a
+    // filter that now matches fewer rows— is clamped by the browser, and the
+    // page jumping under somebody who is reading it is the thing a reload does.
+    const scroll = window.scrollY;
+    const active = document.activeElement;
+    const mark =
+      active instanceof HTMLElement && root.contains(active) ? markOf(active) : null;
+    try {
+      // The page's OWN query string travels: the fragment has to come back with
+      // the same filter and the same order the screen is showing, or a save
+      // would look like the filter had cleared itself.
+      const res = await fetch(`${PARTIAL}${window.location.search}`, {
+        headers: { Accept: 'text/html' },
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      root.innerHTML = await res.text();
+      // The label forms of the new table are plain `<form method="POST">`s
+      // again, and the block above enhances them when it hears this. An event
+      // and not a call: each `<script>` is its own module, and the enhancer is
+      // that block's business whatever moved the DOM underneath it.
+      document.dispatchEvent(new CustomEvent('aerset:logbook-swapped'));
+      for (const id of ids) {
+        const row = root.querySelector<HTMLElement>(`[data-flight-id="${CSS.escape(id)}"]`);
+        if (!row) continue;
+        row.dataset.justAdded = '';
+        window.setTimeout(() => {
+          delete row.dataset.justAdded;
+        }, MARK_MS);
+      }
+      if (mark) {
+        const again = findAgain(root, mark);
+        // Back where it was, or —if the row it was in is gone— on the region
+        // itself rather than on `<body>`: a keyboard left at the top of the
+        // document has lost its place in the page.
+        if (again) again.focus({ preventScroll: true });
+        else {
+          root.tabIndex = -1;
+          root.focus({ preventScroll: true });
+        }
+      }
+      window.scrollTo({ top: scroll });
+      announce(ids.length, false);
+    } catch {
+      // The flights EXIST: they were created before this call. Saying so beats
+      // implying the save failed, which is what a bare error here would do.
+      announce(ids.length, true);
+    } finally {
+      asking = false;
+      // Anything that arrived while this was in flight gets its own re-read.
+      if (waiting.size > 0) schedule();
+    }
+  }
+
+  function schedule() {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => void repaint(), COALESCE_MS);
+  }
+
+  /**
+   * A flight was created. The id is what marks its row after the swap; an event
+   * without one still repaints, because the book changed either way.
+   */
+  document.addEventListener('aerset:flight-created', (event) => {
+    const id = (event as CustomEvent<{ flightId?: string | null }>).detail?.flightId;
+    if (id) waiting.add(id);
+    schedule();
+  });
+
+  /**
+   * A record finished being READ. It creates nothing on its own —the flight is
+   * created when the proposal is confirmed— but a job that came back `duplicate`
+   * points at a flight that may not be on this screen yet, and one that a second
+   * tab confirmed is a row this one has never seen. So the book is asked for,
+   * and nothing is marked: no row is new here.
+   */
+  document.addEventListener('aerset:flight-import-finished', () => {
+    schedule();
+  });
+</script>

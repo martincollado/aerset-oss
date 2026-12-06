@@ -1,0 +1,535 @@
+{
+ "errors": {
+  "apps/agent/src/aerset_agent/tools.py": {
+   "invalid-argument-type": 2
+  },
+  "apps/agent/tests/agent_harness.py": {
+   "deprecated": 1
+  },
+  "apps/agent/tests/geo_harness.py": {
+   "invalid-return-type": 1
+  },
+  "apps/agent/tests/test_briefing.py": {
+   "invalid-argument-type": 1
+  },
+  "apps/agent/tests/test_engine.py": {
+   "unresolved-attribute": 1
+  },
+  "apps/agent/tests/test_geocoding.py": {
+   "invalid-argument-type": 5
+  },
+  "apps/agent/tests/test_operator_profile.py": {
+   "invalid-argument-type": 1
+  },
+  "apps/agent/tests/test_tracing.py": {
+   "not-subscriptable": 5
+  },
+  "apps/agent/tests/test_turn_carries_its_trace.py": {
+   "unresolved-attribute": 2
+  },
+  "apps/api/src/aerset_api/agent/chat.py": {
+   "unresolved-attribute": 1
+  },
+  "apps/api/src/aerset_api/documents/extract.py": {
+   "invalid-argument-type": 1
+  },
+  "apps/api/src/aerset_api/live_voice.py": {
+   "invalid-argument-type": 1
+  },
+  "apps/api/src/aerset_api/routes/_helpers.py": {
+   "unresolved-attribute": 2
+  },
+  "apps/api/src/aerset_api/routes/agent.py": {
+   "unresolved-attribute": 2
+  },
+  "apps/api/src/aerset_api/routes/buildings.py": {
+   "invalid-argument-type": 17
+  },
+  "apps/api/src/aerset_api/routes/catalog.py": {
+   "invalid-return-type": 1
+  },
+  "apps/api/src/aerset_api/routes/documents.py": {
+   "invalid-argument-type": 1,
+   "invalid-return-type": 1,
+   "unsupported-operator": 2
+  },
+  "apps/api/src/aerset_api/routes/flight_context.py": {
+   "invalid-argument-type": 7,
+   "unsupported-operator": 1
+  },
+  "apps/api/src/aerset_api/routes/flight_media.py": {
+   "not-subscriptable": 1
+  },
+  "apps/api/src/aerset_api/routes/flight_papers.py": {
+   "not-iterable": 1
+  },
+  "apps/api/src/aerset_api/routes/flight_share.py": {
+   "invalid-argument-type": 1
+  },
+  "apps/api/src/aerset_api/routes/flight_stats.py": {
+   "invalid-argument-type": 1,
+   "unresolved-attribute": 6
+  },
+  "apps/api/src/aerset_api/routes/geo.py": {
+   "invalid-argument-type": 31
+  },
+  "apps/api/src/aerset_api/routes/link.py": {
+   "invalid-argument-type": 1
+  },
+  "apps/api/src/aerset_api/routes/live.py": {
+   "invalid-argument-type": 22,
+   "invalid-assignment": 1,
+   "unresolved-attribute": 1
+  },
+  "apps/api/src/aerset_api/routes/live_socket.py": {
+   "invalid-argument-type": 1
+  },
+  "apps/api/src/aerset_api/routes/live_voice.py": {
+   "invalid-argument-type": 8
+  },
+  "apps/api/src/aerset_api/routes/locations.py": {
+   "invalid-argument-type": 2
+  },
+  "apps/api/src/aerset_api/routes/logbook.py": {
+   "unresolved-attribute": 2
+  },
+  "apps/api/src/aerset_api/routes/notifications.py": {
+   "unresolved-attribute": 2
+  },
+  "apps/api/src/aerset_api/routes/occurrences.py": {
+   "unresolved-attribute": 3
+  },
+  "apps/api/src/aerset_api/routes/partners.py": {
+   "invalid-argument-type": 5
+  },
+  "apps/api/src/aerset_api/routes/preguntas.py": {
+   "unresolved-attribute": 1
+  },
+  "apps/api/src/aerset_api/routes/replay.py": {
+   "invalid-argument-type": 2
+  },
+  "apps/api/src/aerset_api/routes/scene.py": {
+   "invalid-argument-type": 6
+  },
+  "apps/api/src/aerset_api/routes/spots.py": {
+   "invalid-argument-type": 1,
+   "invalid-mutable-override": 1,
+   "not-subscriptable": 2
+  },
+  "apps/api/src/aerset_api/routes/storyboard.py": {
+   "invalid-argument-type": 4
+  },
+  "apps/api/src/aerset_api/routes/support.py": {
+   "unresolved-attribute": 1
+  },
+  "apps/api/src/aerset_api/routes/traffic.py": {
+   "invalid-argument-type": 21
+  },
+  "apps/api/src/aerset_api/tenancy.py": {
+   "invalid-argument-type": 1
+  },
+  "apps/api/tests/black_box.py": {
+   "invalid-argument-type": 1
+  },
+  "apps/api/tests/miteco_sample.py": {
+   "deprecated": 1
+  },
+  "apps/api/tests/owning.py": {
+   "unresolved-import": 3
+  },
+  "apps/api/tests/test_agent_embedding_cost.py": {
+   "invalid-argument-type": 1,
+   "invalid-assignment": 1
+  },
+  "apps/api/tests/test_agent_empty_turn.py": {
+   "invalid-assignment": 2
+  },
+  "apps/api/tests/test_agent_isolation.py": {
+   "invalid-argument-type": 1
+  },
+  "apps/api/tests/test_agent_privacy.py": {
+   "unresolved-attribute": 1
+  },
+  "apps/api/tests/test_agent_sessions_manage.py": {
+   "invalid-argument-type": 21
+  },
+  "apps/api/tests/test_catalog_proposals.py": {
+   "invalid-argument-type": 1
+  },
+  "apps/api/tests/test_checklist_backing.py": {
+   "invalid-argument-type": 21
+  },
+  "apps/api/tests/test_citation_doc_type.py": {
+   "invalid-argument-type": 2
+  },
+  "apps/api/tests/test_community_profile.py": {
+   "invalid-argument-type": 1
+  },
+  "apps/api/tests/test_costs.py": {
+   "no-matching-overload": 1,
+   "redundant-condition": 2
+  },
+  "apps/api/tests/test_device_assertion.py": {
+   "not-subscriptable": 5
+  },
+  "apps/api/tests/test_dossier_pdf.py": {
+   "invalid-argument-type": 31,
+   "unresolved-attribute": 5
+  },
+  "apps/api/tests/test_equipment_warnings.py": {
+   "invalid-argument-type": 6
+  },
+  "apps/api/tests/test_eval_bench_format.py": {
+   "redundant-condition": 1
+  },
+  "apps/api/tests/test_flight_export_routes.py": {
+   "invalid-argument-type": 3
+  },
+  "apps/api/tests/test_flight_import_prefill.py": {
+   "invalid-argument-type": 1
+  },
+  "apps/api/tests/test_flight_log_import.py": {
+   "invalid-argument-type": 6
+  },
+  "apps/api/tests/test_flight_measurements.py": {
+   "unsupported-operator": 4
+  },
+  "apps/api/tests/test_flight_media_routes.py": {
+   "invalid-argument-type": 4
+  },
+  "apps/api/tests/test_flight_papers.py": {
+   "unresolved-attribute": 3
+  },
+  "apps/api/tests/test_flight_sheet_pdf.py": {
+   "invalid-argument-type": 26,
+   "unresolved-attribute": 5,
+   "unsupported-operator": 1
+  },
+  "apps/api/tests/test_gnss_route.py": {
+   "not-subscriptable": 1
+  },
+  "apps/api/tests/test_job_alert_preview.py": {
+   "invalid-argument-type": 19
+  },
+  "apps/api/tests/test_job_alerts_route.py": {
+   "invalid-argument-type": 9
+  },
+  "apps/api/tests/test_live_alert_wire.py": {
+   "invalid-argument-type": 8,
+   "unknown-argument": 1
+  },
+  "apps/api/tests/test_live_channel_route.py": {
+   "invalid-argument-type": 1
+  },
+  "apps/api/tests/test_live_socket.py": {
+   "invalid-argument-type": 1
+  },
+  "apps/api/tests/test_location_areas_route.py": {
+   "unresolved-attribute": 3
+  },
+  "apps/api/tests/test_location_probe_route.py": {
+   "unresolved-attribute": 2
+  },
+  "apps/api/tests/test_logbook_edits.py": {
+   "invalid-argument-type": 15
+  },
+  "apps/api/tests/test_logbook_export.py": {
+   "invalid-argument-type": 1,
+   "unresolved-attribute": 1,
+   "unsupported-operator": 1
+  },
+  "apps/api/tests/test_media_signed_urls.py": {
+   "invalid-assignment": 1
+  },
+  "apps/api/tests/test_meta_data_deletion.py": {
+   "unresolved-attribute": 1
+  },
+  "apps/api/tests/test_model_retired_live.py": {
+   "invalid-assignment": 1
+  },
+  "apps/api/tests/test_notifications_read.py": {
+   "invalid-argument-type": 13
+  },
+  "apps/api/tests/test_occurrence_flow.py": {
+   "unresolved-attribute": 1
+  },
+  "apps/api/tests/test_occurrences.py": {
+   "unresolved-attribute": 1
+  },
+  "apps/api/tests/test_open_meteo_commercial.py": {
+   "invalid-argument-type": 8
+  },
+  "apps/api/tests/test_person_bell.py": {
+   "invalid-argument-type": 10
+  },
+  "apps/api/tests/test_portfolio_limits.py": {
+   "invalid-argument-type": 75,
+   "unresolved-attribute": 1
+  },
+  "apps/api/tests/test_portfolio_thumbnail_weight.py": {
+   "unresolved-attribute": 17
+  },
+  "apps/api/tests/test_public_rules.py": {
+   "invalid-return-type": 1
+  },
+  "apps/api/tests/test_public_surface.py": {
+   "invalid-argument-type": 1,
+   "invalid-return-type": 1,
+   "unresolved-attribute": 1
+  },
+  "apps/api/tests/test_public_zones_cache.py": {
+   "invalid-raise": 1
+  },
+  "apps/api/tests/test_rate_limit_api.py": {
+   "invalid-assignment": 1
+  },
+  "apps/api/tests/test_recorded_track.py": {
+   "unresolved-attribute": 1
+  },
+  "apps/api/tests/test_release_years.py": {
+   "invalid-argument-type": 1,
+   "unresolved-attribute": 2
+  },
+  "apps/api/tests/test_requirements_height.py": {
+   "invalid-argument-type": 4,
+   "not-subscriptable": 4
+  },
+  "apps/api/tests/test_review_studio.py": {
+   "invalid-argument-type": 2,
+   "unresolved-attribute": 2
+  },
+  "apps/api/tests/test_shoot_viability.py": {
+   "invalid-argument-type": 2
+  },
+  "apps/api/tests/test_storyboard_watermark.py": {
+   "invalid-assignment": 2,
+   "unresolved-attribute": 1
+  },
+  "apps/api/tests/test_verified_lead_times.py": {
+   "invalid-argument-type": 1,
+   "unresolved-attribute": 2
+  },
+  "apps/api/tests/test_weather_models_and_nowcast.py": {
+   "invalid-assignment": 1
+  },
+  "apps/api/tests/test_weather_plan_tier.py": {
+   "invalid-argument-type": 1
+  },
+  "apps/mcp/tests/test_disclaimer.py": {
+   "unresolved-attribute": 3
+  },
+  "apps/worker/src/aerset_worker/jobs/fleet_alerts.py": {
+   "invalid-argument-type": 1
+  },
+  "apps/worker/src/aerset_worker/jobs/gnss_elements.py": {
+   "unresolved-attribute": 2
+  },
+  "apps/worker/src/aerset_worker/jobs/training_currency.py": {
+   "invalid-argument-type": 1
+  },
+  "apps/worker/src/aerset_worker/log_storage.py": {
+   "unsupported-operator": 1
+  },
+  "apps/worker/src/aerset_worker/main.py": {
+   "call-non-callable": 1,
+   "invalid-argument-type": 1
+  },
+  "apps/worker/tests/test_dji_import.py": {
+   "invalid-assignment": 1
+  },
+  "apps/worker/tests/test_glb_nose.py": {
+   "unresolved-attribute": 5
+  },
+  "apps/worker/tests/test_history_export.py": {
+   "invalid-argument-type": 2,
+   "invalid-return-type": 1
+  },
+  "apps/worker/tests/test_history_pdf.py": {
+   "invalid-argument-type": 2,
+   "unsupported-operator": 1
+  },
+  "apps/worker/tests/test_ingest.py": {
+   "unresolved-attribute": 1
+  },
+  "apps/worker/tests/test_job_alert_sweep.py": {
+   "invalid-argument-type": 6
+  },
+  "apps/worker/tests/test_margin.py": {
+   "invalid-argument-type": 11
+  },
+  "apps/worker/tests/test_preflight_video.py": {
+   "unresolved-attribute": 5
+  },
+  "apps/worker/tests/test_recording.py": {
+   "unresolved-attribute": 1
+  },
+  "apps/worker/tests/test_service_health_job.py": {
+   "invalid-argument-type": 54
+  },
+  "apps/worker/tests/test_storage_sweep.py": {
+   "invalid-argument-type": 19
+  },
+  "packages/shared-domain/src/aerset_domain/flight_context.py": {
+   "invalid-argument-type": 8,
+   "invalid-assignment": 1
+  },
+  "packages/shared-domain/src/aerset_domain/infrastructure.py": {
+   "invalid-argument-type": 1
+  },
+  "packages/shared-domain/src/aerset_domain/job_match.py": {
+   "call-non-callable": 13
+  },
+  "packages/shared-domain/src/aerset_domain/live_announcer.py": {
+   "invalid-argument-type": 4
+  },
+  "packages/shared-domain/src/aerset_domain/persistence/models.py": {
+   "invalid-attribute-override": 1
+  },
+  "packages/shared-domain/tests/test_agent_sse_vocabulary.py": {
+   "invalid-argument-type": 1,
+   "invalid-return-type": 1,
+   "unresolved-attribute": 2
+  },
+  "packages/shared-domain/tests/test_air_traffic.py": {
+   "unsupported-operator": 1
+  },
+  "packages/shared-domain/tests/test_authority_mail.py": {
+   "unresolved-attribute": 2
+  },
+  "packages/shared-domain/tests/test_battery_health.py": {
+   "unsupported-operator": 1
+  },
+  "packages/shared-domain/tests/test_djilog.py": {
+   "invalid-argument-type": 4,
+   "not-subscriptable": 6,
+   "unsupported-operator": 2
+  },
+  "packages/shared-domain/tests/test_dossier_crew.py": {
+   "invalid-argument-type": 2
+  },
+  "packages/shared-domain/tests/test_eligible_models.py": {
+   "redundant-condition": 2
+  },
+  "packages/shared-domain/tests/test_flight_condition_notes.py": {
+   "invalid-argument-type": 2
+  },
+  "packages/shared-domain/tests/test_flight_context.py": {
+   "invalid-argument-type": 4
+  },
+  "packages/shared-domain/tests/test_flight_export.py": {
+   "invalid-argument-type": 4,
+   "unresolved-attribute": 1
+  },
+  "packages/shared-domain/tests/test_flight_log.py": {
+   "unsupported-operator": 1
+  },
+  "packages/shared-domain/tests/test_flight_manual.py": {
+   "invalid-argument-type": 7
+  },
+  "packages/shared-domain/tests/test_glider_traffic.py": {
+   "invalid-assignment": 1,
+   "unsupported-operator": 4
+  },
+  "packages/shared-domain/tests/test_house_checklists.py": {
+   "not-iterable": 1
+  },
+  "packages/shared-domain/tests/test_job_board.py": {
+   "unsupported-operator": 2
+  },
+  "packages/shared-domain/tests/test_job_board_messages.py": {
+   "invalid-argument-type": 1
+  },
+  "packages/shared-domain/tests/test_job_match.py": {
+   "invalid-argument-type": 7
+  },
+  "packages/shared-domain/tests/test_live_alerts.py": {
+   "invalid-argument-type": 28,
+   "no-matching-overload": 1
+  },
+  "packages/shared-domain/tests/test_live_socket_vocabulary.py": {
+   "invalid-assignment": 1
+  },
+  "packages/shared-domain/tests/test_live_state.py": {
+   "invalid-argument-type": 6
+  },
+  "packages/shared-domain/tests/test_location_areas.py": {
+   "invalid-argument-type": 2
+  },
+  "packages/shared-domain/tests/test_mail_reserved_domains.py": {
+   "invalid-assignment": 1
+  },
+  "packages/shared-domain/tests/test_mail_template.py": {
+   "invalid-argument-type": 7
+  },
+  "packages/shared-domain/tests/test_media_library.py": {
+   "unresolved-attribute": 2
+  },
+  "packages/shared-domain/tests/test_message_catalogue.py": {
+   "invalid-argument-type": 2
+  },
+  "packages/shared-domain/tests/test_meteo_extended.py": {
+   "invalid-argument-type": 9
+  },
+  "packages/shared-domain/tests/test_no_side_forms.py": {
+   "redundant-condition": 1
+  },
+  "packages/shared-domain/tests/test_notam_notes.py": {
+   "invalid-argument-type": 3
+  },
+  "packages/shared-domain/tests/test_open_category.py": {
+   "unresolved-attribute": 16
+  },
+  "packages/shared-domain/tests/test_scene3d.py": {
+   "invalid-argument-type": 1
+  },
+  "packages/shared-domain/tests/test_service_health.py": {
+   "unresolved-attribute": 1
+  },
+  "packages/shared-domain/tests/test_spec_provenance.py": {
+   "invalid-argument-type": 21
+  },
+  "packages/shared-domain/tests/test_spoken_answer.py": {
+   "redundant-condition": 1
+  },
+  "packages/shared-domain/tests/test_spot_vocabulary.py": {
+   "invalid-argument-type": 7
+  },
+  "packages/shared-domain/tests/test_spots.py": {
+   "invalid-argument-type": 12
+  },
+  "packages/shared-domain/tests/test_tests_own_their_rows.py": {
+   "unresolved-attribute": 3
+  },
+  "packages/shared-domain/tests/test_viability.py": {
+   "invalid-argument-type": 2
+  },
+  "packages/shared-domain/tests/test_voice_ask_sse_vocabulary.py": {
+   "invalid-argument-type": 1,
+   "invalid-assignment": 1
+  },
+  "scripts/dossier_preview.py": {
+   "invalid-argument-type": 33,
+   "invalid-parameter-default": 1
+  },
+  "scripts/eval_agent.py": {
+   "invalid-assignment": 1
+  },
+  "scripts/eval_sketch.py": {
+   "invalid-argument-type": 3
+  },
+  "scripts/mail_preview.py": {
+   "unresolved-import": 2
+  },
+  "scripts/record_meteo_fixtures.py": {
+   "invalid-argument-type": 1
+  },
+  "scripts/record_statuspage_fixture.py": {
+   "unresolved-attribute": 1
+  },
+  "scripts/seed_review_studio.py": {
+   "not-iterable": 3
+  }
+ },
+ "tool": "ty",
+ "total": 950
+}

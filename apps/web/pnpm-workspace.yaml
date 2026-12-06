@@ -1,0 +1,137 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# pnpm 11 reads settings from here, not from package.json.
+#
+# This matches the machine-wide ignore-scripts policy: esbuild and sharp ship
+# their native binaries as platform-specific optional dependencies rather than
+# building them in a postinstall hook, so blocking their scripts was assumed
+# safe. It was half right, and the wrong half went unnoticed because nothing
+# had used `astro:assets`'s `<Image>` before: every deployed environment 500'd
+# with `MissingSharp` the moment something finally did.
+#
+# esbuild's script only copies its own prebuilt binary into place and stays
+# blocked. sharp's `install` script (`node install/check.js`) is the step that
+# verifies its already-resolved platform binary actually loads — approved here
+# so that check runs; it doesn't compile anything, the matching binary is
+# already in the pnpm store.
+#
+# ## AMENDED 2026-09-14 (wave 86a). THE PARAGRAPH THAT USED TO FOLLOW WAS STALE,
+# ## AND IT WAS STALE IN THE DIRECTION THAT HIDES A PRODUCTION BUG.
+#
+# It said `sharp` was declared in `package.json` so pnpm would hoist it to the
+# project root «where the built server can actually find it», and that this was
+# «verified with a real `docker build --no-cache` of the production image». Both
+# halves were true when written and the second stopped being true on
+# **2026-08-11**, when issue #147 stopped copying `node_modules` into the runtime
+# stage at all (the image weighed 759 MB and a pod sat over an hour in
+# `ContainerCreating`). From that day the hoisted `sharp` existed in the BUILDER
+# and in no deployed pod, so `/login` answered **500, `text/plain`, 21 bytes**
+# with `MissingSharp` — for a month, in production, with the build green, the
+# container up and the healthcheck happy, because the healthcheck probes `/`.
+#
+# The lesson is not about this package: **a verification carries the date it was
+# made, and a change to the image it was made against invalidates it silently.**
+#
+# `sharp` is now a **devDependency** and its one reader is
+# `scripts/optimize_images.mjs`, which runs on a laptop; `astro.config.ts`
+# declares `passthroughImageService()`, so no build stage and no pod asks for it.
+# The `allowBuilds` entry below stays, because that laptop needs the binary to
+# load. `packages/shared-domain/tests/test_web_images.py` is what keeps it out of
+# `dependencies` and out of `ssr.external`.
+allowBuilds:
+  esbuild: false
+  sharp: true
+
+# pnpm re-verifies node_modules before every `pnpm run` / `pnpm exec`; under the
+# policy above that check reports esbuild as unapproved and exits 1.
+verifyDepsBeforeRun: false
+
+# Reject dependencies published less than 24h ago: a freshly published version
+# is the shape a compromised package arrives in. CI enforces this, so declaring
+# it here too means a lockfile that would fail CI fails locally first — the
+# alternative is discovering it only after a push, which is how it was found.
+minimumReleaseAge: 1440
+
+# Versiones minimas forzadas por avisos de seguridad de Dependabot. Todas son
+# dependencias TRANSITIVAS: no se suben editando `package.json` porque no las
+# pedimos nosotros, las pide otro paquete. `overrides` es como pnpm dice «me da
+# igual quien la pida, que sea al menos esta».
+#
+# Van AQUI y no en `package.json`: pnpm 11 ya no lee el campo `pnpm` de ahi y lo
+# ignora con un aviso facil de pasar por alto.
+#
+# Cada una con su alerta, para saber dentro de seis meses si se puede quitar
+# —cuando el padre suba su propio rango— en vez de quedarse para siempre.
+overrides:
+  # #115 (apps/web) y #116 (apps/backoffice-web) · CVE-2026-81176, `devalue`
+  # entra en un DoS con una entrada malformada. Lo pide `astro` para serializar
+  # las propiedades de las islas, o sea que la copia SI corre en el servidor.
+  # La 5.9.2 se publico el 2026-08-27, mas de 24 h antes del 2026-09-19 en que
+  # se escribio esto, asi que pasa la cuarentena de arriba. Acotado a la rama
+  # 5, que es la que astro pide.
+  devalue: '>=5.9.2 <6'
+  # #55 y #53 · confusion de host: una barra invertida en la autoridad hace que
+  # el parser vea un host distinto del real.
+  #
+  # Acotado a la rama 3: con `>=3.1.5` a secas pnpm resolvia 4.1.2, y subir de
+  # major un parser que usa otro paquete es cambiar su comportamiento por la
+  # espalda. Lo que hace falta es el parche, no la version nueva.
+  fast-uri: '>=3.1.6 <4'
+  # #56 · ReDoS en el middleware de CORS via Access-Control-Request-Headers.
+  hono: '>=4.13.5'
+  # #54 · un sourceMappingURL controlado por el atacante lee ficheros
+  # arbitrarios. Entra por debajo de astro.
+  postcss: '>=8.5.23'
+  # #35 y #50 · vulnerabilidades heredadas de libvips. `sharp` ya esta fijado en
+  # package.json a la version que espera astro y ese pin tiene su explicacion
+  # arriba; esto solo empuja las copias transitivas que se quedaban detras.
+  sharp: '>=0.35.4'
+  # #61 (antes #59) · un generador a medida con `size` cero entra en un bucle
+  # infinito. **Es el MISMO aviso, GHSA-2v37-7h3g-55p8, con el rango ampliado**:
+  # cerro con `>=3.3.17` y volvio a abrirse como `< 3.3.18` (issue #217, subido
+  # el 2026-08-14; la 3.3.18 se publico el 2026-08-07, siete dias antes, o sea
+  # muy por encima del `minimumReleaseAge` de arriba). Un suelo que apago una
+  # alerta no la deja apagada: el rango del aviso se mueve solo.
+  #
+  # Entra por debajo de `postcss` (el override de arriba lo deja en 8.5.25) y
+  # `postcss` entra por `vite` y por `shadcn`, asi que la copia vulnerable es
+  # de TIEMPO DE COMPILACION: no viaja al navegador ni corre en el servidor.
+  # Hubo una SEGUNDA copia que si era de ejecucion —la de `@sanity/client`, que
+  # el blog usa en SSR—. Desde `@sanity/client` 8 (2026-11) ya no depende de
+  # `nanoid`, asi que solo queda la de `postcss`, de compilacion.
+  #
+  # Acotado a la rama 3 por el mismo motivo que `fast-uri`: `postcss` pide
+  # `nanoid ^3` y la rama 5 es solo ESM. Hace falta el parche, no el major.
+  nanoid: '>=3.3.18 <4'
+  # #58 · consumo cuadratico de CPU resolviendo `!!omap` (CVE-2026-59870).
+  #
+  # Tambien de compilacion: lo pide `astro` y `@astrojs/internal-helpers` para
+  # el frontmatter, y `cosmiconfig` por debajo de `shadcn` para leer nuestra
+  # propia configuracion. El YAML que se parsea es siempre nuestro, nunca de un
+  # tenant, asi que no hay nadie a quien darle el `!!omap` malo.
+  #
+  # No hacia falta ningun rango nuevo para arreglarlo: `apps/backoffice-web` ya
+  # resolvia 4.3.1 con los mismos padres y por eso Dependabot solo abrio la
+  # alerta aqui. Era un lock viejo, no un tope de version. Se fija de todas
+  # formas para que no vuelva a quedarse atras al regenerarlo.
+  js-yaml: '>=4.3.2 <5'
+  # oleada 70 · alertas 96/95 (GHSA-w27v-7q3p-w38r, GHSA-4vpr-x523-8j87) ·
+  # `removeScripts` de SVGO deja pasar HTML ejecutable dentro de un
+  # `foreignObject` y enlaces `javascript:` escondidos tras espacios de nombres
+  # y caracteres de control. Entra por debajo de `astro` (optimizacion de SVG
+  # en `astro:assets`), o sea de COMPILACION: los SVG que se optimizan son los
+  # del repositorio, nunca de un tenant. La 7.2.8 sigue pidiendo `^4.0.0` y
+  # resolvia 4.0.2; el suelo es lo que la mueve, no el bump de astro.
+  # Acotado a la rama 4 por el mismo motivo que `fast-uri`.
+  svgo: '>=4.1.0 <5'
+  # oleada 70 · alerta 109 (GHSA-7w5x-hrqm-74c2) · un TOML malformado bloquea
+  # el parser. Lo piden `astro` y `@astrojs/internal-helpers` para leer
+  # frontmatter TOML, asi que es la MISMA exposicion que `js-yaml`: de
+  # compilacion y sobre ficheros nuestros. Acotado a la rama 1.
+  smol-toml: '>=1.7.1 <2'
+  # oleada 70 · alertas 93/69 (GHSA-4mjr-xmp4-gh2g, GHSA-x5fp-wj9c-mxmx) ·
+  # DoS con un `isBuffer` controlado y salto del limite de array con comas
+  # dentro de la clave. Entra por debajo de `express`, que lo pide el SDK de
+  # MCP que trae `shadcn` — una devDependency que solo corre cuando alguien
+  # anade un bloque a mano. No hay ningun `express` en produccion. Acotado a
+  # la rama 6.
+  qs: '>=6.16.0 <7'

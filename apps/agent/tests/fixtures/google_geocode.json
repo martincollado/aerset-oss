@@ -1,0 +1,102 @@
+{
+  "_about": "The Geocoding API's response shape (results[].formatted_address, geometry.location.{lat,lng}, address_components[].{short_name,types}, partial_match, status), as Google documents it and as apps/web/src/pages/api/geocode.ts reads it. Written on 2026-09-17 in the documented shape — no key is available to a test, so these are NOT bytes recorded from a live call; the values are the measured ones the dossier names (Santander with region=es resolves; «La Concha» is two places). If Google ever changes the shape, geo.parse is what has to move, and this file with it.",
+  "santander": {
+    "results": [
+      {
+        "address_components": [
+          {"long_name": "Santander", "short_name": "Santander", "types": ["locality", "political"]},
+          {"long_name": "Cantabria", "short_name": "S", "types": ["administrative_area_level_2", "political"]},
+          {"long_name": "Cantabria", "short_name": "CB", "types": ["administrative_area_level_1", "political"]},
+          {"long_name": "España", "short_name": "ES", "types": ["country", "political"]}
+        ],
+        "formatted_address": "Santander, Cantabria, España",
+        "geometry": {
+          "location": {"lat": 43.4623057, "lng": -3.8099803},
+          "location_type": "APPROXIMATE",
+          "viewport": {
+            "northeast": {"lat": 43.4931309, "lng": -3.7563009},
+            "southwest": {"lat": 43.4144799, "lng": -3.8746121}
+          }
+        },
+        "place_id": "ChIJ7fdzR5S4SQ0RVkZcHfzYs2E",
+        "types": ["locality", "political"]
+      }
+    ],
+    "status": "OK"
+  },
+  "la_concha": {
+    "results": [
+      {
+        "address_components": [
+          {"long_name": "Playa de la Concha", "short_name": "Playa de la Concha", "types": ["establishment", "natural_feature"]},
+          {"long_name": "San Sebastián", "short_name": "San Sebastián", "types": ["locality", "political"]},
+          {"long_name": "Gipuzkoa", "short_name": "SS", "types": ["administrative_area_level_2", "political"]},
+          {"long_name": "España", "short_name": "ES", "types": ["country", "political"]}
+        ],
+        "formatted_address": "Playa de la Concha, San Sebastián, Gipuzkoa, España",
+        "geometry": {
+          "location": {"lat": 43.3167962, "lng": -1.9931932},
+          "location_type": "GEOMETRIC_CENTER",
+          "viewport": {
+            "northeast": {"lat": 43.3181451, "lng": -1.9918442},
+            "southwest": {"lat": 43.3154472, "lng": -1.9945422}
+          }
+        },
+        "place_id": "ChIJ2b3D1fS-UQ0RQ0tQ0vB7L1E",
+        "types": ["establishment", "natural_feature"]
+      },
+      {
+        "address_components": [
+          {"long_name": "Playa de la Concha", "short_name": "Playa de la Concha", "types": ["establishment", "natural_feature"]},
+          {"long_name": "El Puerto de Santa María", "short_name": "El Puerto de Sta. María", "types": ["locality", "political"]},
+          {"long_name": "Cádiz", "short_name": "CA", "types": ["administrative_area_level_2", "political"]},
+          {"long_name": "España", "short_name": "ES", "types": ["country", "political"]}
+        ],
+        "formatted_address": "Playa de la Concha, El Puerto de Santa María, Cádiz, España",
+        "geometry": {
+          "location": {"lat": 36.5879174, "lng": -6.2515519},
+          "location_type": "GEOMETRIC_CENTER",
+          "viewport": {
+            "northeast": {"lat": 36.5892664, "lng": -6.2502029},
+            "southwest": {"lat": 36.5865684, "lng": -6.2529009}
+          }
+        },
+        "place_id": "ChIJp3Fk9Fu0DQ0R2C6hQ8h5G0E",
+        "types": ["establishment", "natural_feature"]
+      }
+    ],
+    "status": "OK"
+  },
+  "partial": {
+    "results": [
+      {
+        "address_components": [
+          {"long_name": "Lisboa", "short_name": "Lisboa", "types": ["locality", "political"]},
+          {"long_name": "Portugal", "short_name": "PT", "types": ["country", "political"]}
+        ],
+        "formatted_address": "Lisboa, Portugal",
+        "geometry": {
+          "location": {"lat": 38.7222524, "lng": -9.1393366},
+          "location_type": "APPROXIMATE",
+          "viewport": {
+            "northeast": {"lat": 38.7958537, "lng": -9.0929431},
+            "southwest": {"lat": 38.6913994, "lng": -9.2298356}
+          }
+        },
+        "partial_match": true,
+        "place_id": "ChIJO_PkYRozGQ0R0DaQ5L3rAAQ",
+        "types": ["locality", "political"]
+      }
+    ],
+    "status": "OK"
+  },
+  "zero": {
+    "results": [],
+    "status": "ZERO_RESULTS"
+  },
+  "denied": {
+    "error_message": "The provided API key is invalid.",
+    "results": [],
+    "status": "REQUEST_DENIED"
+  }
+}

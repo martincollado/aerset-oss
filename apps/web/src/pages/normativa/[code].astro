@@ -1,0 +1,352 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Marketing from '@/layouts/Marketing.astro';
+import { CONTACT_EMAIL } from '@/lib/constants';
+import { boldSegments } from '@/lib/emphasis';
+import { breadcrumbs, type JsonLd, organization, ruleArticle, website } from '@/lib/jsonld';
+import { getPublicRule, leadTimeState, ruleSlug, spanishDate } from '@/lib/normativa';
+import { datasetUrl } from '@/lib/seo';
+
+/**
+ * ONE rule of the catalogue, at a public address.
+ *
+ * This is the page an assistant can actually quote, and the whole design is the
+ * three facts it carries and the fourth it refuses to: what the norm demands, who
+ * demands it, **the source and the date** — and never a verdict about a flight.
+ *
+ * ## The lead time has THREE states and they must not look like a spectrum
+ *
+ * `checklists.py` already writes the rule: «a claim that was verified must not
+ * look identical to one that was not». So «el catálogo no recoge ningún plazo»,
+ * «N días, comprobado contra la fuente» and «N días, NUESTRO margen de
+ * planificación» are three different blocks with three different tones, and the
+ * note that says what was looked for and what turned up goes beside the number
+ * rather than in a footnote. A page that printed «5 días» for all three would be
+ * the exact failure #35 fixed inside the product, published.
+ *
+ * ## The text is printed AS IT ARRIVES
+ *
+ * `description_md` quotes articles of RD 517/2024 and of Reg. (UE) 2019/947. It
+ * goes through `boldSegments` — SEGMENTS and never markup, so the renderer
+ * escapes it, which matters because a tenant can type into their own catalogue —
+ * and not a word of it is rewritten here: a citation with a comma of ours in it
+ * has stopped being a citation.
+ *
+ * ## A code that is not in the catalogue is a 404, not the index
+ *
+ * Same rule as `/blog/[slug]`: answering the index for a made-up address is how
+ * invented URLs end up indexed. And `null` from the API covers both «no such
+ * rule» and «the catalogue cannot be read» — the second is answered by the index,
+ * which has the honest sentence for it, so this page 404s and says so.
+ */
+
+const { code } = Astro.params;
+const found = code ? await getPublicRule(code) : null;
+
+if (!found) {
+  return new Response('No encontramos ese trámite en nuestro catálogo.', {
+    status: 404,
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+  });
+}
+
+const { rule, catalogue } = found;
+
+/**
+ * ONE address per rule, and the others are a 301 — measured, not anticipated.
+ *
+ * `ruleCodeFromSlug` upper-cases and swaps hyphens for underscores, so it
+ * resolves `urban-interior`, `URBAN_INTERIOR`, `Urban-Interior` and
+ * `urban_interior` to the same row. Driven against the production build on
+ * 2026-09-13: all four answered **200 with identical HTML**, i.e. four addresses
+ * for one document, which is exactly what a search engine counts as duplicate
+ * content and what `hosts.ts::apexRedirectFor` exists to stop one level up.
+ *
+ * Tolerance on the way IN is deliberate — a code typed from a screenshot or from
+ * `/llms.txt` has to arrive — so the fix is not to reject the other spellings but
+ * to name the canonical one. **301 and not 302**: a rule's code is its key in the
+ * catalogue, in `permit_requests.rule_code` and in the engine, so this address is
+ * not going to move again. The opposite of a released slug (#101), where the
+ * destination can come back.
+ */
+const canonicalSlug = ruleSlug(rule.code);
+if (code !== canonicalSlug) {
+  return Astro.redirect(`/normativa/${canonicalSlug}`, 301);
+}
+const origin = Astro.url.origin;
+const url = `${origin}${Astro.url.pathname}`;
+const state = leadTimeState(rule);
+/** The API answers on its own hostname; `null` on a host with no API route. */
+const datasetHref = datasetUrl(origin);
+
+/**
+ * The `<title>` and the description, composed from the rule and capped.
+ *
+ * 60 and 155 characters are the widths a result actually shows — see the SEO
+ * table in `docs/decisiones/geo-dossier.md`. They are enforced here rather than
+ * hoped for, because a rule title is data and the next rule somebody seeds could
+ * be longer than this one.
+ */
+function cap(text: string, max: number): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  return clean.length <= max ? clean : `${clean.slice(0, max - 1).trimEnd()}…`;
+}
+
+const title = cap(`${rule.title} · Aerset`, 60);
+const description = cap(
+  `${rule.conditions_text} ${
+    rule.authority && rule.authority !== '—' ? `Lo exige ${rule.authority}.` : ''
+  } Revisado el ${rule.reviewed_at ? spanishDate(rule.reviewed_at) : 'sin fecha'}.`,
+  155,
+);
+
+const nodes: JsonLd[] = [
+  organization({
+    origin,
+    name: 'Aerset',
+    description: 'Planificación de rodajes con dron en España.',
+    email: CONTACT_EMAIL,
+    logoPath: '/og.jpg',
+  }),
+  website({
+    origin,
+    name: 'Aerset',
+    description: 'Planificación de rodajes con dron en España.',
+    locale: 'es',
+  }),
+  breadcrumbs([
+    { name: 'Aerset', url: `${origin}/` },
+    { name: 'Normativa', url: `${origin}/normativa` },
+    { name: rule.code, url },
+  ]),
+  ruleArticle({
+    origin,
+    url,
+    code: rule.code,
+    title: rule.title,
+    description,
+    sourceUrl: rule.source_url,
+    reviewedAt: rule.reviewed_at,
+    authority: rule.authority,
+  }),
+];
+---
+
+<Marketing title={title} description={description} jsonLd={nodes}>
+  <section class="container pt-32 pb-16 md:pt-40">
+    <nav class="text-meta text-muted-foreground" aria-label="Migas">
+      <a href="/normativa" class="underline underline-offset-4">Normativa</a>
+      <span aria-hidden="true"> · </span>
+      <span class="font-mono">{rule.code}</span>
+    </nav>
+
+    <h1 class="font-display mt-4 max-w-3xl text-4xl leading-[1.05] tracking-tight md:text-6xl">
+      {rule.title}
+    </h1>
+
+    <dl class="text-muted-foreground mt-8 flex flex-wrap gap-x-8 gap-y-3 text-sm">
+      <div>
+        <dt class="text-meta">Organismo</dt>
+        <dd class="text-foreground mt-1">
+          {
+            rule.authority && rule.authority !== '—'
+              ? rule.authority
+              : 'no consta en el catálogo'
+          }
+        </dd>
+      </div>
+      <div>
+        <dt class="text-meta">Cuándo aplica</dt>
+        <dd class="text-foreground mt-1 max-w-md">{rule.conditions_text}</dd>
+      </div>
+      <div>
+        <dt class="text-meta">Revisado</dt>
+        <dd class="text-foreground mt-1">
+          {rule.reviewed_at ? spanishDate(rule.reviewed_at) : 'sin fecha de revisión'}
+        </dd>
+      </div>
+    </dl>
+
+    {
+      rule.blocking && (
+        /* An impediment and not a procedure: nothing to file. It is said up here
+           because somebody who reads only the first screen has to leave knowing
+           this one is not a form to send. */
+        <div class="border-destructive/40 bg-destructive/5 mt-10 max-w-2xl border p-5" data-reading-width="the page is one prose column of max-w-2xl and this note belongs to it">
+          <p class="text-meta text-destructive">// Esto no es un trámite</p>
+          <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+            No hay nada que presentar: la operación tal como está planteada no encaja en el
+            régimen que esta entrada describe. Las salidas están en el detalle de abajo, y la
+            decisión última es del operador y de la autoridad.
+          </p>
+        </div>
+      )
+    }
+  </section>
+
+  <section class="container pb-16">
+    <p class="text-meta text-muted-foreground">// {rule.code} · 01</p>
+    <h2 class="font-display mt-4 text-3xl tracking-tight">Qué dice el catálogo</h2>
+    <div class="mt-6 max-w-2xl space-y-4 text-sm leading-relaxed">
+      {
+        rule.description_md ? (
+          rule.description_md.split('\n\n').map((para) => (
+            <p class="text-muted-foreground">
+              {boldSegments(para).map((s) =>
+                s.bold ? <strong class="text-foreground">{s.text}</strong> : s.text,
+              )}
+            </p>
+          ))
+        ) : (
+          <p class="text-muted-foreground">
+            El catálogo no recoge todavía un detalle para esta entrada. Lo que sí consta es su
+            organismo, sus condiciones y su fuente, arriba.
+          </p>
+        )
+      }
+    </div>
+  </section>
+
+  <section class="container pb-16">
+    <p class="text-meta text-muted-foreground">// {rule.code} · 02</p>
+    <h2 class="font-display mt-4 text-3xl tracking-tight">El plazo</h2>
+
+    {
+      state === 'absent' && (
+        <div class="mt-6 max-w-2xl">
+          <p class="text-muted-foreground text-sm leading-relaxed">
+            <strong class="text-foreground"
+              >El catálogo no recoge ningún plazo para este trámite.</strong
+            >{' '}
+            Eso no es lo mismo que decir que no exista: es lo que consta en nuestras fuentes con la
+            fecha de arriba.
+          </p>
+          {rule.lead_time_note && (
+            <p class="text-muted-foreground mt-4 border-l pl-4 text-sm leading-relaxed">
+              {rule.lead_time_note}
+            </p>
+          )}
+        </div>
+      )
+    }
+
+    {
+      state === 'verified' && (
+        <div class="border-ok/40 bg-ok/5 mt-6 max-w-2xl border p-5" data-reading-width="the page is one prose column of max-w-2xl and this note belongs to it">
+          <p class="text-meta text-ok">// Comprobado contra la fuente</p>
+          <p class="text-foreground mt-3 text-2xl">
+            {rule.lead_time_days}{' '}
+            <span class="text-muted-foreground text-base">días naturales</span>
+          </p>
+          {rule.lead_time_note && (
+            <p class="text-muted-foreground mt-3 text-sm leading-relaxed">{rule.lead_time_note}</p>
+          )}
+        </div>
+      )
+    }
+
+    {
+      state === 'unverified' && (
+        <div class="border-warn/40 bg-warn/5 mt-6 max-w-2xl border p-5" data-reading-width="the page is one prose column of max-w-2xl and this note belongs to it">
+          <p class="text-meta text-warn">// Sin comprobar contra la fuente</p>
+          <p class="text-foreground mt-3 text-2xl">
+            {rule.lead_time_days}{' '}
+            <span class="text-muted-foreground text-base">días · margen nuestro</span>
+          </p>
+          <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+            Este número es <strong class="text-foreground">nuestro margen de planificación</strong>{' '}
+            y no una cifra leída en la norma. Un plazo legal no lo decide un modelo de lenguaje ni
+            una estimación: contrástalo con el organismo antes de contar los días.
+          </p>
+          {rule.lead_time_note && (
+            <p class="text-muted-foreground mt-4 border-l pl-4 text-sm leading-relaxed">
+              {rule.lead_time_note}
+            </p>
+          )}
+        </div>
+      )
+    }
+  </section>
+
+  <section class="container pb-16">
+    <p class="text-meta text-muted-foreground">// {rule.code} · 03</p>
+    <h2 class="font-display mt-4 text-3xl tracking-tight">La fuente</h2>
+    <div class="mt-6 max-w-2xl space-y-4 text-sm leading-relaxed">
+      {
+        rule.source_url ? (
+          <>
+            <p class="text-muted-foreground">
+              Lee la fuente oficial, que es la que manda:{' '}
+              <a
+                href={rule.source_url}
+                rel="noopener noreferrer nofollow"
+                target="_blank"
+                class="text-foreground break-all underline underline-offset-4">{rule.source_url}</a
+              >
+            </p>
+            <p class="text-muted-foreground">
+              La revisamos por última vez el{' '}
+              {rule.reviewed_at ? spanishDate(rule.reviewed_at) : '— sin fecha registrada'}. Una
+              norma puede haberse consolidado después de esa fecha, así que la versión vigente es
+              la del documento y no la de esta página.
+            </p>
+          </>
+        ) : (
+          /* The loudest thing on the page: a rule with nothing behind it. It is
+             said out loud instead of quietly left blank, and the JSON-LD omits
+             `isBasedOn` rather than inventing a provenance to validate. */
+          <p class="text-muted-foreground">
+            <strong class="text-foreground">Esta entrada no tiene fuente registrada.</strong> Es
+            trabajo nuestro pendiente y lo decimos en vez de dejarlo en blanco: no la cites como si
+            estuviera respaldada. Si la necesitas apoyada, escríbenos a{' '}
+            <a href={`mailto:${CONTACT_EMAIL}`} class="text-foreground underline underline-offset-4"
+              >{CONTACT_EMAIL}</a
+            >.
+          </p>
+        )
+      }
+    </div>
+  </section>
+
+  <section class="container pb-24">
+    <div class="border-warn/40 bg-warn/5 max-w-2xl border p-5" data-reading-width="the page is one prose column of max-w-2xl and this note belongs to it">
+      <p class="text-meta text-warn">// Cómo leer esto</p>
+      <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+        Esto orienta y no concede permisos: no es asesoramiento legal ni sustituye a la consulta
+        con la autoridad. Y lo que exige un vuelo concreto depende además del espacio aéreo sobre
+        el punto, de las zonas UAS, de la aeronave y de los papeles del operador, que esta página
+        no mira. Eso es lo que evalúa el producto.
+      </p>
+      <p class="text-muted-foreground mt-4 text-sm leading-relaxed">
+        Aerset cruza este catálogo con el espacio aéreo real y con tu equipo, calcula las fechas
+        a partir de la del rodaje y compone el manual de vuelo con los documentos que respaldan
+        cada línea. <a href="/producto" class="text-foreground underline underline-offset-4"
+          >Ver el producto</a
+        >{' '}
+        ·{' '}
+        <a href="/normativa" class="text-foreground underline underline-offset-4"
+          >Volver al catálogo</a
+        >
+      </p>
+    </div>
+
+    <p class="text-meta text-muted-foreground mt-8 max-w-2xl">
+      Catálogo bajo {catalogue.licence} ·{' '}
+      <a
+        href={catalogue.licence_url}
+        rel="noopener noreferrer nofollow"
+        class="underline underline-offset-4">licencia</a
+      >{' '}
+      · atribución: {catalogue.attribution}{
+        datasetHref && (
+          <>
+            {' '}· como datos:{' '}
+            <a href={datasetHref} class="font-mono break-all underline underline-offset-4">
+              {datasetHref}
+            </a>
+          </>
+        )
+      }
+    </p>
+  </section>
+</Marketing>

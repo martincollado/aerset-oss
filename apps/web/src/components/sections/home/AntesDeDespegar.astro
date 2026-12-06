@@ -1,0 +1,264 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import cobDark800 from '@/assets/derived/preflight-cobertura-dark-800.webp?url';
+import cobDark1600 from '@/assets/derived/preflight-cobertura-dark-1600.webp?url';
+import cobLight800 from '@/assets/derived/preflight-cobertura-light-800.webp?url';
+import cobLight1600 from '@/assets/derived/preflight-cobertura-light-1600.webp?url';
+import gnssDark800 from '@/assets/derived/preflight-gnss-dark-800.webp?url';
+import gnssDark1600 from '@/assets/derived/preflight-gnss-dark-1600.webp?url';
+import gnssLight800 from '@/assets/derived/preflight-gnss-light-800.webp?url';
+import gnssLight1600 from '@/assets/derived/preflight-gnss-light-1600.webp?url';
+import luzDark800 from '@/assets/derived/preflight-luz-dark-800.webp?url';
+import luzDark1600 from '@/assets/derived/preflight-luz-dark-1600.webp?url';
+import luzLight800 from '@/assets/derived/preflight-luz-light-800.webp?url';
+import luzLight1600 from '@/assets/derived/preflight-luz-light-1600.webp?url';
+import meteoDark800 from '@/assets/derived/preflight-meteo-dark-800.webp?url';
+import meteoDark1600 from '@/assets/derived/preflight-meteo-dark-1600.webp?url';
+import meteoLight800 from '@/assets/derived/preflight-meteo-light-800.webp?url';
+import meteoLight1600 from '@/assets/derived/preflight-meteo-light-1600.webp?url';
+import r3dDark800 from '@/assets/derived/preflight-rodaje3d-dark-800.webp?url';
+import r3dDark1600 from '@/assets/derived/preflight-rodaje3d-dark-1600.webp?url';
+import r3dLight800 from '@/assets/derived/preflight-rodaje3d-light-800.webp?url';
+import r3dLight1600 from '@/assets/derived/preflight-rodaje3d-light-1600.webp?url';
+import semDark800 from '@/assets/derived/preflight-semaforo-dark-800.webp?url';
+import semDark1600 from '@/assets/derived/preflight-semaforo-dark-1600.webp?url';
+import semLight800 from '@/assets/derived/preflight-semaforo-light-800.webp?url';
+import semLight1600 from '@/assets/derived/preflight-semaforo-light-1600.webp?url';
+import trafDark800 from '@/assets/derived/preflight-trafico-dark-800.webp?url';
+import trafDark1600 from '@/assets/derived/preflight-trafico-dark-1600.webp?url';
+import trafLight800 from '@/assets/derived/preflight-trafico-light-800.webp?url';
+import trafLight1600 from '@/assets/derived/preflight-trafico-light-1600.webp?url';
+import tramDark800 from '@/assets/derived/preflight-tramite-dark-800.webp?url';
+import tramDark1600 from '@/assets/derived/preflight-tramite-dark-1600.webp?url';
+import tramLight800 from '@/assets/derived/preflight-tramite-light-800.webp?url';
+import tramLight1600 from '@/assets/derived/preflight-tramite-light-1600.webp?url';
+import MeridianAction from '@/components/MeridianAction.astro';
+import FeatureTabs, {
+  type FeatureFrame,
+  type FeatureTabItem,
+} from '@/components/sections/home/FeatureTabs.astro';
+import { type CapabilityKey, incluida } from '@/lib/capacidades';
+import type { HomePreflightCapabilities, HomePreflightMessages } from '@/lib/i18n/messages';
+import { PLANES, type Plan } from '@/lib/planes';
+
+/**
+ * «Antes de despegar» — what the studio checks about a shoot before take-off,
+ * built in September 2026 (issue #307). On `/` and `/en`.
+ *
+ * ## The tabs are `FeatureTabs.astro`
+ *
+ * The idiom (shadcnblocks `feature175`, ported without an island), the phone
+ * layout that is also the no-JavaScript one, and the rule that a desktop only
+ * fetches the picture on screen moved there on 2026-10-01, when «Rodando»
+ * needed the same tabs. What stays here is what is this section's: its copy,
+ * its screens and which plan each capability is in.
+ *
+ * **Nothing 3D is loaded here, on any device** (owner's rule, 2026-09-23): the
+ * 3D tab shows a still of the 3D screen.
+ *
+ * ## The pictures are REAL screens
+ *
+ * Captured with headless Chrome over CDP at 2,25x from a local stack (dev
+ * bypass, an ephemeral database), on demo shoots at public places — the
+ * Magdalena peninsula in Santander and the Casa de Campo in Madrid — with the
+ * third parties answering live, except adsb.lol, drawn over its recorded
+ * fixture because at night there was no traffic to show. In Spanish on both
+ * pages, like `Capacidades`: the studio is served in English too, but under the
+ * development bypass the API composes its sentences in Spanish, and a capture
+ * with English chrome around Spanish sentences would be a screen nobody sees.
+ * Each theme has its own capture; the pair is switched by the same `dark` class
+ * the rest of the page reads.
+ *
+ * ## No numeral
+ *
+ * The same decision as `MobileApp.astro`: the page's numerals are 01 (`Caminos`),
+ * 02 (`Nucleo`), 03 (`Comunidad`) and the closing one, and a section in between
+ * with its own would renumber the column (DESIGN.md, #114) for nothing.
+ */
+interface Props {
+  copy: HomePreflightMessages;
+  ctaAlta: { label: string; href: string };
+  pricingHref: string;
+}
+
+const { copy, ctaAlta, pricingHref } = Astro.props;
+
+/**
+ * Which plan each capability is in — DERIVED from `capacidades.ts`, never copied
+ * (#306; a second copy of a plan table is how #65 was born).
+ *
+ * The paid ones name their column in `CAPACIDADES`; their plan is the first rung
+ * of `PLANES` that includes it, i.e. the table `/precios` prints. The rest are
+ * the always-free safety and compliance ones (`entitlements.ALWAYS_FREE_SAFETY`),
+ * which are not columns at all and therefore have no plan but the lowest.
+ * During the beta no door is closed — `copy.betaNote` says so.
+ */
+const PREFLIGHT_CAPABILITY = {
+  trafficLight: null,
+  // #313: the drafted request (mail to the aerodrome or the protected area's
+  // manager, text for PLANEA) is part of the free compliance core.
+  permitDraft: null,
+  buildingDistances: null,
+  notam: null,
+  shoot3d: null,
+  flight3d: 'flight_3d',
+  cadastreHeights: 'cadastre_heights',
+  traffic: null,
+  baseForecast: null,
+  weatherExtended: 'advanced_weather',
+  light: null,
+  gnssOpenSky: null,
+  gnssRelief: 'gnss_terrain',
+  coverageLink: null,
+} as const satisfies Record<keyof HomePreflightCapabilities, CapabilityKey | null>;
+
+const firstPlanWith = (key: CapabilityKey): Plan['key'] =>
+  PLANES.find((p) => incluida(p.key, key))?.key ?? PLANES[PLANES.length - 1].key;
+
+const PREFLIGHT_PLANS = Object.fromEntries(
+  Object.entries(PREFLIGHT_CAPABILITY).map(([cap, key]) => [
+    cap,
+    key === null ? PLANES[0].key : firstPlanWith(key),
+  ]),
+) as Record<keyof HomePreflightCapabilities, Plan['key']>;
+
+type Capability = keyof typeof PREFLIGHT_PLANS;
+type ItemKey = keyof HomePreflightMessages['items'];
+
+/** The name of a plan is not translated in any language: it comes from `planes.ts`. */
+const planName = (key: Plan['key']) => PLANES.find((p) => p.key === key)?.name ?? key;
+const lowest = PLANES[0]?.key;
+const planLabel = (key: Plan['key']) =>
+  key === lowest ? planName(key) : `${copy.fromPlan} ${planName(key)}`;
+
+/** The tabs, in order, with the capabilities each one carries and its picture. */
+const ITEMS: { key: ItemKey; capabilities: Capability[]; frame: FeatureFrame }[] = [
+  {
+    key: 'trafficLight',
+    capabilities: ['trafficLight', 'buildingDistances', 'notam'],
+    frame: {
+      light: { small: semLight800, large: semLight1600 },
+      dark: { small: semDark800, large: semDark1600 },
+    },
+  },
+  // #313 (2026-09-29), added with «Rodando» on 2026-10-01: the request drafted
+  // for the aerodrome over the same demo shoot at the Magdalena, with made-up
+  // operator data.
+  {
+    key: 'permitDraft',
+    capabilities: ['permitDraft'],
+    frame: {
+      light: { small: tramLight800, large: tramLight1600 },
+      dark: { small: tramDark800, large: tramDark1600 },
+    },
+  },
+  // Back since 2026-09-25 with the #308 rendering (zone volumes, the drone's pole),
+  // after the owner approved the capture: the flight analysis over a synthetic
+  // demonstration flight at Cuchía (Miengo), real ENAIRE zones.
+  {
+    key: 'scene3d',
+    capabilities: ['shoot3d', 'flight3d', 'cadastreHeights'],
+    frame: {
+      light: { small: r3dLight800, large: r3dLight1600 },
+      dark: { small: r3dDark800, large: r3dDark1600 },
+    },
+  },
+  {
+    key: 'traffic',
+    capabilities: ['traffic'],
+    frame: {
+      light: { small: trafLight800, large: trafLight1600 },
+      dark: { small: trafDark800, large: trafDark1600 },
+    },
+  },
+  {
+    key: 'weather',
+    capabilities: ['baseForecast', 'weatherExtended'],
+    frame: {
+      light: { small: meteoLight800, large: meteoLight1600 },
+      dark: { small: meteoDark800, large: meteoDark1600 },
+    },
+  },
+  {
+    key: 'light',
+    capabilities: ['light'],
+    frame: {
+      light: { small: luzLight800, large: luzLight1600 },
+      dark: { small: luzDark800, large: luzDark1600 },
+    },
+  },
+  {
+    key: 'gnss',
+    capabilities: ['gnssOpenSky', 'gnssRelief'],
+    frame: {
+      light: { small: gnssLight800, large: gnssLight1600 },
+      dark: { small: gnssDark800, large: gnssDark1600 },
+    },
+  },
+  {
+    key: 'coverage',
+    capabilities: ['coverageLink'],
+    frame: {
+      light: { small: cobLight800, large: cobLight1600 },
+      dark: { small: cobDark800, large: cobDark1600 },
+    },
+  },
+];
+
+const items: FeatureTabItem[] = ITEMS.map((item) => ({
+  key: item.key,
+  ...copy.items[item.key],
+  plans: item.capabilities.map((cap) => ({
+    label: copy.capabilities[cap],
+    pill: planLabel(PREFLIGHT_PLANS[cap]),
+    paid: PREFLIGHT_PLANS[cap] !== lowest,
+  })),
+  frame: item.frame,
+}));
+---
+
+<section id="antes-de-despegar" class="border-border border-t">
+  <div class="container section-padding">
+    {/* Heading and the beta line share ONE grid (owner, 2026-10-01: a block
+        belongs to a grid or fills its container, never floats at a width of
+        its own). Stacked below `lg`, side by side from it. */}
+    <div class="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start lg:gap-12">
+      <div class="min-w-0">
+        <p class="text-meta text-muted-foreground">{copy.kicker}</p>
+        <h2 class="font-display mt-4 text-4xl leading-[0.95] tracking-tight text-balance md:text-6xl">
+          {copy.heading}
+        </h2>
+        <p class="text-muted-foreground mt-6 text-base leading-relaxed text-pretty md:text-lg">
+          {copy.lead}
+        </p>
+      </div>
+      <p class="border-border min-w-0 rounded-lg border px-4 py-3 text-sm leading-relaxed">
+        {copy.betaNote}
+      </p>
+    </div>
+
+    <FeatureTabs
+      id="preflight"
+      tabsLabel={copy.tabsLabel}
+      labels={{
+        does: copy.doesLabel,
+        doesNot: copy.doesNotLabel,
+        plans: copy.plansLabel,
+        sources: copy.sourcesLabel,
+      }}
+      items={items}
+    />
+
+    <p class="text-muted-foreground mt-4 text-xs leading-relaxed">{copy.capturesNote}</p>
+
+    <div class="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+      <MeridianAction href={ctaAlta.href} wide="phone">
+        {ctaAlta.label}
+      </MeridianAction>
+      <MeridianAction href={pricingHref} variant="secondary" wide="phone">
+        {copy.pricingCta}
+        <span aria-hidden="true"> →</span>
+      </MeridianAction>
+    </div>
+  </div>
+</section>

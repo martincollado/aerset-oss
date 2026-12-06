@@ -1,0 +1,408 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * The shoot's area DRAWN in 3D (issue #292) — on a computer or a tablet only.
+ *
+ * ## The gate, and why it is two gates
+ *
+ * The owner's rule of 2026-09-23: «en móvil nada de 3D… solo en la web». So:
+ *
+ * 1. **CSS first**: the whole section is `hidden md:block`, so below 768 px it is
+ *    never laid out — no box that appears and then disappears, no layout shift —
+ *    and the phone reads the summary, which is served in the HTML.
+ * 2. **Then the script**: `view.ts::canDraw3d` (width, a touch-only phone held
+ *    sideways, WebGL2) decides BEFORE anything heavy is fetched. MapLibre, the
+ *    terrain, the buildings and three.js are reached through a dynamic
+ *    `import()` of `lib/scene3d/map.ts` behind that answer, and
+ *    `test_scene3d_gate.py` fails if anything imports that module statically.
+ *
+ * The data travels as a JSON block (the zones' channel of `LocationMap.astro`):
+ * `define:vars` would drop the script's nonce.
+ */
+import Kicker from '@/components/Kicker.astro';
+import PlanNotice from '@/components/PlanNotice.astro';
+import type { AircraftModel3D } from '@/lib/aircraft3d/models';
+import type { LocationArea, ShootScene, SunSample } from '@/lib/api';
+import { cerrada, type PlanKey } from '@/lib/capacidades';
+import type { Locale } from '@/lib/i18n';
+import type { StudioScene3dMessages } from '@/lib/i18n/messages';
+import { zoneBandLine, zonesOverTakeoff, zoneTone } from '@/lib/scene3d/view';
+import { shootStudyBox, zoneBlocks, zoneColourTokens } from '@/lib/scene3d/volumes';
+
+interface Props {
+  /** For the Catastro's heights, asked after the view is up (#303). */
+  shootId: string;
+  scene: ShootScene;
+  areas: LocationArea[];
+  sun: SunSample | null;
+  aircraft: AircraftModel3D | null;
+  locale: Locale;
+  copy: StudioScene3dMessages;
+  /**
+   * The studio's plan, for the Catastro's heights (issue #306): Piloto's from
+   * the end of the beta. Closed — asked of `capacidades.ts`, never decided here —
+   * the view does not ask the Catastro at all and the plan's notice sits where
+   * the heights' line would. `null` = not read: open, nobody accused.
+   */
+  plan?: PlanKey | null;
+}
+
+const { shootId, scene, areas, sun, aircraft, locale, copy, plan = null } = Astro.props;
+const cadastreClosed = cerrada(plan, 'cadastre_heights');
+
+// The card over a zone and its floating label say what the zone list says.
+const zoneCopy = {
+  unnamed: copy.zonesUnnamed,
+  published: copy.zonesPublished,
+  capped: copy.zonesCapped,
+};
+const volumeCopy = {
+  unnamed: copy.zonesUnnamed,
+  covers: copy.volumeCovers,
+  capped: copy.volumeCapped,
+};
+const payload = { scene, areas, sun, aircraft, locale, zoneCopy, volumeCopy };
+const words = {
+  cadastre: copy.cadastre,
+  noWebgl: copy.noWebgl,
+  loadError: copy.loadError,
+  aircraftLoading: copy.aircraftLoading,
+  aircraftFailed: copy.aircraftFailed,
+};
+
+// The blocks the drawing makes (#308): the same pure functions it runs, so the
+// chip and the legend name exactly what is on the canvas.
+const study =
+  scene.box && scene.lat != null && scene.lon != null
+    ? shootStudyBox({ lon: scene.lon, lat: scene.lat }, areas, scene.box)
+    : null;
+const blocks = study && scene.box ? zoneBlocks(scene.zones.items, scene.box, study) : [];
+const colourTokens = zoneColourTokens(scene.zones.items);
+// And the zones whose outline holds the take-off point: the first question.
+const overTakeoff = zonesOverTakeoff(scene.zones.items);
+const toneLabel: Record<string, string> = {
+  prohibited: copy.legend.prohibited,
+  notice: copy.legend.notice,
+  info: copy.legend.info,
+  other: copy.legend.other,
+};
+const colourOf = (i: number) => `var(${colourTokens[i] ?? '--muted-foreground'})`;
+const layerButtons: { name: string; label: string; on: boolean }[] = [
+  { name: 'terrain', label: copy.layers.terrain, on: true },
+  { name: 'buildings', label: copy.layers.buildings, on: true },
+  { name: 'zones', label: copy.layers.zones, on: true },
+  { name: 'operation', label: copy.layers.operation, on: true },
+  { name: 'ceiling', label: copy.layers.ceiling, on: true },
+  ...(sun && sun.elevation_deg > 0 ? [{ name: 'sun', label: copy.layers.sun, on: true }] : []),
+  ...(aircraft ? [{ name: 'aircraft', label: copy.layers.aircraft, on: true }] : []),
+  { name: 'satellite', label: copy.layers.satellite, on: false },
+];
+---
+
+<section
+  data-scene3d
+  data-shoot={cadastreClosed ? undefined : shootId}
+  class="border-border bg-card mt-8 hidden overflow-hidden rounded-lg border md:block"
+>
+  <script type="application/json" data-scene3d-data set:html={JSON.stringify(payload)} />
+  <script type="application/json" data-scene3d-words set:html={JSON.stringify(words)} />
+  <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3">
+    <Kicker n="02" label={copy.kicker} />
+    <div class="flex flex-wrap items-center gap-2" role="group" aria-label={copy.controlsLabel}>
+      <button type="button" class="btn-row ll-escena-capa" data-scene3d-tilt aria-pressed="false" hidden>
+        {copy.flat}
+      </button>
+      <button type="button" class="btn-row" data-scene3d-reset hidden>{copy.resetView}</button>
+    </div>
+  </div>
+  {/* Two divs, the trap written in CLAUDE.md: `.maplibregl-map` brings
+      `position: relative` and wins over an `absolute inset-0` in silence, which
+      leaves the map at zero height. The outer one positions and sizes. */}
+  <div class="relative h-[70vh] min-h-[480px] w-full">
+    <div data-scene3d-map class="ll-escena h-full w-full"></div>
+    <p
+      data-scene3d-status
+      class="pointer-events-none absolute inset-0 grid place-items-center px-6 text-center text-sm text-muted-foreground"
+      aria-live="polite"
+    >
+      {copy.loading}
+    </p>
+  </div>
+  {/* The study area's note and the take-off's zones, UNDER the canvas and on one
+      line (#308, second pass): over it, the note covered the blocks. */}
+  {
+    blocks.length > 0 && (
+      <div data-scene3d-covering class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-5 py-1.5 text-[length:var(--scene3d-fs-sm)] text-muted-foreground">
+        <span>{copy.studyNote}</span>
+        {overTakeoff.length > 0 && (
+          <span class="flex flex-wrap items-center gap-1.5">
+            <span>{copy.takeoffInsideShort}</span>
+            {overTakeoff.map((i) => (
+              <span class="inline-flex items-center gap-1 rounded-sm border border-border px-1.5 py-0.5 font-medium text-foreground">
+                <span class="inline-block h-2 w-2 shrink-0 rounded-sm" style={`background: ${colourOf(i)}`} aria-hidden="true" />
+                {zoneBandLine(scene.zones.items[i], copy.zonesUnnamed)}
+              </span>
+            ))}
+          </span>
+        )}
+      </div>
+    )
+  }
+  <div class="flex flex-wrap items-center gap-2 border-t border-border px-5 py-3">
+    <span class="text-meta text-muted-foreground">{copy.layersLabel}</span>
+    <div class="flex flex-wrap gap-2" role="group" aria-label={copy.layersLabel}>
+      {
+        layerButtons.map((b) => (
+          <button
+            type="button"
+            class="btn-row ll-escena-capa"
+            data-scene3d-layer={b.name}
+            aria-pressed={b.on ? 'true' : 'false'}
+            hidden
+          >
+            {b.label}
+          </button>
+        ))
+      }
+    </div>
+    <p data-scene3d-aircraft class="text-xs text-muted-foreground" aria-live="polite"></p>
+  </div>
+  {/* The Catastro's heights (#303): said while they come, once in, or why not. */}
+  <p data-scene3d-cadastre class="border-t border-border px-5 py-3 text-xs text-muted-foreground" aria-live="polite" hidden></p>
+  {
+    cadastreClosed && (
+      <div class="border-t border-border px-5 py-3">
+        <PlanNotice capacidad="cadastre_heights" plan={plan} locale={locale} />
+      </div>
+    )
+  }
+  {
+    aircraft && (
+      <p class="border-t border-border px-5 py-3 text-meta-xs text-muted-foreground">
+        {copy.aircraftCredit}: {aircraft.title}
+        {aircraft.credit && (
+          <>
+            {' · '}
+            <a href={aircraft.credit.sourceUrl} target="_blank" rel="noopener noreferrer" class="underline">
+              {aircraft.credit.author}
+            </a>
+            {aircraft.credit.licence && (
+              <>
+                {' · '}
+                <a href={aircraft.credit.licenceUrl} target="_blank" rel="noopener noreferrer" class="underline">
+                  {aircraft.credit.licence}
+                </a>
+              </>
+            )}
+          </>
+        )}
+        {'. '}
+        {copy.aircraftScale}
+      </p>
+    )
+  }
+  <ul class="flex flex-wrap gap-x-5 gap-y-2 border-t border-border px-5 py-3 text-xs text-muted-foreground" aria-label={copy.legendLabel}>
+    {
+      blocks.map((b) => (
+        <li class="flex items-center gap-2">
+          <span
+            class="inline-block h-3 w-3 rounded-sm border-2"
+            style={`border-color: ${colourOf(b.i)}; background: color-mix(in oklab, ${colourOf(b.i)} 18%, transparent)`}
+            aria-hidden="true"
+          />
+          <span>
+            <span class="font-medium text-foreground">{zoneBandLine(scene.zones.items[b.i], copy.zonesUnnamed)}</span>
+            {' · '}
+            {toneLabel[zoneTone(scene.zones.items[b.i].type)]}
+          </span>
+        </li>
+      ))
+    }
+    {
+      blocks.length > 0 && (
+        <>
+          <li class="flex items-center gap-2">
+            <span class="inline-block h-[2px] w-5 bg-foreground" aria-hidden="true" />
+            {copy.legend.zoneEdge}
+          </li>
+          <li class="flex items-center gap-2">
+            <span class="inline-block h-0 w-5 border-t-2 border-dashed border-foreground opacity-60" aria-hidden="true" />
+            {copy.legend.zoneCut}
+          </li>
+        </>
+      )
+    }
+    {
+      scene.max_height_m != null && scene.max_height_m > 0 && (
+        <li class="flex items-center gap-2">
+          <span class="inline-block h-3 w-3 rounded-sm bg-foreground opacity-50" aria-hidden="true" />
+          {areas.length > 0 ? copy.legend.operation : copy.legend.operationNoArea}
+        </li>
+      )
+    }
+    <li class="flex items-center gap-2">
+      <span class="inline-block h-3 w-3 rounded-sm bg-muted-foreground opacity-40" aria-hidden="true" />
+      {copy.legend.ceiling}
+    </li>
+    <li class="flex items-center gap-2">
+      <span class="inline-block h-3 w-3 rounded-sm bg-muted-foreground" aria-hidden="true" />
+      {copy.legend.buildings}
+    </li>
+    <li class="flex items-center gap-2" data-scene3d-cadastre-legend hidden>
+      <span class="inline-block h-3 w-3 rounded-sm bg-chart-4" aria-hidden="true" />
+      {copy.legend.buildingsCadastre}
+    </li>
+  </ul>
+</section>
+
+{/* The styles of the drawing (the point, the sun, MapLibre's controls in the
+    brand) live in `lib/scene3d/scene3d.css` and arrive WITH the drawing: the flight's
+    3D view (#303) wears the same ones, and a phone that never draws downloads none. */}
+
+<script>
+  import { canDraw3d } from '@/lib/scene3d/view';
+
+  // biome-ignore lint/suspicious/noExplicitAny: the heavy module's handle, typed there.
+  let handle: any = null;
+
+  function hasWebgl2(): boolean {
+    try {
+      const canvas = document.createElement('canvas');
+      const gl = canvas.getContext('webgl2');
+      gl?.getExtension('WEBGL_lose_context')?.loseContext();
+      return gl != null;
+    } catch {
+      return false;
+    }
+  }
+
+  function readJson<T>(root: HTMLElement, selector: string): T | null {
+    const node = root.querySelector(selector);
+    if (!node?.textContent) return null;
+    try {
+      return JSON.parse(node.textContent) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  async function boot() {
+    const root = document.querySelector<HTMLElement>('[data-scene3d]');
+    if (!root || root.dataset.mounted) return;
+    // Hidden by CSS below `md`: a phone never gets past this line, and never
+    // downloads the module imported further down.
+    if (root.offsetParent === null) return;
+    const status = root.querySelector<HTMLElement>('[data-scene3d-status]');
+    const words = readJson<Record<string, string>>(root, '[data-scene3d-words]') ?? {};
+    const answer = canDraw3d({
+      width: window.innerWidth,
+      screenShortSide: Math.min(window.screen.width, window.screen.height),
+      finePointer: window.matchMedia('(any-pointer: fine)').matches,
+      webgl2: hasWebgl2(),
+    });
+    if (answer !== 'draw') {
+      // A touch-only phone held sideways is wider than `md`: the section is
+      // shown, so it says why there is no drawing instead of hiding a hole.
+      if (status) status.textContent = answer === 'no-webgl2' ? words.noWebgl : '';
+      if (answer === 'touch-only') root.hidden = true;
+      return;
+    }
+    root.dataset.mounted = '1';
+    const input = readJson<Record<string, unknown>>(root, '[data-scene3d-data]');
+    const container = root.querySelector<HTMLElement>('[data-scene3d-map]');
+    if (!input || !container) return;
+    const aircraftNote = root.querySelector<HTMLElement>('[data-scene3d-aircraft]');
+    try {
+      const { mountScene } = await import('@/lib/scene3d/map');
+      handle = await mountScene(container, input as never, {
+        onAircraft(state) {
+          if (!aircraftNote) return;
+          aircraftNote.textContent =
+            state === 'loading' ? words.aircraftLoading : state === 'failed' ? words.aircraftFailed : '';
+        },
+      });
+    } catch {
+      if (status) status.textContent = words.loadError;
+      return;
+    }
+    if (status) status.hidden = true;
+
+    // THE CATASTRO'S HEIGHTS (#303), after the view is up: OpenStreetMap stands
+    // until they come, and stays standing — said — when they do not.
+    const cadastreNote = root.querySelector<HTMLElement>('[data-scene3d-cadastre]');
+    const cadastreLegend = root.querySelector<HTMLElement>('[data-scene3d-cadastre-legend]');
+    const said = (words.cadastre ?? {}) as unknown as Record<string, string>;
+    const shoot = root.dataset.shoot;
+    if (cadastreNote && shoot) {
+      cadastreNote.hidden = false;
+      cadastreNote.textContent = said.loading ?? '';
+      void (async () => {
+        try {
+          const r = await fetch(`/studio/api/escena/catastro?shoot=${encodeURIComponent(shoot)}`);
+          const answer = r.ok ? await r.json() : null;
+          if (!answer) {
+            cadastreNote.textContent = said.unavailable ?? '';
+            return;
+          }
+          if (handle?.setCadastre(answer)) {
+            cadastreNote.textContent = `${said.readyBefore} ${answer.parts.length} ${said.readyAfter}`;
+            if (cadastreLegend) cadastreLegend.hidden = false;
+            return;
+          }
+          const reason: Record<string, string> = {
+            no_coverage: said.noCoverage,
+            rate_limited: said.rateLimited,
+            cadastre_unavailable: said.unavailable,
+            // Issue #306: not in this plan, OpenStreetMap stays — said so.
+            plan: said.notInPlan,
+          };
+          cadastreNote.textContent = reason[answer.reason] ?? said.noParts ?? '';
+        } catch {
+          cadastreNote.textContent = said.unavailable ?? '';
+        }
+      })();
+    }
+
+    for (const button of root.querySelectorAll<HTMLButtonElement>('[data-scene3d-layer]')) {
+      button.hidden = false;
+      button.addEventListener('click', () => {
+        const name = button.dataset.scene3dLayer as string;
+        const next = button.getAttribute('aria-pressed') !== 'true';
+        button.setAttribute('aria-pressed', String(next));
+        handle?.setLayer(name, next);
+        // The note under the canvas is the zones layer too, in words.
+        if (name === 'zones') {
+          const chip = root.querySelector<HTMLElement>('[data-scene3d-covering]');
+          if (chip) chip.hidden = !next;
+        }
+      });
+    }
+    const tilt = root.querySelector<HTMLButtonElement>('[data-scene3d-tilt]');
+    if (tilt) {
+      tilt.hidden = false;
+      // A toggle: pressed is the PLAN view. Its name does not change with its
+      // state — the state is `aria-pressed`, ink and background.
+      tilt.addEventListener('click', () => {
+        const flat = tilt.getAttribute('aria-pressed') !== 'true';
+        tilt.setAttribute('aria-pressed', String(flat));
+        handle?.setTilted(!flat);
+      });
+    }
+    const reset = root.querySelector<HTMLButtonElement>('[data-scene3d-reset]');
+    if (reset) {
+      reset.hidden = false;
+      reset.addEventListener('click', () => {
+        tilt?.setAttribute('aria-pressed', 'false');
+        handle?.reset();
+      });
+    }
+  }
+
+  document.addEventListener('astro:page-load', () => {
+    void boot();
+  });
+  document.addEventListener('astro:before-swap', () => {
+    handle?.dispose();
+    handle = null;
+  });
+</script>

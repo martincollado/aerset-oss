@@ -1,0 +1,51 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * «Cerca de mí» (#314): the browser's position, rounded to ~100 m before it
+ * leaves the page (a search does not need the pilot's doorstep), sent to
+ * «Volar» as two numbers. Born hidden: without JavaScript or geolocation it
+ * would be a button that does nothing.
+ */
+interface Props {
+  label: string;
+  failed: string;
+  class?: string;
+}
+const { label, failed, class: className = '' } = Astro.props;
+---
+
+<span class={className} data-near-me>
+  <button type="button" class="btn-line" hidden data-failed={failed}>{label}</button>
+  <span class="text-meta ml-3 text-destructive" role="status" hidden></span>
+</span>
+
+<script>
+  function wire() {
+    for (const root of document.querySelectorAll<HTMLElement>('[data-near-me]')) {
+      if (root.dataset.wired) continue;
+      root.dataset.wired = '1';
+      const button = root.querySelector<HTMLButtonElement>('button');
+      const status = root.querySelector<HTMLElement>('[role=status]');
+      if (!button || !status || !navigator.geolocation) continue;
+      button.hidden = false;
+      button.addEventListener('click', () => {
+        button.disabled = true;
+        navigator.geolocation.getCurrentPosition(
+          (p) => {
+            const lat = p.coords.latitude.toFixed(3);
+            const lon = p.coords.longitude.toFixed(3);
+            window.location.href = `/studio/volar?lat=${lat}&lon=${lon}`;
+          },
+          () => {
+            button.disabled = false;
+            status.textContent = button.dataset.failed ?? '';
+            status.hidden = false;
+          },
+          { timeout: 10000, maximumAge: 300000 },
+        );
+      });
+    }
+  }
+  wire();
+  document.addEventListener('astro:page-load', wire);
+</script>

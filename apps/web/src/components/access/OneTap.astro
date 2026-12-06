@@ -1,0 +1,304 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { type Locale, pathIn } from '@/lib/i18n';
+import { BETA_ON } from '@/lib/invites';
+import { credentialsFor } from '@/lib/providers';
+
+interface Props {
+  /** Where to land after signing in. Already validated by `internalPath` in the panel. */
+  next: string;
+  locale: Locale;
+  /**
+   * The server-side verdict of `oneTapOffered` (`lib/one-tap.ts`), taken ONCE by
+   * the panel so the cookie banner next to it says exactly what this paints.
+   */
+  offered: boolean;
+}
+const { next, locale, offered } = Astro.props;
+
+/**
+ * Google One Tap on the sign-in screen (`/login`, `/en/login`) and nowhere else.
+ *
+ * ## What is decided here, on the server, and never in the browser
+ *
+ * The container is painted ONLY when `offered` is true. The panel computes it with
+ * `oneTapOffered` (`lib/one-tap.ts`): Google has credentials, no development
+ * shortcut, no live session. The same verdict drives the cookie banner on the
+ * sign-in screen, so what the banner promises and what this paints cannot drift.
+ *
+ * Whoever mounts this also decides one more condition: it is not mounted after a
+ * failure (`?error=`), so a refusal never re-offers itself into a loop.
+ *
+ * ## Google's script is loaded only after the cookie banner was accepted
+ *
+ * Owner decision 2026-11-15 (option c): the legal basis is consent. The server
+ * side above paints the container; the script below decides, in the browser,
+ * whether to request `accounts.google.com/gsi/client` at all, reading the answer
+ * through `lib/consent.ts`, the key and the `granted` value that the banner writes and
+ * `Analytics.astro` reapplies. Not accepted =
+ * no request, no `g_state`, no prompt; the button keeps working. The sign-in
+ * screen shows the cookie banner whenever this is offered, and the script loads
+ * without a reload when the visitor accepts (`ae-consent-change`).
+ *
+ * ## Why the `client_id` rides in a `data-*` attribute
+ *
+ * It is public, but it arrives through `astro:env` with `access: 'secret'`, which
+ * is server-only. The same pattern as `data-signing-in` in `SignInProviders.astro`,
+ * and for the same reason as there: no `define:vars`, which would make the script
+ * inline and un-hoistable.
+ *
+ * ## Google's own button, with the visitor's name and photo
+ *
+ * Once the script is loaded (so only with consent), `renderButton` draws Google's
+ * «Continue with Google» button next to ours. With a Google session in the
+ * browser Google personalises it: «Continue as <name>», the address and the
+ * photo. Google paints all of that inside its own cross-origin iframe; this page
+ * never sees the name or the photo, and nothing reaches us until the visitor
+ * presses it and the same `callback` as the prompt runs.
+ *
+ * Ours is hidden only once Google's PERSONALISED iframe has a size. GSI also
+ * paints a generic button and an empty 0x0 iframe when it has no account to show
+ * or the origin is not authorised, and that generic button can be dead (measured
+ * in stg, 2026-11-16), so it never replaces ours: its host stays off stage.
+ *
+ * **Off stage, never `hidden`.** GSI personalises only a container that is
+ * rendered: measured in the owner's Chrome on 2026-11-16 with the same config,
+ * a host with `hidden` (display: none) or `visibility: hidden` keeps the iframe
+ * at 0x0, and the same host fixed 10000 px off the left edge gets the 44 px
+ * «Continue as Martin». So until the swap the host is drawn off screen, `inert`
+ * and `aria-hidden`, so neither the pointer, the keyboard nor a screen reader can
+ * reach a generic button that may be dead. Without
+ * consent, with the script blocked or offline, or without a personalised
+ * button, the page keeps exactly the button it had: the server-side redirect.
+ * The two never show at once and the screen is never left without one that
+ * works.
+ *
+ * **No `use_fedcm_for_button`, to match Better Auth's own `oneTapClient`**,
+ * which leaves it off too. It does NOT decide the personalisation: measured on
+ * 2026-11-16, an off-stage host gets the 44 px personalised iframe with the
+ * option on or off. What kept it at 0x0 was the `hidden` host (above), which an
+ * earlier change wrongly blamed on this option. A browser that blocks
+ * third-party cookies gets no personalised button, and then ours stays.
+ *
+ * ## Where a failure goes
+ *
+ * A refusal of the closed beta is a 401 JSON here, not the redirect the OAuth
+ * callback gives. The script turns every failure into the SAME navigation the
+ * social callback ends in: `<errorUrl>?error=<message with spaces as
+ * underscores>`. `errorUrl` replicates the condition `lib/auth.ts` uses for
+ * `onAPIError.errorURL` (the beta being on) and does not invent another one.
+ */
+const show = offered;
+const clientId = show ? credentialsFor('google').clientId : '';
+const errorUrl = BETA_ON ? '/acceso-limitado' : pathIn(locale, '/login');
+---
+
+{
+  show && (
+    <div
+      id="one-tap"
+      hidden
+      data-client-id={clientId}
+      data-next={next}
+      data-error-url={errorUrl}
+      data-locale={locale}
+    />
+  )
+}
+
+<script>
+  import { CONSENT_EVENT, CONSENT_KEY, readConsent } from '@/lib/consent';
+  import { internalPath } from '@/lib/internal-path';
+
+  interface Credential {
+    credential?: string;
+  }
+  interface Gsi {
+    accounts: {
+      id: {
+        initialize: (config: Record<string, unknown>) => void;
+        prompt: () => void;
+        renderButton: (parent: HTMLElement, options: Record<string, unknown>) => void;
+      };
+    };
+  }
+
+  const GSI_SRC = 'https://accounts.google.com/gsi/client';
+  const CALLBACK = '/api/auth/one-tap/callback';
+  /** Out of sight but laid out: fixed elements take no room in the flow. */
+  const OFFSTAGE = 'position:fixed;left:-10000px;top:0';
+  /**
+   * The page is `color-scheme: dark` (`Access.astro` is fixed dark) and GSI's
+   * iframe document is light. When the two disagree Chrome paints the iframe
+   * on an OPAQUE canvas, so a white 328x44 box framed Google's dark button
+   * (measured in the owner's Chrome 2026-11-16; `light` on the host removes it).
+   */
+  const SCHEME = 'light';
+
+  const container = document.getElementById('one-tap');
+  const clientId = container?.dataset.clientId ?? '';
+  const errorUrl = container?.dataset.errorUrl ?? '';
+  const locale = container?.dataset.locale === 'en' ? 'en' : 'es';
+  // Already validated on the server; re-checked with the same function because it
+  // ends in a navigation.
+  const next = internalPath(container?.dataset.next, '/studio');
+
+  /** The same navigation the social callback ends in, so a failure looks the same. */
+  function fail(code: string) {
+    const target = new URL(errorUrl, window.location.origin);
+    target.searchParams.set('error', code);
+    window.location.assign(target.pathname + target.search);
+  }
+
+  async function onCredential(response: Credential) {
+    if (!response.credential) return;
+    let code = 'one_tap';
+    try {
+      const res = await fetch(CALLBACK, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ idToken: response.credential, callbackURL: next }),
+        credentials: 'same-origin',
+      });
+      const body = (await res.json().catch(() => null)) as {
+        token?: string;
+        message?: string;
+        code?: string;
+        error?: string;
+      } | null;
+      // `{ error }` with a 200 is the plugin's «email not available in token».
+      if (res.ok && body?.token) {
+        window.location.assign(next);
+        return;
+      }
+      const said = body?.message ?? body?.error ?? body?.code;
+      if (said) code = said.trim().split(/\s+/).join('_').slice(0, 100);
+    } catch {
+      // Network failure: the generic code.
+    }
+    fail(code);
+  }
+
+  function start() {
+    const gsi = (window as unknown as { google?: Gsi }).google;
+    if (!gsi) return;
+    gsi.accounts.id.initialize({
+      client_id: clientId,
+      callback: onCredential,
+      // Off: sign-out goes through `pages/salir.ts`, not through Better Auth's
+      // client, so Google is never told to stop auto-selecting. With it on,
+      // «Salir» would sign the same person straight back in.
+      auto_select: false,
+      cancel_on_tap_outside: true,
+      context: 'signin',
+      use_fedcm_for_prompt: true,
+      itp_support: true,
+    });
+    gsi.accounts.id.prompt();
+    renderGoogleButton(gsi);
+  }
+
+  /**
+   * Google's button in place of ours, personalised with the Google account in
+   * the browser. Ours stays until Google's iframe exists: never a screen with
+   * neither, never both.
+   */
+  function renderGoogleButton(gsi: Gsi) {
+    const ours = document.querySelector<HTMLFormElement>(
+      'form[data-access-form][data-provider="google"]',
+    );
+    if (!ours) return;
+    const host = document.createElement('div');
+    host.className = 'flex w-full justify-center';
+    // Off stage and unreachable, but RENDERED: GSI never personalises inside a
+    // `hidden` or `visibility: hidden` container (measured 2026-11-16).
+    host.style.cssText = `${OFFSTAGE};color-scheme:${SCHEME}`;
+    host.inert = true;
+    host.setAttribute('aria-hidden', 'true');
+    ours.before(host);
+    // Only the PERSONALISED button replaces ours. GSI always paints a generic
+    // «Continue with Google» plus a 0x0 iframe, and sizes that iframe only once
+    // Google has an account to show (and the origin is authorised). Measured in
+    // stg 2026-11-16 with no Google session: the iframe stayed 0x0, `gsi/status`
+    // answered 403, and the generic button did nothing when pressed (FedCM:
+    // «accounts list is empty»). Swapping on the iframe merely EXISTING hid our
+    // working redirect behind that dead button.
+    const personalised = () => {
+      const frame = host.querySelector('iframe');
+      return frame !== null && Number.parseFloat(frame.style.height) > 0;
+    };
+    const swap = () => {
+      if (!personalised()) return false;
+      host.style.cssText = `color-scheme:${SCHEME}`;
+      host.removeAttribute('aria-hidden');
+      host.inert = false;
+      ours.hidden = true;
+      return true;
+    };
+    const observer = new MutationObserver(() => {
+      if (swap()) observer.disconnect();
+    });
+    // `attributes`: GSI sizes the iframe by rewriting its `style`.
+    observer.observe(host, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['style'],
+    });
+    const dark = document.documentElement.classList.contains('dark');
+    const width = Math.round(ours.getBoundingClientRect().width);
+    gsi.accounts.id.renderButton(host, {
+      type: 'standard',
+      theme: dark ? 'filled_black' : 'outline',
+      size: 'large',
+      text: 'continue_with',
+      shape: 'rectangular',
+      logo_alignment: 'left',
+      locale,
+      // GSI accepts 200–400 px.
+      width: Math.max(200, Math.min(400, width)),
+    });
+    if (swap()) observer.disconnect();
+  }
+
+  let loading = false;
+
+  /** `localStorage` itself can throw on access (Safari in private mode). */
+  function storage(): Storage | undefined {
+    try {
+      return window.localStorage;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Loads Google's script, once, and only if the visitor has accepted the cookie
+   * banner. Loading it sends Google the IP and the User-Agent, so without that
+   * `ae-consent` = `granted` the script is never requested and only the normal
+   * Google button below is on the page.
+   */
+  function loadIfConsented() {
+    if (loading || !readConsent(storage())) return;
+    loading = true;
+    const script = document.createElement('script');
+    script.src = GSI_SRC;
+    script.async = true;
+    script.defer = true;
+    script.onload = start;
+    // Blocked or offline: the button below keeps working, so say nothing.
+    document.head.appendChild(script);
+  }
+
+  if (container && clientId) {
+    loadIfConsented();
+    // Accepting while this page is open (the banner's own event, or the answer
+    // changing in another tab) loads it then. Withdrawing needs no listener: an
+    // already loaded script is not unloaded, it ends with this page, and the
+    // next visit finds the refusal and never requests it.
+    document.addEventListener(CONSENT_EVENT, loadIfConsented);
+    window.addEventListener('storage', (event) => {
+      if (event.key === CONSENT_KEY) loadIfConsented();
+    });
+  }
+</script>

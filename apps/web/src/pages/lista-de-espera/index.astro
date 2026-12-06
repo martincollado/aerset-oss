@@ -1,0 +1,81 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import WaitlistPage from '@/components/public/WaitlistPage.astro';
+import Public from '@/layouts/Public.astro';
+import { localizedPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+import { runWaitlist } from '@/lib/waitlist-form';
+
+/**
+ * «Deja tu correo y te avisamos al abrir plazas.» Issue #155.
+ *
+ * An HTML form that posts to its own page and redirects (PRG), like every
+ * mutation in this repository: it works with no JavaScript, `checkOrigin` is
+ * still on and a `POST` without a correct `Origin` gets a 403.
+ *
+ * ## shadcnblocks was searched and ruled out, with a reason
+ *
+ * `pnpm dlx shadcn@latest search @shadcnblocks -q waitlist` returns three
+ * blocks (`waitlist1`, `waitlist2`, `waitlist3`) and none of them works here:
+ *
+ *  - **All three bring invented social proof** — six stock avatars and a
+ *    «+1000 people already joined». `DESIGN.md` forbids it explicitly («no
+ *    fake testimonials, no invented customer counts»), and deleting it leaves
+ *    the block reduced to a field and a button.
+ *  - `waitlist1` depends on `ui.aceternity.com` (a third-party registry) for an
+ *    animated background, which the site's CSP would not let load anyway.
+ *  - All three are React components with the form state in memory. Here the
+ *    form is plain HTML on purpose; mounting an island that did a `fetch` would
+ *    be a second mutation pattern on the public site.
+ *
+ * What is taken from them is the composition, which is what a block contributes:
+ * label → short headline → one sentence → a single field with its button beside.
+ *
+ * ## Why the field is NOT `type="email"` and carries no `required`
+ *
+ * A written rule of this repository: native validation blocks the WHOLE SUBMIT
+ * and silently. Here the price would be lower than on the MIR form —there is
+ * only one field—, but the remedy is the same and costs nothing: the API
+ * validates, answers with a message and the page paints it keeping what had
+ * been typed. The same with the checkbox: `required` would be checked by the
+ * browser, and a `curl` skips it — so the server checks it.
+ *
+ * ## What moved on 2026-08-21, and what did not
+ *
+ * The copy went to `lib/i18n/{es,en}.ts` and the markup to
+ * `components/public/WaitlistPage.astro`, **both without editing a word**; the
+ * work went to `lib/waitlist-form.ts`, so the two addresses of this page do the
+ * same thing rather than nearly the same thing. What stayed here is the only
+ * thing a route cannot delegate: `Astro.redirect` has to be RETURNED by the
+ * page, which is what makes the PRG a PRG.
+ *
+ * Spanish carries no prefix, so this address is the one it has always been.
+ */
+export const prerender = false;
+
+const here = '/lista-de-espera';
+const t = copyFor('es', 'waitlist');
+const outcome = await runWaitlist(Astro, 'es');
+if (outcome.redirect) return outcome.redirect;
+---
+
+<Public
+  title={t.title}
+  description={t.description}
+  alternates={[
+    {
+      locale: 'es',
+      href: new URL(localizedPath('es', here), Astro.site ?? Astro.url).href,
+      isDefault: true,
+    },
+    { locale: 'en', href: new URL(localizedPath('en', here), Astro.site ?? Astro.url).href },
+  ]}
+>
+  <WaitlistPage
+    locale="es"
+    policy={outcome.policy}
+    error={outcome.error}
+    typed={outcome.typed}
+    done={outcome.done}
+  />
+</Public>

@@ -1,0 +1,159 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { buttonVariants } from '@/components/ui/button';
+import { MERIDIAN_DEFAULTS } from '@/lib/meridian-canvas';
+
+/**
+ * A framed marketing action inside a static `.astro`: the Meridian kit's pill,
+ * drawn around a REAL `<a>`, with no React instance behind it.
+ *
+ * ## Why this exists (wave 78, 2026-09-12; the finding is wave 77's)
+ *
+ * `<Button asChild>` inside an `.astro` WITHOUT a `client:` directive does not
+ * do what it is written to do, and it fails two different ways depending on the
+ * variant:
+ *
+ *   - **`ghost` / `link`** take the branch that mounts radix's `Slot.Root`. In
+ *     an island that is not hydrated the children arriving from an `.astro` are
+ *     not React elements, so `Slot` has nobody to clone the class onto and the
+ *     server ships **a BARE `<a>`, without a single class**. Measured on
+ *     `/precios`: the un-chosen half of the billing switcher — the one wave 75
+ *     framed on purpose — was served as body text.
+ *   - **`default` / `secondary` / `destructive`** take the Meridian branch,
+ *     which ignores `asChild` altogether and renders its own `<button>`. What
+ *     ships is `<button><span><a href>…</a></span></button>`: framed, yes, but
+ *     an interactive element nested inside another one — invalid HTML, TWO tab
+ *     stops for one action, and the `<button>` half does nothing when clicked.
+ *     That is the shape wave 77 blessed, and it is only half right.
+ *
+ * Neither is fixable at the call site, so the call site stops asking React for
+ * a link it cannot render: this component writes the same classes the kit
+ * writes and puts them where they belong, on the anchor.
+ *
+ * ## No ring, and that is a decision, not an omission
+ *
+ * The kit's animated chrome ring is a WebGL canvas driven by
+ * `useMeridianCanvas`: no hydration, no shader. The un-hydrated `<Button>` these
+ * call sites used served the canvas as an empty element, so the pill had NO ring
+ * either — which is why this renders **pixel for pixel what they were already
+ * getting**, wrapper and padding included.
+ *
+ * The kit's CSS fall-back (`meridian-fallback-silver`) was tried and rejected:
+ * it carries two rainbow bleed bands, and `MERIDIAN_THEMES` sets
+ * `rainbowScale: 0` for every theme precisely because —`DESIGN.md`— the colour
+ * iris made the ring read as noise. Painting it on ten actions would put back,
+ * in CSS, what the shader deliberately took out.
+ *
+ * ## `client:visible` is NOT the cure, and that is measured
+ *
+ * Wave 77 concluded the bare anchor only happens without a `client:` directive.
+ * It happens WITH one too: the server render is un-hydrated by definition, so
+ * `/` was serving its closing secondary CTA as `<astro-slot><a
+ * href="/precios">Ver precios</a></astro-slot>` — no class — and hydration does
+ * not repair it, because after hydration the child is still the same non-React
+ * node. So every `asChild` in an `.astro` came here, directive or not.
+ *
+ * ## What it costs
+ *
+ * The shader. `<Button client:visible asChild>` ships a hydrated island to draw
+ * a ring around a link it cannot render properly; this ships none. Use
+ * `<Button client:visible>` where the action really is a `<button>` and the
+ * shader is worth an island — never to wrap a link.
+ */
+interface Props {
+  href: string;
+  /**
+   * `default` = dark orb, `secondary` = light classic, `ghost` = the quiet
+   * level. `ghost` carries `border-control-border` on its own: wave 75 measured
+   * that the kit's ghost is `border-transparent`, i.e. an action written as a
+   * word, and rule (b) of the hierarchy says anything that goes somewhere is
+   * framed. Baked in here rather than asked of every call site — a frame you
+   * have to remember is a frame somebody forgets.
+   */
+  variant?: 'default' | 'secondary' | 'ghost';
+  size?: 'xs' | 'sm' | 'default' | 'lg';
+  /** `_blank` pairs with `rel="noopener"`, as the hierarchy's `↗` announces. */
+  target?: string;
+  rel?: string;
+  class?: string;
+  'aria-label'?: string;
+  /**
+   * Fill the column instead of hugging the label (owner, 2026-10-01: widths are
+   * the container's, and actions are 100 % wide on a phone). `always` fills at
+   * every size — an action inside a card's column —; `phone` fills below `sm`
+   * and hugs from there up. It has to reach the WRAPPER: the anchor's own
+   * `w-full` is lost inside a `w-fit` frame.
+   */
+  wide?: 'always' | 'phone';
+}
+
+const {
+  href,
+  variant = 'default',
+  size = 'default',
+  target,
+  rel,
+  class: className = '',
+  'aria-label': ariaLabel,
+  wide,
+} = Astro.props;
+
+const frameWidth =
+  wide === 'always'
+    ? 'flex w-full'
+    : wide === 'phone'
+      ? 'flex w-full sm:inline-flex sm:w-fit'
+      : 'inline-flex w-fit';
+const fill = wide === 'always' ? 'w-full' : wide === 'phone' ? 'w-full sm:w-auto' : '';
+
+// The same remap the kit does: `secondary` on the dark surface IS the light
+// classic pill, so it resolves to `default` on the light surface. Kept here and
+// not guessed — a second spelling of this rule is a second thing to keep in
+// sync.
+const surface = variant === 'secondary' ? 'light' : 'dark';
+const surfaceClass =
+  variant === 'secondary' ? 'meridian-default-surface-light' : 'meridian-default-surface';
+const borderWidth = MERIDIAN_DEFAULTS[surface].borderWidth;
+
+// `ghost` has no interior in the kit either, so it needs no wrapper at all: it
+// is the anchor and nothing else.
+const quiet = variant === 'ghost';
+const pill = quiet
+  ? `${buttonVariants({ variant: 'ghost', size })} border-control-border ${fill} ${className}`
+  : `${buttonVariants({ variant: 'default', size })} ${surfaceClass} ${fill} ${className}`;
+---
+
+{
+  quiet ? (
+    <a
+      href={href}
+      target={target}
+      rel={target === '_blank' && !rel ? 'noopener' : rel}
+      aria-label={ariaLabel}
+      data-slot="button"
+      data-variant={variant}
+      data-size={size}
+      class={pill}
+    >
+      <slot />
+    </a>
+  ) : (
+    <div
+      class={`relative ${frameWidth} rounded-full`}
+      style={`padding: ${borderWidth}px`}
+    >
+      <a
+        href={href}
+        target={target}
+        rel={target === '_blank' && !rel ? 'noopener' : rel}
+        aria-label={ariaLabel}
+        data-slot="button"
+        data-variant={variant}
+        data-size={size}
+        class={pill}
+      >
+        <span class="relative z-10"><slot /></span>
+      </a>
+    </div>
+  )
+}

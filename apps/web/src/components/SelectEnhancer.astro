@@ -1,0 +1,434 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Turns every `<select>` on the page into a dropdown wearing our own style.
+ *
+ * ## Why this needs a component and not just CSS
+ *
+ * `appearance: none` strips the chrome off the closed box, and we already did
+ * that. What CSS cannot touch is the OPEN list: macOS — and Windows, and
+ * Android — paints it with the OS widget, with its rounded corners, its
+ * typography and its selection blue. Whatever you declare on `option` is
+ * ignored. That is what looked like "the system's style, not ours".
+ *
+ * The only way out is not to use the native list: a button and a list of our own.
+ *
+ * ## It wraps, it does not replace
+ *
+ * The native `<select>` STAYS in the DOM and remains the source of truth. It is
+ * hidden visually and our UI writes into it. Which means:
+ *
+ *   · With no JavaScript the native dropdown still works. Ugly, but working —
+ *     and studio mutations are forms POSTing to their own page, so a broken
+ *     select would be a broken form.
+ *   · None of the fifteen existing `<select>` call sites need touching, nor do
+ *     the ones added tomorrow.
+ *   · `change` is dispatched on the native select, so any listener that already
+ *     existed keeps working without knowing anything happened.
+ *
+ * It skips `data-no-enhance` and anything with an `<optgroup>`: groups need
+ * different listbox semantics, and a correct native one beats a half-done
+ * custom one.
+ *
+ * ## Known constraint
+ *
+ * The list is absolutely positioned inside the wrapper, so an ancestor with
+ * `overflow` other than `visible` would clip it. No select sits inside one
+ * today; putting one inside a scrollable table would need a fixed-position
+ * layer instead.
+ */
+---
+
+<script>
+  const OPEN_KEYS = ['ArrowDown', 'ArrowUp', 'Enter', ' ', 'Home', 'End'];
+
+  // One open dropdown per page, and one document listener. With one listener per
+  // select there were fifteen in the studio, and view transitions left them
+  // alive pointing at nodes that had already been swapped out.
+  let openList: HTMLElement | null = null;
+  let openClose: ((focusButton?: boolean) => void) | null = null;
+  let openReposition: (() => void) | null = null;
+
+  function closeOpenList(focusButton = false) {
+    openClose?.(focusButton);
+  }
+
+  document.addEventListener('mousedown', (e) => {
+    if (openList && !openList.closest('.mc-select')?.contains(e.target as Node)) {
+      closeOpenList();
+    }
+  });
+
+  // Whether to open upwards or downwards expires the moment the page moves.
+  // Without this, scrolling with the list open left it detached from its field
+  // or hanging off the screen. It repositions rather than closing: closing on
+  // the `scrollIntoView` that opening itself performs would be a race.
+  const reposition = () => openReposition?.();
+  window.addEventListener('scroll', reposition, { passive: true });
+  window.addEventListener('resize', reposition);
+
+  function enhance(select: HTMLSelectElement) {
+    if (select.dataset.enhanced === '1') return;
+    if (select.multiple || select.querySelector('optgroup')) return;
+    select.dataset.enhanced = '1';
+
+    const wrap = document.createElement('div');
+    // The select's classes are COPIED onto the wrapper because the wrapper now
+    // occupies its box. Fields in this repo are styled by element selector, so a
+    // class on a `<select>` is always layout — `flex-1`, `sm:w-auto` — and
+    // leaving it on the hidden element would lose it.
+    wrap.className = ['mc-select', select.className].filter(Boolean).join(' ');
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'mc-select-button';
+    button.setAttribute('aria-haspopup', 'listbox');
+    button.setAttribute('aria-expanded', 'false');
+    if (select.disabled) button.disabled = true;
+
+    // The label lives in its own `<span>` so it can be truncated with an
+    // ellipsis. Without it a long option stretches the field, and a cramped
+    // field — a shoot's status select shares its row with a button — shrinks
+    // until there is no text left.
+    const label = document.createElement('span');
+    label.className = 'mc-select-label';
+    button.append(label);
+    // The `<select>` leaves the tab order but is still submitted: `disabled`
+    // would drop it from the form, `tabindex=-1` does not.
+    select.tabIndex = -1;
+
+    const list = document.createElement('ul');
+    list.className = 'mc-select-list';
+    list.setAttribute('role', 'listbox');
+    list.hidden = true;
+
+    const id = select.id || `sel-${Math.random().toString(36).slice(2, 9)}`;
+    list.id = `${id}-list`;
+    button.setAttribute('aria-controls', list.id);
+    // Accessible name: if the select has one, the button inherits it.
+    const labelled = select.getAttribute('aria-label')
+      ?? document.querySelector(`label[for="${select.id}"]`)?.textContent?.trim();
+    if (labelled) button.setAttribute('aria-label', labelled);
+
+    const options = [...select.options];
+    options.forEach((opt, i) => {
+      const li = document.createElement('li');
+      li.className = 'mc-select-option';
+      li.id = `${list.id}-${i}`;
+      li.setAttribute('role', 'option');
+      li.dataset.index = String(i);
+      li.textContent = opt.textContent;
+      if (opt.disabled) li.setAttribute('aria-disabled', 'true');
+      list.append(li);
+    });
+
+    select.parentNode?.insertBefore(wrap, select);
+    wrap.append(button, select, list);
+
+    let active = select.selectedIndex < 0 ? 0 : select.selectedIndex;
+
+    function paint() {
+      const opt = options[select.selectedIndex];
+      // A select with no selection shows its first text, like the native one.
+      label.textContent = opt?.textContent ?? options[0]?.textContent ?? '';
+      list.querySelectorAll<HTMLElement>('.mc-select-option').forEach((li, i) => {
+        li.setAttribute('aria-selected', String(i === select.selectedIndex));
+        li.classList.toggle('is-active', i === active);
+      });
+      const activeEl = list.children[active];
+      if (activeEl) button.setAttribute('aria-activedescendant', activeEl.id);
+    }
+
+    // Measured with the list already visible: hidden it has no height to read.
+    // It only flips when there IS room above — when it fits nowhere, downwards,
+    // which is where people expect to find it.
+    function place() {
+      if (list.hidden) return;
+      list.classList.remove('is-above');
+      const box = button.getBoundingClientRect();
+      const height = list.offsetHeight;
+      if (box.bottom + height > window.innerHeight - 8 && box.top - height > 8) {
+        list.classList.add('is-above');
+      }
+    }
+
+    function open() {
+      if (button.disabled) return;
+      closeOpenList();
+      list.hidden = false;
+      button.setAttribute('aria-expanded', 'true');
+      active = select.selectedIndex < 0 ? 0 : select.selectedIndex;
+      paint();
+      place();
+      (list.children[active] as HTMLElement | undefined)?.scrollIntoView({ block: 'nearest' });
+      openList = list;
+      openClose = close;
+      openReposition = place;
+    }
+
+    function close(focusButton = true) {
+      list.hidden = true;
+      list.classList.remove('is-above');
+      button.setAttribute('aria-expanded', 'false');
+      if (openList === list) { openList = null; openClose = null; openReposition = null; }
+      if (focusButton) button.focus();
+    }
+
+    function commit(index: number) {
+      if (index < 0 || index >= options.length || options[index].disabled) return;
+      select.selectedIndex = index;
+      // `bubbles: true` on purpose: some listeners are bound to containers, not
+      // to the select itself.
+      select.dispatchEvent(new Event('input', { bubbles: true }));
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      paint();
+      close();
+    }
+
+    function move(delta: number) {
+      let next = active;
+      for (let i = 0; i < options.length; i++) {
+        next = (next + delta + options.length) % options.length;
+        if (!options[next].disabled) break;
+      }
+      active = next;
+      paint();
+      (list.children[active] as HTMLElement | undefined)?.scrollIntoView({ block: 'nearest' });
+    }
+
+    button.addEventListener('click', () => (list.hidden ? open() : close()));
+
+    button.addEventListener('keydown', (e) => {
+      if (!OPEN_KEYS.includes(e.key)) return;
+      e.preventDefault();
+      if (list.hidden) {
+        open();
+        if (e.key === 'Home') { active = 0; paint(); }
+        if (e.key === 'End') { active = options.length - 1; paint(); }
+        return;
+      }
+      if (e.key === 'ArrowDown') move(1);
+      else if (e.key === 'ArrowUp') move(-1);
+      else if (e.key === 'Home') { active = 0; paint(); }
+      else if (e.key === 'End') { active = options.length - 1; paint(); }
+      else commit(active);
+    });
+
+    button.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !list.hidden) { e.preventDefault(); close(); }
+      // Tab leaves the control: the list cannot stay open over whatever just
+      // took focus. No `preventDefault`, so the Tab carries on its way.
+      if (e.key === 'Tab' && !list.hidden) close(false);
+      // Type-ahead, like the native one: pressing "m" jumps to Mavic.
+      if (e.key.length === 1 && /\S/.test(e.key) && !e.metaKey && !e.ctrlKey) {
+        const from = list.hidden ? select.selectedIndex : active;
+        const needle = e.key.toLowerCase();
+        for (let i = 1; i <= options.length; i++) {
+          const j = (from + i + options.length) % options.length;
+          if (!options[j].disabled && options[j].textContent?.trim().toLowerCase().startsWith(needle)) {
+            if (list.hidden) commit(j);
+            else { active = j; paint(); }
+            break;
+          }
+        }
+      }
+    });
+
+    list.addEventListener('click', (e) => {
+      const li = (e.target as HTMLElement).closest<HTMLElement>('.mc-select-option');
+      if (li?.dataset.index) commit(Number(li.dataset.index));
+    });
+
+    list.addEventListener('mousemove', (e) => {
+      const li = (e.target as HTMLElement).closest<HTMLElement>('.mc-select-option');
+      if (li?.dataset.index) { active = Number(li.dataset.index); paint(); }
+    });
+
+    // If anything changes the select from code the button has to follow, or it
+    // lies about the value that will be submitted. And `select.value = x` fires
+    // NO event, so listening for `change` is not enough: some pages fill fields
+    // from a chosen profile (equipo/index.astro writes into `category` and
+    // `eas_class` that way) and the button would keep showing the old label.
+    // Hence intercepting the two properties that actually move the selection.
+    select.addEventListener('change', paint);
+
+    for (const prop of ['value', 'selectedIndex'] as const) {
+      const desc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, prop);
+      if (!desc?.set || !desc.get) continue;
+      const { get, set } = desc;
+      Object.defineProperty(select, prop, {
+        configurable: true,
+        get() { return get.call(this); },
+        set(v) { set.call(this, v); paint(); },
+      });
+    }
+
+    // A form `reset` restores the defaults without going through those setters,
+    // and it does so AFTER the event — hence the deferral.
+    select.form?.addEventListener('reset', () => setTimeout(paint, 0));
+
+    paint();
+  }
+
+  function enhanceAll() {
+    document
+      .querySelectorAll<HTMLSelectElement>('select:not([data-no-enhance])')
+      .forEach(enhance);
+  }
+
+  enhanceAll();
+  // With view transitions Astro does not reload the page, so without this the
+  // selects on the next screen would stay native.
+  document.addEventListener('astro:page-load', enhanceAll);
+</script>
+
+<style is:global>
+  /* No `width: 100%` on purpose. A block `<div>` already fills its container,
+     which is what `select { width: 100% }` did; declaring it here would beat a
+     utility copied off the select (`sm:w-auto`) and break the one case where the
+     field is a flex item. The button does go to 100% of the wrapper. */
+  .mc-select {
+    position: relative;
+  }
+
+  /* The native one stays in the form and keeps being submitted: it is only
+     hidden. No `display: none`, no `disabled` — both would drop it. */
+  .mc-select > select {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .mc-select-button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    min-height: 40px;
+    background: var(--background);
+    border: 1px solid var(--border);
+    border-radius: 0;
+    color: var(--foreground);
+    font-family: var(--font-mono);
+    /* 16px: below that iOS zooms on focus. Same reason as the inputs — see
+       global.css. */
+    font-size: 16px;
+    text-align: left;
+    padding: 9px 11px;
+    cursor: pointer;
+    /* A native select never goes below a minimum width of its own; ours could,
+       until there was no label left. */
+    min-width: 6ch;
+  }
+
+  /* ADR-058: the chosen option WRAPS instead of ending in «…». A select whose
+     value is cut is a select whose value nobody can read without opening it,
+     and the button grows a line before it hides a word. */
+  .mc-select-label {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .mc-select-button::after {
+    content: '';
+    flex: none;
+    width: 12px;
+    height: 12px;
+    background: var(--select-chevron) center / 12px 12px no-repeat;
+  }
+
+  .mc-select-button:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+
+  .mc-select-button[aria-expanded='true'] {
+    border-color: var(--foreground);
+  }
+
+  .mc-select-button:disabled {
+    color: var(--muted-foreground);
+    cursor: not-allowed;
+  }
+
+  .mc-select-list {
+    position: absolute;
+    z-index: 40;
+    top: calc(100% - 1px);
+    left: 0;
+    right: 0;
+    max-height: 15rem;
+    overflow-y: auto;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    background: var(--background);
+    border: 1px solid var(--foreground);
+    border-radius: 0;
+    /* Square and plain: the system bar is rounded and translucent, which is
+       exactly what we are getting out of the way. */
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+
+  .mc-select-list::-webkit-scrollbar {
+    width: 10px;
+  }
+
+  .mc-select-list::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .mc-select-list::-webkit-scrollbar-thumb {
+    background: var(--border);
+    border-radius: 0;
+  }
+
+  /* A select at the end of a form opened its list off-screen and forced the page
+     to scroll to pick anything. The native one flips it; so does this. */
+  .mc-select-list.is-above {
+    top: auto;
+    bottom: calc(100% - 1px);
+  }
+
+  .mc-select-option {
+    padding: 9px 11px;
+    font-family: var(--font-mono);
+    font-size: 15px;
+    color: var(--muted-foreground);
+    cursor: pointer;
+  }
+
+  .mc-select-option[aria-selected='true'] {
+    color: var(--foreground);
+    font-weight: 500;
+  }
+
+  .mc-select-option[aria-selected='true']::before {
+    content: '· ';
+  }
+
+  .mc-select-option[aria-disabled='true'] {
+    color: var(--muted-foreground);
+    cursor: not-allowed;
+  }
+
+  /* Keyboard and mouse highlight share ONE style: if keyboard focus were painted
+     differently, arrowing through would look like nothing was happening.
+     It comes last, with the combined selector spelled out, because it must beat
+     `[aria-selected]` — on opening, the active option is the one already chosen,
+     and with `[aria-selected]` winning on source order that row came out black
+     on black, an empty gap where the current value should be. */
+  .mc-select-option.is-active,
+  .mc-select-option.is-active[aria-selected='true'] {
+    background: var(--foreground);
+    color: var(--background);
+  }
+</style>

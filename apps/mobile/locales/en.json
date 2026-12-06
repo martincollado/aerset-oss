@@ -1,0 +1,16 @@
+{
+  "ios": {
+    "CFBundleDisplayName": "Aerset",
+    "NSCameraUsageDescription": "To read the QR code that links the app to your studio and the QR labels of your kit on a shoot, to take the photos of an occurrence report or of a community spot, and to record, without sound, the video of the site before take-off in Live shoot.",
+    "NSFaceIDUsageDescription": "So your studio's credential only leaves the keychain when the system recognises you as you open the app.",
+    "NSPhotoLibraryUsageDescription": "To attach a photo that is already in your camera roll to an occurrence report or a community spot, or to choose the video of the site before take-off in Live shoot.",
+    "NSLocationWhenInUseUsageDescription": "To check the point where you are against ENAIRE's UAS zones and the forecast.",
+    "NSLocationAlwaysAndWhenInUseUsageDescription": "To record the walking route to a spot with the phone in your pocket, only while you record.",
+    "NSLocationAlwaysUsageDescription": "To record the walking route to a spot with the phone in your pocket, only while you record.",
+    "NSMicrophoneUsageDescription": "So you can ask the assistant out loud during a shoot («Ask» in Live shoot) and send voice notes of up to 20 s to your crew through the tower. It only records while you hold the button: the question is turned into text to answer you, and the note is heard by your crew on that shoot.",
+    "NSSpeechRecognitionUsageDescription": "To turn into text the question you ask the assistant out loud during a shoot («Ask» in Live shoot). It only listens while you hold the button."
+  },
+  "android": {
+    "app_name": "Aerset"
+  }
+}

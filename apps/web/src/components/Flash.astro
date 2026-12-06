@@ -1,0 +1,112 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Confirmation after a POST-redirect-GET round trip.
+ *
+ * The redirect is what keeps a refresh from resubmitting the form, but it also
+ * throws away any evidence that the action worked: the page just reappears.
+ * The handler adds `?ok=<key>` and this reads it back.
+ */
+
+import type { Locale } from '@/lib/i18n';
+import { type FlashMessages, flashFor } from '@/lib/i18n/messages';
+
+interface Props {
+  /**
+   * The account's language (issue #226, phase 2), handed down by the screen.
+   *
+   * **Its default is Spanish and that is not a default standing in for a
+   * decision**: twenty screens mount this component and only eleven have been
+   * migrated. The ten that pass nothing print exactly what they printed before
+   * this parameter existed, and the day the last one lands the default can go.
+   */
+  locale?: Locale;
+}
+
+const { locale = 'es' } = Astro.props;
+
+/**
+ * The `?ok=` value the handler redirects to, and the sentence it stands for.
+ *
+ * The MAP stays here and the sentences went to the catalogue, because these
+ * left-hand values are part of a URL: `recomprobado` is written by
+ * `/studio/spots/[slug]`'s handler, and a key that drifted from it would paint
+ * nothing at all — the action worked and the page just reappears, which is the
+ * failure this component exists to prevent.
+ *
+ * Three of them carry a decision that is about WHEN to say a thing and not
+ * about how to word it, so the reasons stay here beside the mapping:
+ *
+ *   - `weighed` names no figure: the result is on the screen, below, and
+ *     repeating it here would force this message to know about thumbnails.
+ *   - `proposed` puts the condition up front — the payout arrives on approval,
+ *     not on sending, and promising it earlier sells a prize that may not come.
+ *   - `ticket` and `message` are two and not one: opening a thread and adding
+ *     to one that exists are different gestures, and confirming both alike
+ *     leaves the doubt of whether a second ticket got created by mistake.
+ *   - `recomprobado` says what HAPPENED —we asked again— and not what came out:
+ *     checking again can end at «Sin comprobar» once more if ENAIRE does not
+ *     answer, and a «Comprobado» on top of that is the claim #221 removed.
+ */
+const KEYS: Record<string, keyof FlashMessages> = {
+  saved: 'saved',
+  created: 'created',
+  updated: 'updated',
+  deleted: 'deleted',
+  permit: 'permit',
+  checklist: 'checklist',
+  equipment: 'equipment',
+  evaluated: 'evaluated',
+  published: 'published',
+  read: 'read',
+  track: 'track',
+  photo: 'photo',
+  weighed: 'weighed',
+  proposed: 'proposed',
+  created_proposed: 'createdProposed',
+  ticket: 'ticket',
+  message: 'message',
+  recomprobado: 'rechecked',
+  blocked: 'blocked',
+  unblocked: 'unblocked',
+};
+
+const copy = flashFor(locale);
+
+const key = Astro.url.searchParams.get('ok');
+const field = key ? KEYS[key] : undefined;
+/**
+ * WHAT was deleted (#310): «Eliminado» alone left the owner guessing which row
+ * went. A delete may name its object in `?que=`, and it is printed as a name in
+ * quotes after the word — capped and as text, never as markup.
+ */
+const what = key === 'deleted' ? (Astro.url.searchParams.get('que') ?? '').trim().slice(0, 80) : '';
+const message = field ? (what ? `${copy[field]}: «${what}»` : copy[field]) : null;
+---
+
+{
+  message && (
+    <p
+      class="mt-6 rounded-md border border-ok/40 bg-ok/10 p-3 font-mono text-xs uppercase tracking-wider text-ok"
+      role="status"
+      data-flash
+    >
+      {message}
+    </p>
+  )
+}
+
+{
+  message && (
+    <script is:inline>
+      {/* Drop the marker from the URL so a reload or a shared link does not
+          replay a confirmation for something that already happened. */}
+      (function () {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('ok');
+        url.searchParams.delete('que');
+        window.history.replaceState({}, '', url);
+      })();
+    </script>
+  )
+}

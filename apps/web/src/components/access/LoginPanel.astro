@@ -1,0 +1,95 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import OneTap from '@/components/access/OneTap.astro';
+import ConsentBanner from '@/components/ConsentBanner.astro';
+import SignInProviders from '@/components/SignInProviders.astro';
+import { devAuthBypassActive } from '@/lib/config';
+import { type Locale, pathIn } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+import { internalPath } from '@/lib/internal-path';
+import { oneTapOffered } from '@/lib/one-tap';
+
+interface Props {
+  locale: Locale;
+}
+const { locale } = Astro.props;
+const t = copyFor(locale, 'login');
+
+/**
+ * What goes in the slot of `Access.astro` on `/login`, in one locale.
+ *
+ * ## Why the markup lives here and not in the two routes
+ *
+ * The same shape as `PricingPage.astro`: one copy of the markup, one route per
+ * language, and the language is the only thing the routes differ in. Two copies
+ * of a form that starts an OAuth round trip is two places where the `next`
+ * validation can drift, and that parameter ends in a redirect.
+ *
+ * ## `next` has NO language prefix, and that is decision 2 of #226
+ *
+ * Whatever comes back from the provider lands in `/studio`, which is never
+ * served under a prefix: the studio's language is the person's
+ * (`user."preferredLanguage"`, migration 0096) and not the address's. So the
+ * default here is `/studio` in both locales, deliberately, and it is not an
+ * oversight of `pathIn`.
+ */
+const next = internalPath(Astro.url.searchParams.get('next'), '/studio');
+
+// Set by /entrar/google when the attempt did not even get out. The typical
+// failure is one of configuration, so it is shown as it is.
+const signInError = Astro.url.searchParams.get('error');
+
+// One verdict for the prompt AND for the cookie banner that asks about it: never
+// after a failure (a refusal must not re-offer itself into a loop), then the
+// server-side conditions of `lib/one-tap.ts`.
+const oneTap = !signInError && (await oneTapOffered(Astro));
+---
+
+{/* The sentence named only Google. With Apple and Meta (issue #228) what has
+    to be said is ANOTHER thing, and it is the one that avoids the fright: the
+    same address through any of the three is the same account. What is not
+    promised is that any provider will do — Apple's relay hides the address and
+    then it does not match, and /acceso-limitado explains that when it applies. */}
+<p class="max-w-[36ch] text-sm leading-relaxed text-muted-foreground">{t.lead}</p>
+
+{
+  signInError && (
+    <div class="border border-destructive px-3.5 py-2.5 font-mono text-[14px] uppercase tracking-[0.08em] text-destructive">
+      {/* The code comes from Better Auth and is printed as it is: it is an
+          identifier that gets searched for, and translated it names nothing. */}
+      {t.errorPrefix} {signInError}
+    </div>
+  )
+}
+
+{
+  devAuthBypassActive ? (
+    <p class="border border-border px-3.5 py-2.5 font-mono text-[14px] uppercase tracking-[0.08em] text-muted-foreground">
+      DEV_AUTH_BYPASS {t.bypassNotice}{' '}
+      <a href={next} class="text-foreground underline underline-offset-4">
+        {t.bypassCta}
+      </a>
+    </p>
+  ) : (
+    <SignInProviders next={next} verb={t.providersVerb} />
+  )
+}
+
+{/* Google One Tap: the sign-in screen only, and never after a failure — a
+    refusal must not re-offer itself into a loop. `oneTap` already folds in the
+    rest (credentials, development shortcut, live session). */}
+{!signInError && <OneTap next={next} locale={locale} offered={oneTap} />}
+
+{/* The cookie banner, HERE and not in `Access.astro`: the sign-in screen is the
+    only access screen with something to consent to (the Google prompt), so it is
+    the only one that asks. It renders when the prompt is offered OR there is an
+    analytics id, and its wording follows (`oneTap` decides whether it names the
+    prompt). Owner decision 2026-11-15, option 2. */}
+<ConsentBanner locale={locale} oneTap={oneTap} askForOneTap />
+
+<p class="font-mono text-[14px] uppercase leading-relaxed tracking-[0.08em] text-muted-foreground">
+  {t.noAccountBefore}{' '}
+  <a href={pathIn(locale, '/signup')} class="text-foreground underline underline-offset-4"
+    >{t.noAccountCta}</a
+  >
+</p>

@@ -1,0 +1,48 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import SignupPanel from '@/components/access/SignupPanel.astro';
+import Access from '@/layouts/Access.astro';
+import { localizedPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * `/en/signup` — the sign-up page in English.
+ *
+ * ## The one place where this page is more than a translation
+ *
+ * The account language is written at sign-up, from `Accept-Language`, and only
+ * when it matches a locale we serve (`databaseHooks.user.create.after`,
+ * migration 0096). So somebody who arrives here in English and creates an
+ * account is already recorded as an English reader — which is what the studio
+ * and the mails will read the day they have anything to say in English. Nothing
+ * in this file does that; it is worth writing down because it is the reason the
+ * English funnel does not dead-end at the door.
+ *
+ * ## What the beta notice links to
+ *
+ * `/lista-de-espera`, which has NOT been translated — its consent sentence is
+ * served by the API in Spanish and is the exact text stored with the row, so it
+ * is the fifth batch's problem and not this one. `pathIn` therefore leaves that
+ * link on the Spanish page rather than minting a 404.
+ */
+const t = copyFor('en', 'signup');
+const here = '/signup';
+---
+
+<Access
+  title={t.title}
+  description={t.description}
+  step={t.step}
+  headA={t.headA}
+  headB={t.headB}
+  alternates={[
+    {
+      locale: 'es',
+      href: new URL(localizedPath('es', here), Astro.site ?? Astro.url).href,
+      isDefault: true,
+    },
+    { locale: 'en', href: new URL(localizedPath('en', here), Astro.site ?? Astro.url).href },
+  ]}
+>
+  <SignupPanel locale="en" />
+</Access>

@@ -1,0 +1,504 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * The header of a shoot, the SAME on every one of its screens (#338).
+ *
+ * The owner, 2026-09-30: the record's title was the DATE, the shoot's name went
+ * in small print, «Estado», «Operador» and «Fecha y lugar» were three boxes that
+ * did not use the width, and «Equipo», «Tripulación» and «Más» sat under them
+ * with no hierarchy. And every screen of the shoot painted its own header.
+ *
+ * So, one component, three lines and one row of actions:
+ *
+ * 1. The TRAIL: Producción › Rodajes › the shoot › the screen (Breadcrumb).
+ * 2. The TITLE: the shoot's name and its project — never its date. A shoot has
+ *    no name column: what names it is its project and its place, the pair the
+ *    design template («Campaña de verano · Costa de Santander») titles it with.
+ * 3. One MONO line of facts: date · slot · point · countdown · status ·
+ *    operator. Read, not edited: each one changes from the menu.
+ * 4. ONE primary action, chosen by the shoot's MOMENT (DESIGN.md (a)): before
+ *    the day, the next step (`lib/shoot-next.ts`, the same the summary shows);
+ *    on the day, «Rodando»; after it, marking it shot, and once shot, importing
+ *    the flight. Everything else —status, date and place, operator, gear, crew,
+ *    the manual, deleting— lives in «Más», where nothing is `.btn-primary` and
+ *    the destructive entry is last, apart from the rest.
+ *
+ * Nothing the three boxes did is lost: the status changes from the menu in one
+ * press (a POST per status, handled by the summary, which sends you back to the
+ * screen you were on); date, place and project open the summary's panel; the
+ * operator, the gear and the crew are sections of «Equipo y tripulación».
+ *
+ * It carries NO numeral: every screen of the shoot numbers its own sections from
+ * `// 01` (DESIGN.md, #204), and a header that took the `01` would make every
+ * screen start at `02`.
+ */
+import ActionButton from '@/components/ActionButton.astro';
+import ActionPanel from '@/components/ActionPanel.astro';
+import Breadcrumb from '@/components/Breadcrumb.astro';
+import Flash from '@/components/Flash.astro';
+import Kicker from '@/components/Kicker.astro';
+import Notice from '@/components/Notice.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import { api, type Location, type Project, type Shoot } from '@/lib/api';
+import { formatDate } from '@/lib/dates';
+import {
+  fieldChecked,
+  fieldValue,
+  keepCurrentOption,
+  optionsIn,
+  type Submitted,
+} from '@/lib/forms';
+import { copyFor, studioFor } from '@/lib/i18n/messages';
+import { daysFromToday, shootMoment, todayInMadrid } from '@/lib/shoot-mode';
+import { nextStepFor } from '@/lib/shoot-next';
+import { shootName } from '@/lib/shoots';
+import { SHOOT_SCREENS, type ShootScreenKey, shootScreenHref } from '@/lib/studio-nav';
+
+interface Props {
+  shoot: Shoot;
+  /** The screen being looked at: its name closes the trail. */
+  screen: ShootScreenKey;
+  /** A step INSIDE that screen (the buildings, the 3D view, a letter): one more crumb. */
+  step?: string;
+  /**
+   * A failed move or delete, handed down by the summary, which handles both
+   * POSTs: its panel comes back open with the error and what was typed (#255).
+   */
+  failure?: { intent: string; error: string; submitted: Submitted | null };
+}
+
+const { shoot, screen, step, failure } = Astro.props;
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioShoot');
+const h = copy.header;
+const nav = studioFor(locale).nav;
+
+const base = shootScreenHref(shoot.id, 'resumen');
+const here = `${Astro.url.pathname}${Astro.url.search}`;
+const name = shootName(shoot);
+// The path WITHOUT the panels' parameters: where «Cerrar» goes.
+const closeHref = (() => {
+  const u = new URL(Astro.url);
+  u.searchParams.delete('mover');
+  u.searchParams.delete('borrar');
+  return `${u.pathname}${u.search}`;
+})();
+
+// The two panels of the menu (#338): moving the shoot and deleting it. They
+// live HERE, so they open on the screen you are on; their forms post to the
+// summary, which handles both. The studio's projects and locations are asked
+// only when the move panel is open.
+//
+// **And so the move panel is RENDERED only when it is open** (production,
+// 2026-10-02). It used to be painted on every screen, hidden, with its two
+// selects empty because the lists had not been asked for; «Mover el rodaje»
+// unhid it in place (the `ActionPanel` script intercepts the click), the owner
+// saved, and `project_id=""` / `location_id=""` came back as two raw 422s. With
+// no panel in the page that script lets the click through, the router fetches
+// `?mover=1#mover`, and the server paints the panel WITH its lists.
+const failed = failure?.intent ?? null;
+const error = failure?.error ?? null;
+const moveOpen = Astro.url.searchParams.has('mover') || failed === 'basics';
+const borrando = Astro.url.searchParams.has('borrar') || failed === 'delete';
+const moveSubmitted = failed === 'basics' ? (failure?.submitted ?? null) : null;
+const token = Astro.locals.session.token;
+// A list that failed is SAID, never painted as an empty select: the save goes
+// off and the panel says why (see the form).
+const lists = { failed: false };
+function failedList(): never[] {
+  lists.failed = true;
+  return [];
+}
+const [allProjects, allLocations] = moveOpen
+  ? await Promise.all([
+      api.get<Project[]>('/v1/projects', token).catch((): Project[] => failedList()),
+      api.get<Location[]>('/v1/locations', token).catch((): Location[] => failedList()),
+    ])
+  : [[] as Project[], [] as Location[]];
+// The shoot's CURRENT project and location are always an option, and the one
+// selected unless the person picked another: a select that opened on the first
+// row of a list would move the shoot to it on save.
+const projectOptions = keepCurrentOption(
+  allProjects.map((p) => [p.id, p.title] as const),
+  shoot.project_id,
+  shoot.project_title,
+);
+const locationOptions = keepCurrentOption(
+  allLocations.map((l) => [l.id, l.name] as const),
+  shoot.location_id,
+  shoot.location_name,
+);
+
+const screenEntry = SHOOT_SCREENS.find((s) => s.key === screen);
+const screenLabel = screenEntry ? nav.shootScreens[screenEntry.copy] : '';
+const trail = [
+  { label: name, href: screen === 'resumen' && !step ? undefined : base },
+  ...(screen === 'resumen' && !step
+    ? []
+    : [{ label: screenLabel, href: step ? shootScreenHref(shoot.id, screen) : undefined }]),
+  ...(step ? [{ label: step }] : []),
+];
+
+// The line of facts.
+const today = todayInMadrid();
+const days = daysFromToday(shoot.scheduled_date, today);
+const moment = shootMoment(shoot.scheduled_date, today);
+const countdown =
+  days === 0
+    ? h.today
+    : days === 1
+      ? h.tomorrow
+      : days === -1
+        ? h.yesterday
+        : days > 1
+          ? `${copy.daysToBefore}${days}${copy.daysToAfter}`
+          : `${copy.daysAgoBefore}${Math.abs(days)}${copy.daysAgoAfter}`;
+const hhmm = (t: string | null) => (t ? t.slice(0, 5) : null);
+const slot =
+  shoot.start_time && shoot.end_time
+    ? `${hhmm(shoot.start_time)}–${hhmm(shoot.end_time)}`
+    : shoot.start_time
+      ? hhmm(shoot.start_time)
+      : h.noWindow;
+// Coordinates with a POINT, in mono (DESIGN.md §3).
+const point =
+  shoot.location_lat != null && shoot.location_lon != null
+    ? `${shoot.location_lat.toFixed(4)}, ${shoot.location_lon.toFixed(4)}`
+    : h.noPoint;
+const statuses = optionsIn('shootStatuses', locale);
+const statusLabel = statuses.find(([v]) => v === shoot.status)?.[1] ?? shoot.status;
+const operator = shoot.operator_name ?? copy.facts.ownOperator;
+const facts = [
+  formatDate(`${shoot.scheduled_date}T00:00:00`, 'weekdayDayMonthYear', locale),
+  shoot.is_night ? `${slot} · ${copy.summary.skyNight}` : slot,
+  point,
+  countdown,
+  statusLabel,
+  operator,
+];
+
+// The ONE action, by the moment.
+const closed = shoot.status === 'CANCELLED';
+const shot = shoot.status === 'DONE';
+type Primary =
+  | { kind: 'link'; href: string; label: string; glyph: string; noPrefetch?: boolean }
+  | { kind: 'status'; status: string; label: string }
+  | null;
+const primary: Primary = closed
+  ? null
+  : shot
+    ? { kind: 'link', href: '/studio/vuelos/importar', label: h.actions.logFlight, glyph: '→' }
+    : moment === 'today' && screen !== 'rodando'
+      ? {
+          kind: 'link',
+          href: shootScreenHref(shoot.id, 'rodando'),
+          label: h.actions.onAir,
+          glyph: '→',
+        }
+      : moment !== 'before'
+        ? { kind: 'status', status: 'DONE', label: h.actions.markShot }
+        : (() => {
+            const next = nextStepFor(shoot, copy.next);
+            return { kind: 'link', href: next.href, label: next.cta, glyph: next.glyph };
+          })();
+---
+
+<header class="border-border border-b pb-6" data-shoot-header>
+  <Breadcrumb section="rodajes" trail={trail} />
+
+  <div class="mt-4 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+    <div class="min-w-0 flex-[1_1_28rem]">
+      <Kicker label={screenLabel} />
+      <h1 class="font-display mt-2 text-3xl tracking-tight text-balance md:text-4xl">
+        {shoot.project_title}<span class="text-muted-foreground"> · </span>{shoot.location_name}
+      </h1>
+      <ul
+        aria-label={h.metaLabel}
+        class="text-meta text-muted-foreground mt-3 flex flex-wrap items-center gap-x-2 gap-y-1"
+      >
+        {
+          facts.map((f, i) => (
+            <li class="flex items-center gap-x-2 whitespace-nowrap">
+              {i > 0 && <span aria-hidden="true">·</span>}
+              <span class={i === 3 || i === 4 ? 'text-foreground' : undefined}>{f}</span>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+
+    <div class="flex shrink-0 flex-wrap items-center gap-2">
+      {
+        primary?.kind === 'link' && (
+          <a href={primary.href} class={studioButtonVariants()}>
+            {primary.label} <span aria-hidden="true">{primary.glyph}</span>
+          </a>
+        )
+      }
+      {
+        primary?.kind === 'status' && (
+          <form method="POST" action={base}>
+            <input type="hidden" name="intent" value="status" />
+            <input type="hidden" name="status" value={primary.status} />
+            <input type="hidden" name="next" value={here} />
+            <button type="submit" class={studioButtonVariants()}>
+              {primary.label}
+            </button>
+          </form>
+        )
+      }
+
+      {/* «Más». A `<details>` and not a Radix menu: this is a `.astro` file, and
+          Radix composed from Astro is an antipattern of DESIGN.md §8. It works
+          with JavaScript off; the script below only closes it on Esc and on an
+          outside click. */}
+      <details class="relative" data-shoot-more>
+        <summary
+          class={`${studioButtonVariants({ variant: 'outline' })} list-none [&::-webkit-details-marker]:hidden`}
+          aria-label={copy.facts.moreLabel}
+        >
+          {copy.facts.more}
+          <svg aria-hidden="true" viewBox="0 0 16 16" class="size-3">
+            <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"></path>
+          </svg>
+        </summary>
+        <div
+          class="border-border bg-popover text-popover-foreground absolute right-0 z-40 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-md border p-1 shadow-lg"
+        >
+          <p class="text-meta text-muted-foreground px-3 pt-2 pb-1">{h.menu.statusLabel}</p>
+          <ul>
+            {
+              statuses.map(([value, label]) => (
+                <li>
+                  <form method="POST" action={base}>
+                    <input type="hidden" name="intent" value="status" />
+                    <input type="hidden" name="status" value={value} />
+                    <input type="hidden" name="next" value={here} />
+                    <button
+                      type="submit"
+                      aria-pressed={value === shoot.status ? 'true' : 'false'}
+                      disabled={value === shoot.status}
+                      class="shoot-menu-item w-full disabled:cursor-default"
+                    >
+                      <span class="w-4 shrink-0" aria-hidden="true">
+                        {value === shoot.status ? '✓' : ''}
+                      </span>
+                      <span class="min-w-0 flex-1 text-left">{label}</span>
+                      {value === shoot.status && (
+                        <span class="text-meta-xs text-muted-foreground">{h.menu.current}</span>
+                      )}
+                    </button>
+                  </form>
+                </li>
+              ))
+            }
+          </ul>
+          <hr class="border-border my-1" />
+          <ul>
+            <li>
+              <ActionButton panel="mover" label={h.menu.move} open={moveOpen} bare class="shoot-menu-item">
+                <span class="w-4 shrink-0" aria-hidden="true"></span>
+                <span class="min-w-0 flex-1">{h.menu.move}</span>
+              </ActionButton>
+            </li>
+            <li>
+              <a href={`${shootScreenHref(shoot.id, 'equipo')}#equipo`} class="shoot-menu-item">
+                <span class="w-4 shrink-0" aria-hidden="true"></span>
+                <span class="min-w-0 flex-1">{h.menu.gear}</span>
+                <span aria-hidden="true">→</span>
+              </a>
+            </li>
+            <li>
+              <a href={`${shootScreenHref(shoot.id, 'equipo')}#tripulacion`} class="shoot-menu-item">
+                <span class="w-4 shrink-0" aria-hidden="true"></span>
+                <span class="min-w-0 flex-1">{h.menu.crew}</span>
+                <span aria-hidden="true">→</span>
+              </a>
+            </li>
+            <li>
+              <a href={`${shootScreenHref(shoot.id, 'equipo')}#operador`} class="shoot-menu-item">
+                <span class="w-4 shrink-0" aria-hidden="true"></span>
+                <span class="min-w-0 flex-1">{h.menu.operator}</span>
+                <span aria-hidden="true">→</span>
+              </a>
+            </li>
+            <li>
+              <a href={`/studio/rodajes/${shoot.id}/dossier`} class="shoot-menu-item">
+                <span class="w-4 shrink-0" aria-hidden="true"></span>
+                <span class="min-w-0 flex-1">{h.menu.manual}</span>
+                <span aria-hidden="true">↓</span>
+              </a>
+            </li>
+          </ul>
+          {/* The destructive entry apart and last: never in the slot another
+              action had a moment ago (DESIGN.md (e)). It opens the
+              confirmation panel under the header; the menu deletes nothing. */}
+          <hr class="border-border my-1" />
+          <ActionButton
+            panel="borrar"
+            label={h.menu.remove}
+            open={borrando}
+            bare
+            class="shoot-menu-item text-destructive hover:bg-destructive/5"
+          >
+            <span class="w-4 shrink-0" aria-hidden="true"></span>
+            <span class="min-w-0 flex-1">{h.menu.remove}</span>
+          </ActionButton>
+        </div>
+      </details>
+    </div>
+  </div>
+</header>
+
+{/* The confirmation of a POST (`?ok=`), here once for every screen of the
+    shoot: the header's menu posts from any of them and comes back to it. */}
+<Flash locale={locale} />
+
+{/* The two panels the menu opens. Unnumbered: closed they take no room, and a
+    numeral that appears and disappears is not an index. */}
+  {moveOpen && (
+  <ActionPanel id="mover" title={copy.move.kicker} open={moveOpen} closeHref={closeHref}>
+    {error && failed === 'basics' && (
+      <Notice class="mb-6" tone="critical" kicker={copy.notSavedKicker} title={error} />
+    )}
+    {lists.failed && (
+      <Notice class="mb-6" tone="critical" kicker={copy.notSavedKicker} title={copy.move.listsFailed} />
+    )}
+    <p class="max-w-[70ch] text-sm text-muted-foreground">{copy.move.summary}</p>
+    <form method="POST" action={base}>
+      <input type="hidden" name="intent" value="basics" />
+      <input type="hidden" name="next" value={closeHref} />
+      <div>
+        <label for="scheduled_date">{copy.move.date}</label>
+        <input
+          id="scheduled_date"
+          name="scheduled_date"
+          type="date"
+          value={fieldValue(moveSubmitted, shoot, 'scheduled_date')}
+        />
+      </div>
+      <div>
+        <label for="project_id">{copy.move.project}</label>
+        <select id="project_id" name="project_id">
+          {projectOptions.map(([value, label]) => (
+            <option value={value} selected={fieldValue(moveSubmitted, shoot, 'project_id') === value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label for="location_id">{copy.move.location}</label>
+        <select id="location_id" name="location_id">
+          {locationOptions.map(([value, label]) => (
+            <option value={value} selected={fieldValue(moveSubmitted, shoot, 'location_id') === value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div class="col-span-full max-w-[70ch]">
+        <label for="notes">{copy.move.notes}</label>
+        <textarea id="notes" name="notes" rows="2">{fieldValue(moveSubmitted, shoot, 'notes')}</textarea>
+      </div>
+      <div class="col-span-full flex items-center gap-3">
+        <input
+          id="is_night"
+          name="is_night"
+          type="checkbox"
+          class="h-4 w-4 shrink-0 accent-[var(--ring)]"
+          style="width:auto"
+          checked={fieldChecked(moveSubmitted, shoot, 'is_night')}
+        />
+        <label for="is_night" class="text-sm text-muted-foreground">{copy.move.isNight}</label>
+      </div>
+      <p class="col-span-full max-w-[70ch] font-mono text-xs text-muted-foreground">{copy.move.note}</p>
+      <button
+        type="submit"
+        disabled={lists.failed}
+        class={`${studioButtonVariants({ variant: 'outline' })} col-span-full justify-self-start`}
+      >
+        {copy.move.save}
+      </button>
+    </form>
+  </ActionPanel>
+  )}
+
+  {/* The confirmation goes ON THE PAGE and not in a `confirm()` (DESIGN.md):
+      opening it is a GET that deletes nothing, and the destructive button lives
+      inside, where the press that opened it was not. */}
+  <ActionPanel id="borrar" title={copy.danger.kicker} open={borrando} closeHref={closeHref}>
+    {error && failed === 'delete' && (
+      <Notice class="mb-6" tone="critical" kicker={copy.notSavedKicker} title={error} />
+    )}
+    <form method="POST" action={base}>
+      <input type="hidden" name="intent" value="delete" />
+      <input type="hidden" name="name" value={`${shoot.scheduled_date} · ${shoot.location_name}`} />
+      <p class="col-span-full max-w-[70ch] text-sm text-muted-foreground">{copy.danger.warning}</p>
+      <p class="col-span-full max-w-[70ch] text-sm text-foreground">
+        {copy.danger.confirmBefore}
+        <span class="font-mono">{shoot.scheduled_date}</span>{copy.danger.confirmAfter}
+      </p>
+      <div class="col-span-full flex flex-wrap items-center gap-3">
+        <a href={closeHref} class={studioButtonVariants({ variant: 'outline' })}>
+          {copy.danger.cancel}
+        </a>
+        <button type="submit" class={studioButtonVariants({ variant: 'danger' })}>
+          {copy.danger.remove}
+        </button>
+      </div>
+    </form>
+  </ActionPanel>
+
+
+<style is:global>
+  /* A row of the «Más» menu: a whole-width target in the ink of the text, the
+     hover surface of the kit. Global because the forms and links are drawn in a
+     loop inside a `<details>`; the name is this component's alone. */
+  .shoot-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.25rem;
+    border-radius: calc(var(--radius) - 4px);
+    padding: 0.375rem 0.75rem 0.375rem 0.5rem;
+    font-size: 0.875rem;
+    color: var(--foreground);
+    cursor: pointer;
+  }
+  .shoot-menu-item:hover:not(:disabled) {
+    background: var(--accent);
+  }
+  .shoot-menu-item:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+  /* The destructive entry keeps its red: this unlayered rule would otherwise
+     win over the `text-destructive` utility it carries. */
+  .shoot-menu-item.text-destructive {
+    color: var(--destructive);
+  }
+  @media (pointer: coarse) {
+    .shoot-menu-item {
+      min-height: 2.75rem;
+    }
+  }
+</style>
+
+<script>
+  // «Más» closes on Esc and on an outside click. One listener each on
+  // `document`, bound once: the ClientRouter keeps it across pages.
+  document.addEventListener('click', (event) => {
+    for (const more of document.querySelectorAll<HTMLDetailsElement>('details[data-shoot-more][open]')) {
+      const target = event.target as Element;
+      if (!more.contains(target) || target.closest('a')) more.open = false;
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    for (const more of document.querySelectorAll<HTMLDetailsElement>('details[data-shoot-more][open]')) {
+      more.open = false;
+      more.querySelector('summary')?.focus();
+    }
+  });
+</script>

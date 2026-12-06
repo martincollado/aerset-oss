@@ -1,0 +1,147 @@
+{
+  "expo": {
+    "name": "Aerset",
+    "slug": "aerset",
+    "version": "0.4.0",
+    "orientation": "default",
+    "userInterfaceStyle": "automatic",
+    "scheme": "aerset",
+    "ios": {
+      "bundleIdentifier": "com.aerset.app",
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Para leer el código QR que enlaza la app con tu estudio y las etiquetas QR de tu equipo en un rodaje, para hacer las fotos de un parte de suceso o de un spot de la comunidad, y para grabar, sin sonido, el vídeo del sitio antes de despegar en Rodando.",
+        "NSFaceIDUsageDescription": "Para que la credencial de tu estudio solo salga del llavero cuando el sistema te reconoce al abrir la app.",
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSMicrophoneUsageDescription": "Para que puedas preguntar en voz alta al asistente durante el rodaje («Preguntar» en Rodando en vivo) y mandar notas de voz de hasta 20 s a tu tripulación por la torre. Solo graba mientras mantienes pulsado el botón: la pregunta se pasa a texto para contestarte y la nota la oye tu tripulación de ese rodaje.",
+        "CFBundleDevelopmentRegion": "es",
+        "NSSpeechRecognitionUsageDescription": "Para pasar a texto la pregunta que haces en voz alta al asistente durante el rodaje («Preguntar» en Rodando en vivo). Solo escucha mientras mantienes pulsado el botón.",
+        "UIBackgroundModes": [
+          "audio"
+        ]
+      },
+      "entitlements": {
+        "com.apple.developer.devicecheck.appattest-environment": "development"
+      }
+    },
+    "android": {
+      "package": "com.aerset.app",
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_LOCATION",
+        "android.permission.WAKE_LOCK",
+        "android.permission.VIBRATE"
+      ],
+      "blockedPermissions": [
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_MEDIA_AUDIO"
+      ],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0d0d0d"
+      },
+      "googleServicesFile": "./google-services.json"
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "@maplibre/maplibre-react-native",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Para leer el código QR que enlaza la app con tu estudio y las etiquetas QR de tu equipo en un rodaje, para hacer las fotos de un parte de suceso o de un spot de la comunidad, y para grabar, sin sonido, el vídeo del sitio antes de despegar en Rodando.",
+          "microphonePermission": "Para que puedas preguntar en voz alta al asistente durante el rodaje («Preguntar» en Rodando en vivo) y mandar notas de voz de hasta 20 s a tu tripulación por la torre. Solo graba mientras mantienes pulsado el botón: la pregunta se pasa a texto para contestarte y la nota la oye tu tripulación de ese rodaje."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Para adjuntar a un parte de suceso o a un spot de la comunidad una foto que ya tengas en el carrete, o para elegir el vídeo del sitio antes de despegar en Rodando."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Para cruzar el punto donde estás con las zonas UAS de ENAIRE y con la previsión.",
+          "locationAlwaysAndWhenInUsePermission": "Para grabar la ruta a pie hasta un spot con el móvil en el bolsillo, solo mientras grabas.",
+          "locationAlwaysPermission": "Para grabar la ruta a pie hasta un spot con el móvil en el bolsillo, solo mientras grabas.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": false,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#0d0d0d"
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#0d0d0d"
+        }
+      ],
+      "expo-font",
+      "expo-localization",
+      "expo-sharing",
+      "expo-status-bar",
+      "expo-web-browser",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Para que puedas preguntar en voz alta al asistente durante el rodaje («Preguntar» en Rodando en vivo) y mandar notas de voz de hasta 20 s a tu tripulación por la torre. Solo graba mientras mantienes pulsado el botón: la pregunta se pasa a texto para contestarte y la nota la oye tu tripulación de ese rodaje.",
+          "enableBackgroundPlayback": false,
+          "enableBackgroundRecording": false
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Para que puedas preguntar en voz alta al asistente durante el rodaje («Preguntar» en Rodando en vivo) y mandar notas de voz de hasta 20 s a tu tripulación por la torre. Solo graba mientras mantienes pulsado el botón: la pregunta se pasa a texto para contestarte y la nota la oye tu tripulación de ese rodaje.",
+          "speechRecognitionPermission": "Para pasar a texto la pregunta que haces en voz alta al asistente durante el rodaje («Preguntar» en Rodando en vivo). Solo escucha mientras mantienes pulsado el botón."
+        }
+      ],
+      "expo-asset"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "67e7f7fe-377c-4326-a13a-37856a28f283"
+      }
+    },
+    "owner": "YOUR_PROJECT",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "icon": "./assets/icon.png",
+    "locales": {
+      "es": "./locales/es.json",
+      "en": "./locales/en.json"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/67e7f7fe-377c-4326-a13a-37856a28f283"
+    }
+  }
+}

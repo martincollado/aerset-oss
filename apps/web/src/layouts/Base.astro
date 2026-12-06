@@ -1,0 +1,207 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { Font } from 'astro:assets';
+import { ClientRouter } from 'astro:transitions';
+import '@/styles/global.css';
+import Analytics from '@/components/Analytics.astro';
+import ConsentBanner from '@/components/ConsentBanner.astro';
+import NavigationProgress from '@/components/loading/NavigationProgress.astro';
+import SelectEnhancer from '@/components/SelectEnhancer.astro';
+import SentryMeta from '@/components/SentryMeta.astro';
+import SocialMeta from '@/components/SocialMeta.astro';
+import { DEFAULT_LOCALE, isLocale } from '@/lib/i18n';
+import { chromeFor, loadingFor } from '@/lib/i18n/messages';
+import { oneTapConfigured } from '@/lib/one-tap';
+
+interface Props {
+  title: string;
+  /**
+   * With nothing here the fallback is `chrome.appDescription` **in `lang`** —
+   * see `metaDescription` below for why the sentence is not written in this
+   * file any more.
+   */
+  description?: string;
+  /**
+   * Measure this page, and by default NOT.
+   *
+   * This layout is shared by the marketing, the studio and the tenants'
+   * portfolios, and the portfolios are NOT measured: that page is the tenant's
+   * and its visitors are their audience, not ours. Putting them into our own
+   * property would make us the processor of somebody else's visitors with
+   * nothing signed.
+   *
+   * Hence the default is `false` and it has to be asked for: if somebody adds a
+   * layout tomorrow and forgets, the failure is «no medimos algo nuestro»,
+   * spotted by looking at the panel. With the default the other way round the
+   * failure would be measuring a client's clients, never spotted at all.
+   */
+  analytics?: boolean;
+  /**
+   * The card when sharing the link (Open Graph). By default the PLATFORM's —
+   * and `null` removes it: the portfolios are the tenant's page, and a card
+   * with our brand under their name would be selling Aerset in their shop
+   * window. Same reasoning as `analytics`. A portfolio passes here the
+   * thumbnail the TENANT published, which is theirs.
+   */
+  ogImage?: string | null;
+  /** Alternative text of that image. Without it ours is announced. */
+  ogImageAlt?: string;
+  /** `og:site_name`. A portfolio passes the tenant's name; see `SocialMeta`. */
+  siteName?: string;
+  /**
+   * The address this page is served at, when it is not the request's one.
+   * Only the portfolios pass it, since they arrive here through a rewrite of
+   * the middleware; see `SocialMeta`.
+   */
+  canonical?: string;
+  /**
+   * The language THIS page is written in (issue #226).
+   *
+   * It was hard-coded to `es`, which is right with one language and a lie with
+   * two: a screen reader picks its voice from here and a crawler picks the
+   * language of the page from here, and those are the two audiences that cannot
+   * fix it themselves.
+   *
+   * It is passed by **`Studio.astro` only**, with the ACCOUNT's language,
+   * because this layout serves three different things and only one has a person
+   * behind it: `/p/<slug>` is a tenant's page and its language is their
+   * commercial decision, not that of whoever visits — reading the visitor's
+   * preference there would serve somebody's shop window in the language of
+   * whoever walks past. Hence the default stays Spanish and has to be asked for.
+   */
+  lang?: string;
+  /**
+   * The same page in the other locales, for `<link rel="alternate" hreflang>`.
+   *
+   * It has to be emitted inside `<head>`, which only a layout owns — a page
+   * cannot inject there — which is the same reason `lang` is a prop here and
+   * the same shape `Marketing.astro` already has. Passed by **`Public.astro`
+   * only**, for the two public forms and their second rounds: those are the
+   * pages this layout serves whose language is in their ADDRESS. The studio has
+   * no second address to point at and a portfolio's language is the tenant's,
+   * so both pass nothing and nothing is emitted.
+   *
+   * `x-default` is emitted for the default locale on top of its own tag: it is
+   * what a crawler serves to a visitor whose language matches none of ours.
+   */
+  alternates?: readonly { locale: string; href: string; isDefault?: boolean }[];
+}
+
+const {
+  title,
+  description,
+  analytics = false,
+  ogImage = '/og.jpg',
+  ogImageAlt,
+  siteName,
+  canonical,
+  lang = DEFAULT_LOCALE,
+  alternates = [],
+} = Astro.props;
+
+/**
+ * The fallback description FOLLOWS the language, and until now it could not.
+ *
+ * It was one Spanish sentence written into the default of the prop above, so
+ * every page that passes none —every studio screen, `/colaboracion`, the dev
+ * benches— announced itself in Spanish underneath `<html lang="en">`. Nothing
+ * failed: a `<meta name="description">` is read by a crawler and by whoever
+ * shares the link, which are the two audiences that cannot tell us. Measured
+ * on the twelve studio screens driven for this: twelve of twelve.
+ *
+ * `/p/<slug>` does NOT move, and that is the decision `lang` already carries: a
+ * portfolio passes no language, so it keeps the Spanish sentence.
+ *
+ * `lang` is a `string` and not a `Locale`, because it is what a caller passes;
+ * an unknown value falls back to Spanish rather than throwing, which is the
+ * same direction `language.resolve` fails in on the Python side. The sentence
+ * itself is `chrome.appDescription` and its Spanish is byte for byte the one
+ * that used to be here — this moves a language, not a word.
+ *
+ * It is a SECOND key and not `chrome.siteDescription`: that one is the
+ * marketing pitch that `Marketing.astro` falls back to, and this layout serves
+ * the back office. Two surfaces, two sentences, one catalogue.
+ */
+const pageLocale = isLocale(lang) ? lang : DEFAULT_LOCALE;
+const metaDescription = description ?? chromeFor(pageLocale).appDescription;
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <SentryMeta />
+    <meta name="color-scheme" content="light dark" />
+    {/* Light is the CSS default, so this only restores a saved preference for
+        dark, before first paint. Nothing to do for the common case: no flash,
+        and the page is still correct with JavaScript disabled.
+
+        `astro:after-swap` is not optional once the router is on. A view
+        transition swaps in the new document's <html>, which the SERVER rendered
+        without the class — so a dark-theme user would watch the page flash white
+        on every navigation. This puts it back before the frame is painted. */}
+    <script is:inline>
+      (function () {
+        function applyTheme() {
+          if (localStorage.getItem('theme') === 'dark') {
+            document.documentElement.classList.add('dark');
+          }
+        }
+        applyTheme();
+        document.addEventListener('astro:after-swap', applyTheme);
+      })();
+    </script>
+    {/* Cross-document navigation without a full reload. Astro keeps the CSS and
+        fades between pages, which is what makes moving around the studio feel
+        continuous instead of like eleven separate documents. */}
+    <ClientRouter />
+    <title>{title}</title>
+    <SocialMeta
+      title={title}
+      description={metaDescription}
+      image={ogImage}
+      imageAlt={ogImageAlt}
+      siteName={siteName}
+      canonical={canonical}
+      locale={lang}
+    />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    {
+      alternates.map((alt) => (
+        <>
+          <link rel="alternate" hreflang={alt.locale} href={alt.href} />
+          {alt.isDefault && <link rel="alternate" hreflang="x-default" href={alt.href} />}
+        </>
+      ))
+    }
+    <Font cssVariable="--font-display" preload />
+    <Font cssVariable="--font-sans" preload />
+    <Font cssVariable="--font-mono" />
+    {analytics && <Analytics />}
+  </head>
+  <body class="bg-background text-foreground flex min-h-screen flex-col">
+    {/* The indicator of a pending navigation (issue #297). Here and only here:
+        this is the one layout that mounts the client router, and a navigation
+        without the router is the browser's own, which already has one. */}
+    <NavigationProgress label={loadingFor(pageLocale).navigating} />
+    <slot />
+    <script>
+      // Every layout renders a ThemeToggle, so the handler lives once here.
+      //
+      // Delegated from `document` rather than bound to each button: with the
+      // client router the buttons are REPLACED on every navigation, and handlers
+      // attached to the old nodes would go with them — the toggle would work
+      // once and then quietly stop. `document` survives the swap, so one
+      // listener covers every page and never needs re-binding.
+      document.addEventListener('click', (event) => {
+        const target = event.target as HTMLElement | null;
+        if (!target?.closest('[data-theme-toggle]')) return;
+        const isDark = document.documentElement.classList.toggle('dark');
+        localStorage.setItem('theme', isDark ? 'dark' : 'light');
+      });
+    </script>
+    <SelectEnhancer />
+    {analytics && <ConsentBanner locale={pageLocale} oneTap={oneTapConfigured()} />}
+  </body>
+</html>

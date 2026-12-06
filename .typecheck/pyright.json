@@ -1,0 +1,611 @@
+{
+ "errors": {
+  "apps/agent/src/aerset_agent/tools.py": {
+   "reportArgumentType": 3,
+   "reportAttributeAccessIssue": 1
+  },
+  "apps/agent/tests/geo_harness.py": {
+   "reportCallIssue": 1
+  },
+  "apps/agent/tests/test_agent_tools.py": {
+   "reportArgumentType": 1,
+   "reportCallIssue": 1
+  },
+  "apps/agent/tests/test_briefing.py": {
+   "reportArgumentType": 1
+  },
+  "apps/agent/tests/test_engine.py": {
+   "reportAttributeAccessIssue": 1,
+   "reportOperatorIssue": 1
+  },
+  "apps/agent/tests/test_geocoding.py": {
+   "reportArgumentType": 5
+  },
+  "apps/agent/tests/test_operator_profile.py": {
+   "reportArgumentType": 1
+  },
+  "apps/agent/tests/test_tools_against_the_database.py": {
+   "reportOptionalMemberAccess": 2
+  },
+  "apps/agent/tests/test_tracing.py": {
+   "reportGeneralTypeIssues": 1,
+   "reportOptionalMemberAccess": 1,
+   "reportOptionalSubscript": 5
+  },
+  "apps/agent/tests/test_turn_carries_its_trace.py": {
+   "reportOptionalMemberAccess": 2
+  },
+  "apps/api/src/aerset_api/agent/chat.py": {
+   "reportArgumentType": 4,
+   "reportOptionalMemberAccess": 1
+  },
+  "apps/api/src/aerset_api/agent/tools.py": {
+   "reportArgumentType": 1,
+   "reportAttributeAccessIssue": 1
+  },
+  "apps/api/src/aerset_api/agent_link.py": {
+   "reportArgumentType": 2
+  },
+  "apps/api/src/aerset_api/documents/extract.py": {
+   "reportArgumentType": 2
+  },
+  "apps/api/src/aerset_api/live_voice.py": {
+   "reportArgumentType": 2
+  },
+  "apps/api/src/aerset_api/media_store.py": {
+   "reportReturnType": 1
+  },
+  "apps/api/src/aerset_api/routes/_helpers.py": {
+   "reportAttributeAccessIssue": 2
+  },
+  "apps/api/src/aerset_api/routes/agent.py": {
+   "reportAttributeAccessIssue": 2
+  },
+  "apps/api/src/aerset_api/routes/buildings.py": {
+   "reportArgumentType": 16
+  },
+  "apps/api/src/aerset_api/routes/catalog.py": {
+   "reportReturnType": 1
+  },
+  "apps/api/src/aerset_api/routes/documents.py": {
+   "reportArgumentType": 1,
+   "reportOperatorIssue": 1,
+   "reportOptionalOperand": 1,
+   "reportReturnType": 1
+  },
+  "apps/api/src/aerset_api/routes/equipment.py": {
+   "reportPossiblyUnboundVariable": 2
+  },
+  "apps/api/src/aerset_api/routes/flight_context.py": {
+   "reportArgumentType": 6
+  },
+  "apps/api/src/aerset_api/routes/flight_media.py": {
+   "reportIndexIssue": 1
+  },
+  "apps/api/src/aerset_api/routes/flight_papers.py": {
+   "reportArgumentType": 1,
+   "reportGeneralTypeIssues": 1
+  },
+  "apps/api/src/aerset_api/routes/flight_share.py": {
+   "reportArgumentType": 1
+  },
+  "apps/api/src/aerset_api/routes/flight_stats.py": {
+   "reportArgumentType": 4
+  },
+  "apps/api/src/aerset_api/routes/geo.py": {
+   "reportArgumentType": 1
+  },
+  "apps/api/src/aerset_api/routes/invitations.py": {
+   "reportArgumentType": 1,
+   "reportCallIssue": 1
+  },
+  "apps/api/src/aerset_api/routes/link.py": {
+   "reportArgumentType": 1
+  },
+  "apps/api/src/aerset_api/routes/live.py": {
+   "reportArgumentType": 8,
+   "reportAttributeAccessIssue": 1,
+   "reportOptionalMemberAccess": 1
+  },
+  "apps/api/src/aerset_api/routes/live_socket.py": {
+   "reportArgumentType": 1
+  },
+  "apps/api/src/aerset_api/routes/live_voice.py": {
+   "reportArgumentType": 8
+  },
+  "apps/api/src/aerset_api/routes/locations.py": {
+   "reportArgumentType": 4
+  },
+  "apps/api/src/aerset_api/routes/logbook.py": {
+   "reportArgumentType": 1,
+   "reportAttributeAccessIssue": 2
+  },
+  "apps/api/src/aerset_api/routes/notifications.py": {
+   "reportAttributeAccessIssue": 2
+  },
+  "apps/api/src/aerset_api/routes/occurrences.py": {
+   "reportArgumentType": 1,
+   "reportAttributeAccessIssue": 3
+  },
+  "apps/api/src/aerset_api/routes/preguntas.py": {
+   "reportAttributeAccessIssue": 1
+  },
+  "apps/api/src/aerset_api/routes/replay.py": {
+   "reportArgumentType": 2
+  },
+  "apps/api/src/aerset_api/routes/scene.py": {
+   "reportArgumentType": 6
+  },
+  "apps/api/src/aerset_api/routes/shoots.py": {
+   "reportArgumentType": 9
+  },
+  "apps/api/src/aerset_api/routes/spots.py": {
+   "reportArgumentType": 6,
+   "reportGeneralTypeIssues": 1,
+   "reportIncompatibleVariableOverride": 1,
+   "reportOptionalSubscript": 2
+  },
+  "apps/api/src/aerset_api/routes/storyboard.py": {
+   "reportArgumentType": 4
+  },
+  "apps/api/src/aerset_api/routes/support.py": {
+   "reportAttributeAccessIssue": 1
+  },
+  "apps/api/src/aerset_api/routes/traffic.py": {
+   "reportArgumentType": 1
+  },
+  "apps/api/src/aerset_api/scripts/review_demo.py": {
+   "reportOptionalMemberAccess": 1
+  },
+  "apps/api/src/aerset_api/tenancy.py": {
+   "reportArgumentType": 2
+  },
+  "apps/api/tests/black_box.py": {
+   "reportArgumentType": 1
+  },
+  "apps/api/tests/owning.py": {
+   "reportAttributeAccessIssue": 3
+  },
+  "apps/api/tests/test_agent_cross_tenant.py": {
+   "reportAttributeAccessIssue": 1
+  },
+  "apps/api/tests/test_agent_embedding_cost.py": {
+   "reportArgumentType": 1
+  },
+  "apps/api/tests/test_agent_empty_turn.py": {
+   "reportAttributeAccessIssue": 4
+  },
+  "apps/api/tests/test_agent_flight_context.py": {
+   "reportAttributeAccessIssue": 1
+  },
+  "apps/api/tests/test_agent_isolation.py": {
+   "reportArgumentType": 1
+  },
+  "apps/api/tests/test_agent_privacy.py": {
+   "reportAttributeAccessIssue": 1
+  },
+  "apps/api/tests/test_agent_sessions_manage.py": {
+   "reportArgumentType": 21
+  },
+  "apps/api/tests/test_catalog_proposals.py": {
+   "reportArgumentType": 1
+  },
+  "apps/api/tests/test_checklist_backing.py": {
+   "reportArgumentType": 24
+  },
+  "apps/api/tests/test_community_profile.py": {
+   "reportArgumentType": 1
+  },
+  "apps/api/tests/test_contact.py": {
+   "reportArgumentType": 1,
+   "reportCallIssue": 1
+  },
+  "apps/api/tests/test_costs.py": {
+   "reportArgumentType": 1,
+   "reportCallIssue": 1
+  },
+  "apps/api/tests/test_device_assertion.py": {
+   "reportOptionalSubscript": 5
+  },
+  "apps/api/tests/test_document_ocr_pages.py": {
+   "reportIncompatibleMethodOverride": 1
+  },
+  "apps/api/tests/test_dossier_pdf.py": {
+   "reportOptionalMemberAccess": 5
+  },
+  "apps/api/tests/test_equipment_warnings.py": {
+   "reportArgumentType": 6
+  },
+  "apps/api/tests/test_flight_context_route.py": {
+   "reportArgumentType": 1,
+   "reportCallIssue": 1
+  },
+  "apps/api/tests/test_flight_export_routes.py": {
+   "reportArgumentType": 6
+  },
+  "apps/api/tests/test_flight_import_prefill.py": {
+   "reportArgumentType": 7
+  },
+  "apps/api/tests/test_flight_log_import.py": {
+   "reportArgumentType": 9,
+   "reportAttributeAccessIssue": 29
+  },
+  "apps/api/tests/test_flight_measurements.py": {
+   "reportOptionalOperand": 4
+  },
+  "apps/api/tests/test_flight_media_routes.py": {
+   "reportArgumentType": 4
+  },
+  "apps/api/tests/test_flight_papers.py": {
+   "reportArgumentType": 1,
+   "reportAttributeAccessIssue": 3
+  },
+  "apps/api/tests/test_flight_sheet_pdf.py": {
+   "reportOperatorIssue": 1,
+   "reportOptionalMemberAccess": 5
+  },
+  "apps/api/tests/test_gnss_route.py": {
+   "reportOptionalSubscript": 1
+  },
+  "apps/api/tests/test_job_alert_preview.py": {
+   "reportArgumentType": 19
+  },
+  "apps/api/tests/test_job_alerts_route.py": {
+   "reportArgumentType": 9
+  },
+  "apps/api/tests/test_live_alert_wire.py": {
+   "reportArgumentType": 19
+  },
+  "apps/api/tests/test_live_channel_route.py": {
+   "reportArgumentType": 1
+  },
+  "apps/api/tests/test_live_socket.py": {
+   "reportArgumentType": 1
+  },
+  "apps/api/tests/test_location_areas_route.py": {
+   "reportFunctionMemberAccess": 3
+  },
+  "apps/api/tests/test_location_probe_route.py": {
+   "reportOptionalMemberAccess": 2
+  },
+  "apps/api/tests/test_logbook_edits.py": {
+   "reportArgumentType": 15
+  },
+  "apps/api/tests/test_logbook_export.py": {
+   "reportArgumentType": 1,
+   "reportOperatorIssue": 1,
+   "reportOptionalMemberAccess": 1
+  },
+  "apps/api/tests/test_media_signed_urls.py": {
+   "reportAttributeAccessIssue": 2
+  },
+  "apps/api/tests/test_meta_data_deletion.py": {
+   "reportOptionalMemberAccess": 1
+  },
+  "apps/api/tests/test_model_retired_live.py": {
+   "reportAttributeAccessIssue": 2
+  },
+  "apps/api/tests/test_notifications_read.py": {
+   "reportArgumentType": 13
+  },
+  "apps/api/tests/test_occurrence_flow.py": {
+   "reportAttributeAccessIssue": 1
+  },
+  "apps/api/tests/test_occurrences.py": {
+   "reportAttributeAccessIssue": 1
+  },
+  "apps/api/tests/test_open_meteo_commercial.py": {
+   "reportArgumentType": 8
+  },
+  "apps/api/tests/test_person_bell.py": {
+   "reportArgumentType": 10
+  },
+  "apps/api/tests/test_planetary_kp.py": {
+   "reportArgumentType": 1
+  },
+  "apps/api/tests/test_portfolio_limits.py": {
+   "reportArgumentType": 70,
+   "reportAttributeAccessIssue": 1
+  },
+  "apps/api/tests/test_portfolio_thumbnail_weight.py": {
+   "reportAttributeAccessIssue": 17
+  },
+  "apps/api/tests/test_public_rules.py": {
+   "reportInvalidTypeForm": 1,
+   "reportReturnType": 1
+  },
+  "apps/api/tests/test_public_surface.py": {
+   "reportArgumentType": 1,
+   "reportAttributeAccessIssue": 1,
+   "reportInvalidTypeForm": 1,
+   "reportOptionalMemberAccess": 1,
+   "reportReturnType": 1
+  },
+  "apps/api/tests/test_public_zones_cache.py": {
+   "reportGeneralTypeIssues": 1
+  },
+  "apps/api/tests/test_rate_limit_api.py": {
+   "reportArgumentType": 2,
+   "reportPossiblyUnboundVariable": 1
+  },
+  "apps/api/tests/test_recorded_track.py": {
+   "reportOptionalMemberAccess": 1
+  },
+  "apps/api/tests/test_release_years.py": {
+   "reportArgumentType": 1,
+   "reportAttributeAccessIssue": 2
+  },
+  "apps/api/tests/test_requirements_height.py": {
+   "reportArgumentType": 4,
+   "reportOptionalSubscript": 4
+  },
+  "apps/api/tests/test_review_studio.py": {
+   "reportArgumentType": 2,
+   "reportOptionalMemberAccess": 2
+  },
+  "apps/api/tests/test_shoot_connectivity.py": {
+   "reportArgumentType": 2
+  },
+  "apps/api/tests/test_shoot_viability.py": {
+   "reportArgumentType": 2
+  },
+  "apps/api/tests/test_storyboard_watermark.py": {
+   "reportOptionalMemberAccess": 1
+  },
+  "apps/api/tests/test_studio_turn_token.py": {
+   "reportCallIssue": 2
+  },
+  "apps/api/tests/test_verified_lead_times.py": {
+   "reportArgumentType": 1,
+   "reportOptionalMemberAccess": 2
+  },
+  "apps/api/tests/test_waitlist.py": {
+   "reportArgumentType": 1,
+   "reportCallIssue": 1
+  },
+  "apps/api/tests/test_waitlist_survey.py": {
+   "reportArgumentType": 1,
+   "reportCallIssue": 1
+  },
+  "apps/api/tests/test_weather_plan_tier.py": {
+   "reportArgumentType": 1
+  },
+  "apps/api/tests/test_wind_is_a_number.py": {
+   "reportArgumentType": 5
+  },
+  "apps/mcp/tests/test_disclaimer.py": {
+   "reportAttributeAccessIssue": 12
+  },
+  "apps/worker/src/aerset_worker/asyncz_settings.py": {
+   "reportIncompatibleMethodOverride": 1
+  },
+  "apps/worker/src/aerset_worker/corpus/review.py": {
+   "reportArgumentType": 2,
+   "reportCallIssue": 1,
+   "reportReturnType": 1
+  },
+  "apps/worker/src/aerset_worker/extract.py": {
+   "reportArgumentType": 1,
+   "reportAttributeAccessIssue": 1,
+   "reportCallIssue": 1,
+   "reportReturnType": 1
+  },
+  "apps/worker/src/aerset_worker/ingest.py": {
+   "reportOptionalMemberAccess": 1
+  },
+  "apps/worker/src/aerset_worker/jobs/battery_health_sweep.py": {
+   "reportArgumentType": 4
+  },
+  "apps/worker/src/aerset_worker/jobs/fleet_alerts.py": {
+   "reportArgumentType": 1
+  },
+  "apps/worker/src/aerset_worker/jobs/training_currency.py": {
+   "reportArgumentType": 1
+  },
+  "apps/worker/src/aerset_worker/log_storage.py": {
+   "reportOptionalOperand": 1
+  },
+  "apps/worker/src/aerset_worker/main.py": {
+   "reportAbstractUsage": 1,
+   "reportArgumentType": 1
+  },
+  "apps/worker/tests/test_corpus_ingest.py": {
+   "reportArgumentType": 8
+  },
+  "apps/worker/tests/test_corpus_purge.py": {
+   "reportArgumentType": 1
+  },
+  "apps/worker/tests/test_dji_import.py": {
+   "reportAttributeAccessIssue": 1,
+   "reportPossiblyUnboundVariable": 2
+  },
+  "apps/worker/tests/test_glb_nose.py": {
+   "reportArgumentType": 1,
+   "reportOptionalMemberAccess": 5
+  },
+  "apps/worker/tests/test_history_export.py": {
+   "reportArgumentType": 2,
+   "reportPossiblyUnboundVariable": 2,
+   "reportReturnType": 1
+  },
+  "apps/worker/tests/test_history_pdf.py": {
+   "reportArgumentType": 1,
+   "reportCallIssue": 1,
+   "reportOperatorIssue": 1
+  },
+  "apps/worker/tests/test_ingest.py": {
+   "reportArgumentType": 8,
+   "reportAttributeAccessIssue": 1
+  },
+  "apps/worker/tests/test_preflight_video.py": {
+   "reportAttributeAccessIssue": 1,
+   "reportFunctionMemberAccess": 2,
+   "reportOptionalMemberAccess": 4
+  },
+  "apps/worker/tests/test_recording.py": {
+   "reportArgumentType": 13
+  },
+  "apps/worker/tests/test_storage_sweep.py": {
+   "reportArgumentType": 19
+  },
+  "packages/shared-domain/src/aerset_domain/embeddings.py": {
+   "reportReturnType": 4
+  },
+  "packages/shared-domain/src/aerset_domain/flight_context.py": {
+   "reportArgumentType": 8,
+   "reportAssignmentType": 1
+  },
+  "packages/shared-domain/src/aerset_domain/infrastructure.py": {
+   "reportArgumentType": 1
+  },
+  "packages/shared-domain/src/aerset_domain/job_match.py": {
+   "reportArgumentType": 1
+  },
+  "packages/shared-domain/src/aerset_domain/live_announcer.py": {
+   "reportArgumentType": 4
+  },
+  "packages/shared-domain/src/aerset_domain/persistence/models.py": {
+   "reportIncompatibleVariableOverride": 1
+  },
+  "packages/shared-domain/src/aerset_domain/persistence/storage.py": {
+   "reportArgumentType": 1
+  },
+  "packages/shared-domain/tests/test_agent_sse_vocabulary.py": {
+   "reportArgumentType": 1,
+   "reportAttributeAccessIssue": 2,
+   "reportReturnType": 1
+  },
+  "packages/shared-domain/tests/test_air_traffic.py": {
+   "reportOptionalOperand": 1
+  },
+  "packages/shared-domain/tests/test_authority_mail.py": {
+   "reportArgumentType": 1,
+   "reportOptionalMemberAccess": 2
+  },
+  "packages/shared-domain/tests/test_battery_health.py": {
+   "reportOptionalOperand": 1
+  },
+  "packages/shared-domain/tests/test_djilog.py": {
+   "reportArgumentType": 4,
+   "reportIndexIssue": 6,
+   "reportOperatorIssue": 1,
+   "reportOptionalOperand": 1
+  },
+  "packages/shared-domain/tests/test_flight_condition_notes.py": {
+   "reportArgumentType": 2,
+   "reportAttributeAccessIssue": 6
+  },
+  "packages/shared-domain/tests/test_flight_context.py": {
+   "reportArgumentType": 22
+  },
+  "packages/shared-domain/tests/test_flight_export.py": {
+   "reportArgumentType": 8,
+   "reportOptionalMemberAccess": 1
+  },
+  "packages/shared-domain/tests/test_flight_log.py": {
+   "reportOperatorIssue": 1
+  },
+  "packages/shared-domain/tests/test_flight_manual.py": {
+   "reportArgumentType": 2
+  },
+  "packages/shared-domain/tests/test_glider_traffic.py": {
+   "reportArgumentType": 1,
+   "reportOperatorIssue": 1,
+   "reportOptionalOperand": 3
+  },
+  "packages/shared-domain/tests/test_house_checklists.py": {
+   "reportGeneralTypeIssues": 1
+  },
+  "packages/shared-domain/tests/test_job_board.py": {
+   "reportOperatorIssue": 2
+  },
+  "packages/shared-domain/tests/test_job_board_messages.py": {
+   "reportArgumentType": 1
+  },
+  "packages/shared-domain/tests/test_live_alerts.py": {
+   "reportArgumentType": 3,
+   "reportCallIssue": 1
+  },
+  "packages/shared-domain/tests/test_live_socket_vocabulary.py": {
+   "reportArgumentType": 1
+  },
+  "packages/shared-domain/tests/test_location_areas.py": {
+   "reportArgumentType": 2
+  },
+  "packages/shared-domain/tests/test_mail_reserved_domains.py": {
+   "reportAttributeAccessIssue": 1
+  },
+  "packages/shared-domain/tests/test_mail_template.py": {
+   "reportArgumentType": 7
+  },
+  "packages/shared-domain/tests/test_media_library.py": {
+   "reportOptionalMemberAccess": 2
+  },
+  "packages/shared-domain/tests/test_message_catalogue.py": {
+   "reportArgumentType": 2
+  },
+  "packages/shared-domain/tests/test_meteo_extended.py": {
+   "reportArgumentType": 9
+  },
+  "packages/shared-domain/tests/test_notam_notes.py": {
+   "reportArgumentType": 3
+  },
+  "packages/shared-domain/tests/test_open_category.py": {
+   "reportOptionalMemberAccess": 16
+  },
+  "packages/shared-domain/tests/test_plan_limits_web.py": {
+   "reportArgumentType": 1
+  },
+  "packages/shared-domain/tests/test_scene3d.py": {
+   "reportArgumentType": 1
+  },
+  "packages/shared-domain/tests/test_service_health.py": {
+   "reportOptionalMemberAccess": 1
+  },
+  "packages/shared-domain/tests/test_spec_provenance.py": {
+   "reportArgumentType": 7
+  },
+  "packages/shared-domain/tests/test_spot_vocabulary.py": {
+   "reportArgumentType": 8
+  },
+  "packages/shared-domain/tests/test_spots.py": {
+   "reportArgumentType": 12
+  },
+  "packages/shared-domain/tests/test_tests_own_their_rows.py": {
+   "reportAttributeAccessIssue": 3
+  },
+  "packages/shared-domain/tests/test_viability.py": {
+   "reportArgumentType": 2
+  },
+  "packages/shared-domain/tests/test_voice_ask_sse_vocabulary.py": {
+   "reportArgumentType": 2
+  },
+  "scripts/dossier_preview.py": {
+   "reportArgumentType": 32
+  },
+  "scripts/eval_sketch.py": {
+   "reportArgumentType": 3
+  },
+  "scripts/mail_preview.py": {
+   "reportMissingImports": 2
+  },
+  "scripts/record_meteo_fixtures.py": {
+   "reportArgumentType": 1
+  },
+  "scripts/record_statuspage_fixture.py": {
+   "reportOptionalMemberAccess": 1
+  },
+  "scripts/rls_query_audit.py": {
+   "reportArgumentType": 1
+  },
+  "scripts/seed_review_studio.py": {
+   "reportGeneralTypeIssues": 3,
+   "reportOptionalMemberAccess": 1
+  },
+  "scripts/type_ratchet.py": {
+   "reportOptionalMemberAccess": 1
+  }
+ },
+ "tool": "pyright",
+ "total": 881
+}

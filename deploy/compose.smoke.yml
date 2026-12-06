@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Test overrides, used to try the stack on a machine with no DNS and no certificates:
+#
+#   docker compose -f compose.yml -f compose.smoke.yml up -d --wait
+#
+# NEVER use this file in production. It serves plain HTTP on a loopback port, lets the preflight accept
+# example hostnames and points the services' public URLs at http://.
+services:
+  preflight:
+    environment:
+      AERSET_PREFLIGHT_RELAXED: "1"
+
+  caddy:
+    ports: !override
+      - "127.0.0.1:${SMOKE_HTTP_PORT:-18480}:80"
+    environment:
+      SITE_ADDRESS: http://${PUBLIC_HOST}
+
+  web:
+    environment:
+      BETTER_AUTH_URL: http://${PUBLIC_HOST}
+
+  api:
+    environment:
+      PUBLIC_SITE_URL: http://${PUBLIC_HOST}
+      STUDIO_URL: http://${PUBLIC_HOST}
+
+  worker:
+    environment:
+      PUBLIC_SITE_URL: http://${PUBLIC_HOST}
+      STUDIO_URL: http://${PUBLIC_HOST}

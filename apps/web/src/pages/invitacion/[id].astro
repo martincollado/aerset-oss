@@ -1,0 +1,272 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import SignInProviders from '@/components/SignInProviders.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Access from '@/layouts/Access.astro';
+import { accountLocale } from '@/lib/account-language';
+import { devAuthBypassActive } from '@/lib/config';
+import { CONTACT_EMAIL } from '@/lib/constants';
+import { DEFAULT_LOCALE } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+import {
+  acceptInvitation,
+  invitableRoles,
+  invitationFor,
+  rejectInvitation,
+} from '@/lib/invitaciones';
+import { reasonFor } from '@/lib/refusals';
+
+/**
+ * The team invitation, seen by whoever receives it (issue #60).
+ *
+ * ## Public, and that is the first decision
+ *
+ * It does not hang off `/studio`: whoever opens this may not have an account
+ * yet. What protects it is not the route, it is Better Auth — `getInvitation`
+ * demands a session and that the invitation's address be that of whoever is
+ * looking, so a stolen identifier shows nothing.
+ *
+ * ## The GET accepts nothing, and here the reason is twofold
+ *
+ * It is the rule already written in `/lista-de-espera/confirmar`: many corporate
+ * mailboxes run a scanner that opens every link of an incoming mail, and an
+ * acceptance a robot can give puts somebody into somebody else's organization
+ * without their having looked. Here it also costs a seat of the inviter's
+ * plan.
+ *
+ * And unlike the waiting list's unsubscribe, **rejecting does not act on the
+ * GET either**: there the scanner's click cost a mail that is recovered by
+ * signing up again; here it would cost an invitation only another person can
+ * send again.
+ *
+ * ## The three states of whoever arrives, and none is an error
+ *
+ *  1. **With no session** — the normal case the first time. They are told which
+ *     address they have to sign in with BEFORE being sent to Google: signing in
+ *     with the wrong account is the easiest mistake to make here, and the most
+ *     annoying, because it leaves an open session that has to be closed.
+ *  2. **With a session of another address** — they are told which one the
+ *     invitation asks for and offered the way out, which is signing out. Never
+ *     accusing them of anything: they have done nothing wrong.
+ *  3. **With their own** — the button.
+ *
+ * `id` comes out of the URL and also travels in the POST body: `Access` does not
+ * mount `ClientRouter`, but the form is sent to the same address and reading it
+ * from the body is what was already learnt in the waiting list's survey.
+ *
+ * ## Its language is the ACCOUNT's, the same mechanism as `/invitacion` (#226)
+ *
+ * The owner ruled on 2026-08-21 that a team invitation **mail** goes out in the
+ * language of whoever invites (`apps/api/.../routes/invitations.py`), and this
+ * screen now follows the same line its sibling `/invitacion` already does: it
+ * reads `preferredLanguage` from the session and hands the result to
+ * `Access.astro` (`accountLocale(session.id)` ?? `DEFAULT_LOCALE`).
+ *
+ * The subtlety worth reading is which states this moves. States 2 and 3 hold a
+ * session, so there IS a row of migration 0096 to read and they are served in
+ * the account's language. **State 1 — no session, the normal first case — has
+ * no row and stays Spanish**, which is why the whole page was left Spanish
+ * before this: the language cannot be guessed for whoever has not signed in.
+ * That is not a gap being papered over — what would answer there is
+ * `Accept-Language`, and by that header a language is OFFERED and never
+ * redirected to (rule A6) — and it is the same fail-to-default `/invitacion`
+ * takes on its signed-out branch.
+ *
+ * **It NEVER carries a prefix and cannot.** There is no `/en/invitacion/<id>`:
+ * `middleware.ts::PLATFORM_ONLY` matches by RAW path prefix
+ * (`path.startsWith('/invitacion')`), so a prefixed twin would not be
+ * recognised there — on a tenant host it would fall through
+ * `ALLOWED_ON_TENANT_HOST` and answer 404 where this address answers 302 — and
+ * the redirect it would be losing is the whole reason this path is on that list:
+ * the session cookie is issued for the platform origin and is host-only, so a
+ * copy of this page served anywhere else can neither read a session nor finish a
+ * sign-in. It is the same measurement `test_i18n_routing_boundaries.py` makes
+ * unavoidable, on a page where the consequence is not cosmetic.
+ *
+ * ## What does NOT translate here, because it is data and not copy
+ *
+ * The studio's name (`invitation.estudio`), the address the session belongs to,
+ * and the role's name and note — those come from `invitableRoles(locale)`,
+ * already localized in `lib/invitaciones.ts`, which is where the role vocabulary
+ * lives. A Better Auth plugin rejection travels through `reasonFor(err, generic,
+ * locale)` and is worded in THIS person's language since #520: it used to be
+ * Spanish on purpose, because the same message reaches the API's 402 and half a
+ * translation is an error box in two languages at once. What lifts that is that
+ * the whole family is translated, each throw has one reader, and the API's half
+ * already speaks the principal's language (chapter 048, amended).
+ */
+export const prerender = false;
+
+const { id = '' } = Astro.params;
+
+/** `null` = there is no Better Auth session. With the development shortcut
+ *  there is none either, and that is NOT papered over: with no real session
+ *  there is nothing to accept, and faking it here would hide the one path. */
+async function currentSession(): Promise<{ email: string; id: string } | null> {
+  const { auth } = await import('@/lib/auth');
+  const s = await auth.api.getSession({ headers: Astro.request.headers });
+  return s ? { email: s.user.email, id: s.user.id } : null;
+}
+
+const session = await currentSession();
+
+// The account's language when there is a session; the default when there is not
+// — the same resolution as `/invitacion`. States 2 and 3 speak the account's
+// language; the signed-out first case has no row to read and stays Spanish.
+const locale = session ? await accountLocale(session.id) : DEFAULT_LOCALE;
+const copy = copyFor(locale, 'invitationToken');
+
+let error: string | null = null;
+let rechazada = false;
+
+if (Astro.request.method === 'POST' && session) {
+  const fd = await Astro.request.formData();
+  const invitationId = String(fd.get('id') ?? '').trim() || id;
+  const action = String(fd.get('accion') ?? '');
+  try {
+    if (action === 'rechazar') {
+      await rejectInvitation(Astro.request.headers, invitationId);
+      rechazada = true;
+    } else {
+      const headers = await acceptInvitation(Astro.request.headers, invitationId);
+      // `data-astro-reload` is not needed —this layout mounts no ClientRouter—
+      // but the redirection is: accepting leaves the session acting in the new
+      // studio, and staying here would mean hunting for the door. 303 and not
+      // 302: the browser has to turn this POST into a GET.
+      const target = Astro.redirect('/studio', 303);
+      for (const cookie of headers.getSetCookie()) {
+        target.headers.append('set-cookie', cookie);
+      }
+      return target;
+    }
+  } catch (e) {
+    // The plan cap sentence is written for the INVITEE, not for the inviter: it
+    // does not ask them to upgrade, it tells them to warn whoever invited them.
+    // `reasonFor` says it in THIS person's language, from the error's code and
+    // facts (#520); only the generic fallback, when the throw carries nothing it
+    // knows, is this page's own.
+    error = reasonFor(e, copy.errorGeneric, locale);
+  }
+}
+
+/** The invitation's data, only if it is this person's. `null` covers at once
+ *  «no existe», «ya no vale» and «no es tuya»: telling them apart would turn
+ *  the page into an oracle for enumerating other people's invitations. */
+const invitation = session && !rechazada ? await invitationFor(Astro.request.headers, id) : null;
+
+const role = invitableRoles(locale).find((r) => r.value === invitation?.role);
+const volver = `/invitacion/${id}`;
+---
+
+<Access
+  title={copy.title}
+  description={copy.description}
+  step={copy.step}
+  headA={invitation ? copy.headInvited : copy.headFallbackA}
+  headB={invitation ? invitation.estudio : copy.headFallbackB}
+  locale={locale}
+>
+  {
+    error && (
+      <p class="border border-destructive px-3.5 py-2.5 text-[14px] leading-relaxed text-destructive">
+        {error}
+      </p>
+    )
+  }
+
+  {
+    rechazada ? (
+      <>
+        <p class="max-w-[40ch] text-sm leading-relaxed text-muted-foreground">
+          {copy.rejected}
+        </p>
+        {/* After declining, this is the ONLY control left on the screen, and it
+            was an underlined word. DESIGN.md, «Jerarquía de acciones» (b). */}
+        <a href="/" class="btn-line">
+          {copy.goToAerset}
+          <span aria-hidden="true">→</span>
+        </a>
+      </>
+    ) : !session ? (
+      <>
+        <p class="max-w-[40ch] text-sm leading-relaxed text-muted-foreground">
+          {copy.signInBefore}<strong class="text-foreground">{copy.signInStrong}</strong>{
+            copy.signInAfter
+          }
+        </p>
+        {devAuthBypassActive ? (
+          /* The development shortcut creates no Better Auth session, so there
+             is nothing to accept here. It is said instead of showing a button
+             that would do nothing: an invitation needs a real session. */
+          <p class="border border-border px-3.5 py-2.5 font-mono text-[14px] uppercase leading-relaxed tracking-[0.08em] text-muted-foreground">
+            {copy.bypassNotice}
+          </p>
+        ) : (
+          <SignInProviders next={volver} verb={copy.signInVerb} />
+        )}
+      </>
+    ) : invitation ? (
+      <>
+        <p class="max-w-[40ch] text-sm leading-relaxed text-muted-foreground">
+          {copy.roleBefore}<strong class="text-foreground">{role?.label ?? invitation.role}</strong>.{' '}
+          {role?.nota}
+        </p>
+        <p class="max-w-[40ch] text-sm leading-relaxed text-muted-foreground">
+          {copy.whatsInside}
+        </p>
+        {/* Two actions and only one highlighted. The decline action goes inline
+            and without `destructive`: nothing is broken, and a red here would
+            ask for second thoughts as if it were going to break something. It
+            goes AFTER and apart, so the second click of a hurried person misses. */}
+        <form method="POST" class="contents">
+          <input type="hidden" name="id" value={invitation.id} />
+          <input type="hidden" name="accion" value="aceptar" />
+          <button type="submit" class="btn-access">
+            <span data-access-label>{copy.enterStudio}{invitation.estudio}</span>
+            <span class="ml-auto font-mono text-sm">→</span>
+          </button>
+        </form>
+        <form method="POST">
+          <input type="hidden" name="id" value={invitation.id} />
+          <input type="hidden" name="accion" value="rechazar" />
+          <button
+            type="submit"
+            class={studioButtonVariants({ variant: 'quiet' })}
+          >
+            {copy.noThanks}
+          </button>
+        </form>
+      </>
+    ) : (
+      <>
+        <p class="max-w-[40ch] text-sm leading-relaxed text-muted-foreground">
+          {copy.invalidBefore}<span class="font-mono text-foreground">{session.email}</span>{
+            copy.invalidAfter
+          }
+        </p>
+        <p class="max-w-[40ch] text-sm leading-relaxed text-muted-foreground">
+          {copy.tryAnother}
+        </p>
+        <div class="flex flex-wrap items-center gap-4">
+          {/* Signing out is a POST, never a link: an `<img src="/salir">` on
+              any page would sign out whoever visits it, and link scanners follow
+              GETs on their own. See `pages/salir.ts`. */}
+          <form method="POST" action="/salir">
+            <button
+              type="submit"
+              class={studioButtonVariants({ variant: 'row' })}
+            >
+              {copy.signOut}
+            </button>
+          </form>
+          <a
+            href={`mailto:${CONTACT_EMAIL}`}
+            class={studioButtonVariants({ variant: 'row' })}
+          >
+            {copy.writeToUs}
+          </a>
+        </div>
+      </>
+    )
+  }
+</Access>

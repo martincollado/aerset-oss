@@ -1,0 +1,101 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+# Salida por defecto de scripts/mail_preview.py: HTML generado para mirarlo, no
+# para versionarlo.
+.mail-preview/
+# Ídem, scripts/dossier_preview.py: PDF generados para revisar la maqueta.
+.dossier-preview/
+# Las fotos del catálogo en local: el directorio que `docker-compose.yml` monta
+# en `backoffice-api` para que `scripts/sync_catalog_images.py` las vea desde
+# fuera del contenedor. Son binarios que se suben por el panel, no fuente.
+.catalog-local/
+# El banco de pruebas de ese mismo script (`local-a-banco`).
+.catalog-banco/
+# El banco de pruebas de `scripts/sync_corpus_files.py` (`local-a-banco`), que
+# existe para ensayar la subida del corpus sin apuntar a ninguno de los buckets
+# de verdad. Son los mismos PDF de terceros que `corpus/files/` ya excluye.
+.corpus-banco/
+# La bandeja de `scripts/fetch_catalog_images.py`: fotos bajadas de la lista
+# aprobada y normalizadas a 800×500, esperando a que una persona las suba por el
+# panel. Son binarios de terceros en tránsito, no fuente — y versionarlos sería
+# meter en el repositorio material cuyo permiso de uso se decide fuera de él.
+.catalog-inbox/
+# La bandeja de `scripts/fetch_catalog_specs.py`: propuestas de datos leídas de
+# la `source_url` de cada ficha, esperando a que una persona las aplique. Es
+# salida de una ejecución con su fecha, no fuente — y versionarla congelaría en
+# el repositorio lo que las páginas decían el día que se corrió.
+.catalog-inbox-datos/
+# El grafo de conocimiento que escribe `scripts/graphify_rebuild.py`. Es salida
+# de una ejecución con su fecha, igual que las dos bandejas de arriba, y se
+# reconstruye entero en 15 s sin gastar nada — así que versionarlo solo podría
+# aportar una copia vieja que alguien consultaría como vigente.
+# Y hay un motivo que es de ESTE repositorio y no del formato: `graph.json` pesa
+# 12,6 MB, y este árbol puede vivir en una carpeta sincronizada en la nube, que convierte los ficheros
+# grandes en marcadores vacíos —el tamaño correcto y ningún contenido— y ya se
+# ha llevado por delante un packfile de `.git`. Un JSON de doce megas
+# versionado aquí es exactamente ese fichero.
+# La fecha de la última ingesta y lo que el grafo sabe se consultan en
+# `graphify-out/FRESHNESS.json`. Ver el capítulo «graphify» de CLAUDE.md.
+graphify-out/
+
+# Node
+node_modules/
+dist/
+.astro/
+
+# Env & secrets
+.env
+.env.*
+!.env.example
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+
+# Logs
+logs/
+*.log
+
+# Claves JSON de cuentas de servicio que genera infra/gcp/storage.sh.
+# El script dice que las borres tras crear los Secrets; esto es la red por si no
+# lo haces. Una clave de servicio en un repo no se arregla con un `git rm`: hay
+# que rotarla.
+.keys/
+*.sa.json
+aerset-extension-*.zip
+
+# Los guiones de vuelta atrás que escribe infra/gcp/lb-cdn.sh antes de tocar el
+# balanceador. Son una FOTO del estado vivo en el momento de aplicar, así que no
+# describen nada estable: versionarlos daría a entender que el de ayer sigue
+# valiendo hoy. El que vale es el que el script acaba de escribir.
+infra/gcp/.rollback/
+
+# El directorio de un runner autoalojado de GitHub Actions, por si alguien lo
+# instala aquí dentro. Lleva `.credentials` y `.credentials_rsaparams`, o sea la
+# credencial con la que esa máquina se identifica ante GitHub, y `_work/`, que es
+# donde el runner hace `checkout` — o sea una copia del repositorio DENTRO del
+# repositorio. El sitio de un runner es FUERA del árbol y fuera de cualquier carpeta sincronizada
+# (por ejemplo `actions-runner` en el home): este repositorio se sincroniza, así que instalarlo aquí
+# manda la credencial a la nube y pone `_work/` a sincronizarse en cada job.
+# Esto es solo la red para que un `git add -A` no publique la credencial.
+actions-runner/
+
+# Logs de vuelo que se dejan caer para probar open-dronelog (#133). No al repo.
+.dronelog-in/
+
+# Bancos de OCR y de bocetos (#274): los documentos reales del dueño y las
+# imágenes generadas se quedan en el portátil; el informe sí se comete.
+.ocr-bench/
+.sketch-bench/
+
+# El Postgres efímero de scripts/ci_postgres.sh (issue #190): estado de una ejecución.
+.ci-postgres/
+
+# Layout sweep (ADR-058): logs, pids and the panel session of the local stack.
+.layout-audit/

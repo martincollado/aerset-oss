@@ -1,0 +1,368 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import PageHeader from '@/components/PageHeader.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import { api, type Tenant } from '@/lib/api';
+import { formatDate } from '@/lib/dates';
+import { errorMessage, str } from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * `/studio/ajustes/claves` — the studio's read-only API keys (issue #585).
+ *
+ * A key lets a third party's SERVER (Lightwake first) ask for the drone briefing
+ * of a point and a date (`GET /v1/drones/briefing`). Everything about what a key
+ * is lives in the API (`aerset_domain/api_keys.py`, `routes/api_keys.py`); this
+ * screen only lists, creates and revokes, server-side, with PRG.
+ *
+ * **The plaintext lives for ONE render.** The API returns it in the response that
+ * creates it and never again, so the create intent is the one branch that does
+ * NOT redirect: a PRG would throw the key away — or put it in the address bar,
+ * which is where a credential must never go. Same rule as the phone's link code
+ * in `/studio/ajustes`.
+ *
+ * **Administration only, and the API is what decides it** (`RequireAdmin` on the
+ * three routes, #186). A member who opens this address gets the explanation
+ * instead of the list: the 403 is read, not guessed from the role.
+ */
+interface ApiKeyRow {
+  id: string;
+  name: string;
+  key_prefix: string;
+  scopes: string[];
+  created_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+}
+interface ApiKeysPage {
+  items: ApiKeyRow[];
+  max_active: number;
+}
+interface ApiKeyCreated extends ApiKeyRow {
+  key: string;
+}
+
+const token = Astro.locals.session.token;
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioApiKeys');
+
+let error: string | null = null;
+const revokedNotice = Astro.url.searchParams.has('revocada');
+/** The key just minted. Its only lifetime is this render. */
+let created: ApiKeyCreated | null = null;
+let typedName = '';
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const intent = str(fd, 'intent');
+  try {
+    if (intent === 'crear') {
+      typedName = str(fd, 'name').trim();
+      created = await api.post<ApiKeyCreated>('/v1/api-keys', { name: typedName }, token);
+      typedName = '';
+    } else if (intent === 'revocar') {
+      await api.del(`/v1/api-keys/${encodeURIComponent(str(fd, 'id'))}`, token);
+      return Astro.redirect('/studio/ajustes/claves?revocada', 303);
+    }
+  } catch (e) {
+    error = errorMessage(e, locale, intent === 'crear' ? copy.errorCreate : copy.errorRevoke);
+  }
+}
+
+let page: ApiKeysPage | null = null;
+let forbidden = false;
+let loadFailed = false;
+const [tenant] = await Promise.all([
+  api.get<Tenant>('/v1/tenant', token).catch(() => null),
+  api
+    .get<ApiKeysPage>('/v1/api-keys', token)
+    .then((p) => {
+      page = p;
+    })
+    .catch((e: unknown) => {
+      if (e && typeof e === 'object' && 'status' in e && (e as { status: number }).status === 403) {
+        forbidden = true;
+      } else {
+        loadFailed = true;
+      }
+    }),
+]);
+
+const keys: ApiKeyRow[] = (page as ApiKeysPage | null)?.items ?? [];
+const maxActive = (page as ApiKeysPage | null)?.max_active ?? 5;
+const live = keys.filter((k) => k.revoked_at === null).length;
+const atCeiling = live >= maxActive;
+const usage = tenant?.usage?.drone_briefings_per_month ?? null;
+const usedPct = usage?.limit ? Math.min(100, Math.round((usage.used / usage.limit) * 100)) : 0;
+const fmt = (iso: string) => formatDate(iso, 'stamp', locale, 'Europe/Madrid');
+---
+
+<Studio title={copy.title} section="ajustes" tenant={tenant}>
+  <PageHeader
+    n="01"
+    kicker={copy.kicker}
+    title={copy.title}
+    section="ajustes"
+    trail={[{ label: copy.title }]}
+  />
+  {
+    page && (
+      <p class="mt-3 font-mono text-xs text-muted-foreground" data-live-count>
+        {copy.liveCountBefore}
+        {live}
+        {copy.liveCountMiddle}
+        {maxActive}
+        {copy.liveCountAfter}
+      </p>
+    )
+  }
+
+  {
+    error && (
+      <p
+        role="alert"
+        class="text-meta mt-6 max-w-[70ch] rounded-md border border-destructive/40 px-3 py-2 text-destructive"
+      >
+        {error}
+      </p>
+    )
+  }
+  {
+    revokedNotice && !error && (
+      <p role="status" class="mt-6 max-w-[70ch] rounded-md border border-border px-3 py-2 text-sm">
+        {copy.revoked}
+      </p>
+    )
+  }
+
+  {
+    forbidden ? (
+      <p class="mt-8 max-w-[70ch] rounded-lg border border-border bg-card p-6 text-muted-foreground">
+        {copy.adminOnly}
+      </p>
+    ) : loadFailed ? (
+      <p class="mt-8 max-w-[70ch] rounded-lg border border-destructive/40 p-6 text-destructive">
+        {copy.loadError}
+      </p>
+    ) : (
+      <div class="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div class="flex min-w-0 flex-col gap-6">
+          {created && (
+            <section
+              class="rounded-lg border-2 border-foreground bg-card p-6"
+              aria-labelledby="clave-creada"
+              data-created-key
+            >
+              <h2
+                id="clave-creada"
+                class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground"
+              >
+                {copy.createdTitle}
+              </h2>
+              <p class="mt-3 text-base">{copy.createdLead.replace('{name}', created.name)}</p>
+              <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+                <input
+                  id="clave-valor"
+                  type="text"
+                  readonly
+                  value={created.key}
+                  aria-label={copy.createdTitle}
+                  autocomplete="off"
+                  spellcheck="false"
+                  class="min-w-0 flex-1 rounded-md border border-input bg-muted px-3 py-2.5 font-mono text-sm text-foreground"
+                  data-key-value
+                />
+                <button
+                  type="button"
+                  class={studioButtonVariants()}
+                  data-copy-key
+                  data-copied={copy.copied}
+                >
+                  {copy.copyKey}
+                </button>
+              </div>
+              <p class="mt-3 text-sm text-muted-foreground">{copy.createdUse}</p>
+              <a
+                href="/studio/ajustes/claves"
+                class:list={[studioButtonVariants({ variant: 'row' }), 'mt-4']}
+              >
+                {copy.done} <span aria-hidden="true">✓</span>
+              </a>
+            </section>
+          )}
+
+          <section class="rounded-lg border border-border bg-card p-6">
+            <h2 class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+              {copy.whatTitle}
+            </h2>
+            <p class="mt-3 max-w-[70ch] text-sm leading-relaxed text-muted-foreground">
+              {copy.whatBody}
+            </p>
+          </section>
+
+          <section class="rounded-lg border border-border bg-card p-6">
+            <h2 class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+              {copy.listTitle}
+            </h2>
+            {keys.length === 0 ? (
+              <p class="mt-4 text-sm text-muted-foreground">{copy.empty}</p>
+            ) : (
+              <div class="mt-4 overflow-x-auto">
+                <table class="w-full text-left text-sm">
+                  <thead>
+                    <tr class="border-b border-border font-mono text-[11px] uppercase tracking-[0.1em] text-muted-foreground">
+                      <th scope="col" class="px-3 py-2.5 font-normal">
+                        {copy.colKey}
+                      </th>
+                      <th scope="col" class="px-3 py-2.5 font-normal">
+                        {copy.colLastUsed}
+                      </th>
+                      <th scope="col" class="px-3 py-2.5 font-normal">
+                        {copy.colState}
+                      </th>
+                      <th scope="col" class="px-3 py-2.5">
+                        <span class="sr-only">{copy.revoke}</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {keys.map((k) => (
+                      <tr class="border-b border-border align-middle" data-key-row={k.id}>
+                        <td class="px-3 py-3">
+                          <span class="block text-foreground">{k.name}</span>
+                          <span class="block font-mono text-xs text-muted-foreground">
+                            {k.key_prefix}… · {copy.createdBy} {fmt(k.created_at)}
+                          </span>
+                        </td>
+                        <td class="whitespace-nowrap px-3 py-3 font-mono text-xs">
+                          {k.last_used_at ? fmt(k.last_used_at) : copy.neverUsed}
+                        </td>
+                        <td class="px-3 py-3">
+                          <span
+                            class:list={[
+                              'inline-flex rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.12em]',
+                              k.revoked_at
+                                ? 'border-muted-foreground text-muted-foreground'
+                                : 'border-foreground text-foreground',
+                            ]}
+                          >
+                            {k.revoked_at ? copy.stateRevoked : copy.stateLive}
+                          </span>
+                        </td>
+                        <td class="px-3 py-3 text-right">
+                          {/* Revoking cannot be undone, so it is two presses:
+                              the row opens the confirmation in place (DESIGN.md,
+                              «El borrado, medido»), without a `confirm()`. */}
+                          {!k.revoked_at && (
+                            <details class="inline-block text-left">
+                              <summary
+                                class:list={[
+                                  studioButtonVariants({ variant: 'rowDanger' }),
+                                  'list-none cursor-pointer',
+                                ]}
+                              >
+                                {copy.revoke}
+                              </summary>
+                              <form method="POST" class="mt-2">
+                                <input type="hidden" name="intent" value="revocar" />
+                                <input type="hidden" name="id" value={k.id} />
+                                <button
+                                  type="submit"
+                                  class={studioButtonVariants({ variant: 'danger' })}
+                                  aria-label={`${copy.revokeConfirm}: ${k.name}`}
+                                >
+                                  {copy.revokeConfirm}
+                                </button>
+                              </form>
+                            </details>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p class="mt-4 text-xs text-muted-foreground">{copy.revokeNote}</p>
+          </section>
+
+          <section class="rounded-lg border border-border bg-card p-6">
+            <h2 class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+              {copy.createTitle}
+            </h2>
+            {atCeiling ? (
+              <p class="mt-4 text-sm text-muted-foreground">{copy.ceilingReached}</p>
+            ) : (
+              <form method="POST" class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+                <input type="hidden" name="intent" value="crear" />
+                <label class="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <span class="font-mono text-[11px] uppercase tracking-[0.1em] text-muted-foreground">
+                    {copy.nameLabel}
+                  </span>
+                  <input
+                    name="name"
+                    required
+                    maxlength="80"
+                    value={typedName}
+                    placeholder={copy.namePlaceholder}
+                    class="rounded-md border border-input bg-background px-3 py-2 text-base text-foreground"
+                  />
+                </label>
+                <button type="submit" class={studioButtonVariants()}>
+                  {copy.create}
+                </button>
+              </form>
+            )}
+            <p class="mt-3 text-xs text-muted-foreground">{copy.createHelp}</p>
+          </section>
+        </div>
+
+        <aside class="flex flex-col gap-6">
+          <section class="rounded-lg border border-border bg-card p-6">
+            <h2 class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+              {copy.quotaTitle}
+            </h2>
+            {usage ? (
+              <>
+                <p class="mt-3 font-display text-2xl font-semibold" data-quota>
+                  {usage.used.toLocaleString(locale)} /{' '}
+                  {usage.limit === null ? copy.quotaUnlimited : usage.limit.toLocaleString(locale)}
+                </p>
+                {usage.limit !== null && (
+                  <div class="mt-3 h-1.5 rounded-full bg-muted" aria-hidden="true">
+                    <div class="h-1.5 rounded-full bg-foreground" style={`width:${usedPct}%`} />
+                  </div>
+                )}
+              </>
+            ) : null}
+            <p class="mt-3 text-sm text-muted-foreground">{copy.quotaBody}</p>
+          </section>
+          <section class="rounded-lg border border-border bg-card p-6">
+            <h2 class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+              {copy.whoTitle}
+            </h2>
+            <p class="mt-3 text-sm text-muted-foreground">{copy.whoBody}</p>
+          </section>
+        </aside>
+      </div>
+    )
+  }
+</Studio>
+
+<script>
+  // Copy the key that is on screen. Nothing else reads it: no storage, no URL.
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy-key]')) {
+    button.addEventListener('click', async () => {
+      const input = document.querySelector<HTMLInputElement>('[data-key-value]');
+      if (!input) return;
+      input.select();
+      try {
+        await navigator.clipboard.writeText(input.value);
+        button.textContent = button.dataset.copied ?? button.textContent;
+      } catch {
+        // Selected is the fallback: the person copies it by hand.
+      }
+    });
+  }
+</script>

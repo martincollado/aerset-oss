@@ -1,0 +1,13 @@
+{
+  "name": "aerset-root",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Workspace root for apps/mobile. The two Astro apps are their own pnpm workspaces — see pnpm-workspace.yaml.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "layout:stack": "bash scripts/layout_audit/stack.sh",
+    "layout:audit": "node scripts/layout_audit/audit.mjs"
+  }
+}

@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[project]
+name = "aerset-api"
+version = "0.1.0"
+description = "Aerset API — FastAPI + Granian"
+requires-python = ">=3.15"
+dependencies = [
+    # SES. Lazy-imported by aerset_domain.mail; only MAIL_BACKEND=ses loads it.
+    "boto3>=1.35,<2",
+    "aerset-domain",
+    "fastapi>=0.115,<1",
+    "granian>=1.7,<3",
+    "asyncpg>=0.30,<1",
+    "alembic>=1.14,<2",
+    "pydantic-settings>=2.7,<3",
+    "structlog>=24.4,<27",
+    "python-slugify>=9.0,<10",
+    # The protected-area importer ships in this image and runs in-cluster.
+    # httpx2 and not httpx: the owner's rule is that the two must not coexist in
+    # our code (2026-09-17). `httpx` is still INSTALLED here as a transitive of
+    # `google-genai`, which is a fact about that SDK and not a client we chose.
+    "httpx2>=2.13,<3",
+    "python-multipart>=0.0.20,<1",
+    # Miniaturas de las fotos de la comunidad. Se importa AL SUBIR una foto, no
+    # al arrancar. Es la unica dependencia de la API que decodifica un fichero
+    # de un desconocido, y por eso `community/media.py` mantiene el tope de
+    # pixeles de Pillow: decodificar es justo lo que hace explotar una bomba de
+    # compresion, un riesgo que antes no aplicaba porque solo se guardaban bytes.
+    "pillow>=13.0,<14",
+    # Agent generation backend (F6). Lazy-imported; only GENERATION_BACKEND=gemini uses it.
+    "google-genai>=3.3,<4",
+    # Document storage. Lazy-imported by storage.py; only STORAGE_BACKEND=gcs
+    # loads it. It has to ship in the image anyway: without it the backend is
+    # not a configuration choice, it is a RuntimeError on the first upload —
+    # which is exactly how staging ended up quietly writing every uploaded
+    # document to a pod's ephemeral /tmp.
+    "google-cloud-storage>=2.19,<4",
+    # Billing is not here: Stripe lives in `packages/aerset-cloud` (ADR-065) and the core never
+    # imports it (`packages/aerset-cloud/tests/test_core_has_no_stripe.py`).
+    # El dossier de campo (issue #107). Las dos son ruedas `py3-none-any` y BSD:
+    # Python puro, cero librerías de sistema, que es la restricción real — la
+    # imagen es `python:3.15-slim` y WeasyPrint habría traído Cairo, Pango y
+    # GObject. `pypdf` UNE los originales copiando sus páginas sin
+    # reinterpretarlas; `reportlab` COMPONE la portada y envuelve una imagen en
+    # una página (desde la 5.0 los aceleradores en C son un extra opcional, así
+    # que la instalación por defecto no compila nada). PyMuPDF no vale aquí: es
+    # AGPL y su uso está acotado al worker a propósito.
+    "pypdf>=7.0,<8",
+    "reportlab>=5.0,<6",
+    "langsmith>=0.4,<1",
+]
+
+# Aqui habia un grupo `dev = ["httpx>=0.28"]`. Se retiro porque no pedia nada:
+# el cliente HTTP ya esta arriba como dependencia de EJECUCION (el importador de zonas
+# protegidas la usa), con el mismo rango, asi que el grupo no cambiaba ni una
+# version resuelta. Ademas `uv sync` instala por defecto el grupo dev de la
+# RAIZ del workspace, no el de cada miembro, asi que la linea tampoco llegaba a
+# ejecutarse — daba la impresion de que `TestClient` dependia de ella y no.
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aerset_api"]

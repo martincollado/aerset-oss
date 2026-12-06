@@ -1,0 +1,53 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ExtensionPage from '@/components/marketing/ExtensionPage.astro';
+import Marketing from '@/layouts/Marketing.astro';
+import { localizedPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * Where the MIR extension is installed — the first page ported to the catalogue.
+ *
+ * ## What changed and what did NOT (issue #226)
+ *
+ * What was here was the copy written inside the markup, and the skeleton of the
+ * foundations phase had duplicated it in `lib/i18n/es.ts` without deleting it,
+ * because rewriting a live page to demonstrate a mechanism was a risk with no
+ * reader on the other side. While it waited, what kept the two copies from
+ * drifting apart was a test that crossed them string by string.
+ *
+ * Now the copy lives only in the catalogue, the markup lives only in
+ * `components/marketing/ExtensionPage.astro`, and **that assertion has been
+ * INVERTED**: `test_i18n_skeleton.py` no longer checks that the catalogue is in
+ * the page, it checks that the page carries no copy inside. It is the guard
+ * every screen migrated from this one on needs.
+ *
+ * **Not one word was rewritten while extracting it.** The verification is the
+ * served HTML: it was compared before and after and the visible text is
+ * identical. Improving the copy while extracting it is what makes a migration
+ * stop being reversible — the diff would stop answering «¿es la misma página?».
+ *
+ * ## The two states are still two, and the switch is still the same one
+ *
+ * `EXTENSION_URL` decides between the store button and the notice that there is
+ * no listing to send anybody to. That lives in the component, with its why; no
+ * decision is left here.
+ */
+const t = copyFor('es', 'extension');
+const here = '/extension';
+---
+
+<Marketing
+  title={t.title}
+  description={t.description}
+  alternates={[
+    {
+      locale: 'es',
+      href: new URL(localizedPath('es', here), Astro.site ?? Astro.url).href,
+      isDefault: true,
+    },
+    { locale: 'en', href: new URL(localizedPath('en', here), Astro.site ?? Astro.url).href },
+  ]}
+>
+  <ExtensionPage locale="es" />
+</Marketing>

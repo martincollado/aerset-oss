@@ -1,0 +1,379 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ActionButton from '@/components/ActionButton.astro';
+import ActionPanel from '@/components/ActionPanel.astro';
+import Combobox, { type ComboboxOption } from '@/components/Combobox';
+import EmptyState from '@/components/EmptyState.astro';
+import Flash from '@/components/Flash.astro';
+import Kicker from '@/components/Kicker.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import Studio from '@/layouts/Studio.astro';
+import { api } from '@/lib/api';
+import {
+  bool,
+  errorMessage,
+  fieldChecked,
+  fieldValue,
+  num,
+  type Submitted,
+  str,
+  submittedValues,
+} from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * Proposing a model that is missing from the catalogue.
+ *
+ * The catalogue is maintained by the platform, so it always lags behind: a drone
+ * comes out and whoever owns it cannot register it with its data until somebody
+ * seeds it. The information is held by whoever flies that aircraft — what was
+ * missing was a place to put it.
+ *
+ * ## It is said from the start that there is a review
+ *
+ * And why there is one: the weight and the class decide which permits are
+ * needed, so an unchecked datum cannot get in on its own. Saying it here avoids
+ * the «¿por qué no aparece mi dron?» question ten minutes later, and explains
+ * why the link is asked for.
+ *
+ * ## The payment is promised where it is earned, not before
+ *
+ * 20 points ON APPROVAL. Saying «gana puntos» without the condition would be
+ * selling a prize that may never arrive. They are points and nothing else since
+ * #77: they give level, they are not redeemed.
+ */
+const token = Astro.locals.session.token;
+/** In what convention this person writes numbers (issue #226, migration 0096).
+ *  This screen only READS —it paints no value back— so here the locale has one
+ *  half of the journey; it is passed all the same so a field that gains a
+ *  `value=` later cannot be born reading in one convention and painting in
+ *  another. See the header of `equipo/index.astro`. */
+const locale = Astro.locals.session.locale;
+/**
+ * This screen's words, in that same language (issue #226, phase 3).
+ *
+ * The API's `detail` is NOT here: it travels in the URL and is painted as it
+ * arrives, because the domain rejects with words that can be shown to somebody
+ * («Hace falta el peso en gramos») and re-wording a server sentence would make
+ * this page a second authority on what happened.
+ */
+const copy = copyFor(locale, 'studioProposeModel');
+
+/**
+ * The reason it did not go through, and what was TYPED (issue #255, wave 63).
+ *
+ * This used to redirect to `?error=…`, which is why the panel came back with
+ * the reason and nine empty fields: a redirect is a new request and the
+ * submission does not survive it. Somebody who had just copied a weight, a
+ * class and a source URL off a manufacturer's page was being asked to do it
+ * again. It renders in place now, like the rest of the studio.
+ */
+let error: string | null = null;
+let submitted: Submitted | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  try {
+    await api.post(
+      '/v1/equipment-models/proposals',
+      {
+        brand: str(fd, 'brand'),
+        model: str(fd, 'model'),
+        category: str(fd, 'category'),
+        weight_g: num(fd, 'weight_g', { label: copy.form.weight, integer: true, min: 1, locale }),
+        eas_class: str(fd, 'eas_class') || null,
+        has_camera: bool(fd, 'has_camera'),
+        max_speed_ms: num(fd, 'max_speed_ms', {
+          label: copy.form.maxSpeed,
+          integer: true,
+          min: 0,
+          locale,
+        }),
+        flight_time_min: num(fd, 'flight_time_min', {
+          label: copy.form.endurance,
+          integer: true,
+          min: 1,
+          locale,
+        }),
+        year_released: num(fd, 'year_released', {
+          label: copy.form.year,
+          integer: true,
+          min: 1990,
+          max: 2100,
+          locale,
+        }),
+        source_url: str(fd, 'source_url'),
+        notes: str(fd, 'notes') || null,
+      },
+      token,
+    );
+    return Astro.redirect('/studio/equipo/proponer?ok=proposed');
+  } catch (e) {
+    // The API's detail is painted as it arrives: the domain validates it with
+    // words that can be shown to somebody («Hace falta el peso en gramos»), and
+    // replacing it with a «no se pudo guardar» would throw away exactly what is
+    // useful. A number we could not read here comes out the same way, naming the field.
+    error = errorMessage(e, locale);
+    submitted = submittedValues(fd);
+  }
+}
+
+interface Proposal {
+  id: string;
+  brand: string;
+  model: string;
+  category: string;
+  weight_g: number;
+  eas_class: string | null;
+  status: string;
+  review_note: string | null;
+  created_at: string;
+  reviewed_at: string | null;
+}
+
+const mias = await api.get<Proposal[]>('/v1/equipment-models/proposals/me', token);
+
+/**
+ * This screen's category list, which is a SECOND copy of the inventory's.
+ *
+ * It is not merged into `EQUIPMENT_CATEGORIES` here: its order differs and so
+ * does one of its labels («Emisora» against «Mando / radio control»), so
+ * merging would change what the Spanish screen serves — and this migration
+ * copies, it does not improve. Its labels therefore live in this screen's own
+ * block, keyed by the same value the API takes.
+ */
+const CATEGORIES: Array<[string, string]> = [
+  ['DRONE_STAB', copy.categories.DRONE_STAB],
+  ['DRONE_FPV', copy.categories.DRONE_FPV],
+  ['REMOTE', copy.categories.REMOTE],
+  ['CAMERA', copy.categories.CAMERA],
+  ['LENS', copy.categories.LENS],
+  ['GIMBAL', copy.categories.GIMBAL],
+  ['BATTERY', copy.categories.BATTERY],
+  ['FILTER', copy.categories.FILTER],
+  ['ACCESSORY', copy.categories.ACCESSORY],
+];
+// The same dropdown as the inventory: the proposal is filled in right after not
+// finding the model, and switching widget halfway through shows.
+const categoryOptions: ComboboxOption[] = CATEGORIES.map(([value, label]) => ({ value, label }));
+const easClassOptions: ComboboxOption[] = [
+  // Empty by default and NOT C0: an aircraft older than the marking carries no
+  // class, and that has a regime of its own.
+  { value: '', label: copy.noClassMarking },
+  ...['C0', 'C1', 'C2', 'C3', 'C4', 'C5', 'C6'].map((c) => ({ value: c, label: c })),
+];
+// The API's own status values, said in words. The KEYS are its and never move.
+const STATE: Record<string, string> = copy.states;
+
+/**
+ * Whether the proposal form arrives open (issue #255). This screen has no row
+ * to edit, so it is the URL or a failed POST — where closing would hide the
+ * brand, the model and the weight somebody already typed.
+ */
+const panelOpen = Astro.url.searchParams.has('nueva') || error != null;
+
+/** The way out of the empty screen. Hoisted because the Astro compiler refuses
+ *  a `{{` opening an attribute inside an expression, which is where it goes. */
+const proposeAction = { href: '?nueva=1#nueva', label: copy.form.label, open: panelOpen };
+---
+
+<Studio title={copy.title} section="equipo">
+  <PageHeader
+    n="01"
+    kicker={copy.kicker}
+    title={copy.title}
+    section="equipo"
+    trail={[{ label: copy.title }]}
+  >
+    <Fragment slot="acciones">
+      <ActionButton panel="nueva" label={copy.form.label} primary open={panelOpen} />
+    </Fragment>
+  </PageHeader>
+  <Flash locale={locale} />
+
+  <p class="mt-4 max-w-[60ch] text-sm text-muted-foreground">
+    {copy.leadBefore} <span class="text-foreground">{copy.leadStrong}</span>{copy.leadAfter}
+  </p>
+  <p class="mt-3 max-w-[60ch] text-sm text-muted-foreground">{copy.reviewBody}</p>
+
+  <ActionPanel id="nueva" title={copy.form.label} open={panelOpen} closeHref="/studio/equipo/proponer">
+    {/* The error goes INSIDE the panel it came from (issue #255): the panel
+        reopens with the brand, the model and the weight still in the fields,
+        and the reason it did belongs with them. */}
+    {error && (
+      <p class="mb-6 max-w-[60ch] rounded-md border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
+          {error}
+        </p>
+    )}
+    <form method="POST">
+      <div>
+        <label for="brand">{copy.form.brand}</label>
+        <input
+          id="brand"
+          name="brand"
+          required
+          maxlength="80"
+          placeholder="DJI"
+          value={fieldValue(submitted, null, 'brand')}
+        />
+      </div>
+      <div>
+        <label for="model">{copy.form.model}</label>
+        <input
+          id="model"
+          name="model"
+          required
+          maxlength="80"
+          placeholder="Mini 5 Pro"
+          value={fieldValue(submitted, null, 'model')}
+        />
+      </div>
+      <div>
+        <label id="category-label" for="category">{copy.form.category}</label>
+        {/* No `required`: the hidden input falls outside the browser's
+            validation. It is not needed — with no empty option it always
+            carries the first one, which is what the `<select>` submitted. */}
+        <Combobox
+          client:load
+          id="category"
+          labelId="category-label"
+          name="category"
+          value={fieldValue(submitted, null, 'category', categoryOptions[0].value)}
+          options={categoryOptions}
+        />
+      </div>
+      <div>
+        <label for="weight_g">{copy.form.weightField}</label>
+        <input
+          id="weight_g"
+          name="weight_g"
+          type="text"
+          inputmode="numeric"
+          required
+          placeholder="249"
+          value={fieldValue(submitted, null, 'weight_g')}
+        />
+      </div>
+      <div>
+        <label id="eas_class-label" for="eas_class">{copy.form.easClass}</label>
+        <Combobox
+          client:load
+          id="eas_class"
+          labelId="eas_class-label"
+          name="eas_class"
+          value={fieldValue(submitted, null, 'eas_class')}
+          options={easClassOptions}
+        />
+      </div>
+      <div>
+        <label for="flight_time_min">{copy.form.endurance}</label>
+        <input
+          id="flight_time_min"
+          name="flight_time_min"
+          type="text"
+          inputmode="numeric"
+          value={fieldValue(submitted, null, 'flight_time_min')}
+        />
+      </div>
+      <div>
+        <label for="year_released">{copy.form.year}</label>
+        <input
+          id="year_released"
+          name="year_released"
+          type="text"
+          inputmode="numeric"
+          value={fieldValue(submitted, null, 'year_released')}
+        />
+      </div>
+      <div class="col-span-full">
+        <label for="source_url">{copy.form.whereRead}</label>
+        {/* `text` + `inputmode`, and no `required`: a native constraint that
+            is not met BLOCKS THE WHOLE FORM, silently and from the browser, so
+            an address Chrome does not like —pasting `www.dji.com/…` with no
+            scheme, for instance— also left unsent the brand, the model and
+            the weight already typed. It is the rule `CLAUDE.md` has written
+            down three times and the same one the twin field of the equipment
+            form already honours.
+
+            The link IS mandatory and it is demanded by whoever can explain it:
+            `catalog.clean_proposal` answers «Hace falta el enlace de dónde
+            has sacado los datos» and «La fuente tiene que ser un enlace que
+            empiece por http», which is what the screen paints above. */}
+        <input
+          id="source_url"
+          name="source_url"
+          type="text"
+          inputmode="url"
+          placeholder="https://www.dji.com/…/specs"
+          value={fieldValue(submitted, null, 'source_url')}
+        />
+      </div>
+      <div class="col-span-full">
+        <label for="notes">{copy.form.notes}</label>
+        <textarea id="notes" name="notes" rows="3" maxlength="500"
+          >{fieldValue(submitted, null, 'notes')}</textarea
+        >
+      </div>
+      <label class="check col-span-full">
+        <input type="checkbox" name="has_camera" checked={fieldChecked(submitted, null, 'has_camera')} />
+        {copy.form.hasCamera}
+      </label>
+      <div class="col-span-full">
+        <button type="submit" class="btn-primary">{copy.form.submit}</button>
+      </div>
+    </form>
+  </ActionPanel>
+
+  <div class="mt-10">
+    <section>
+      <Kicker label={copy.yoursLabel} />
+      {
+        mias.length === 0 ? (
+          /* A solid box with a bare `border p-6` was the gap of what does not
+             exist painted like a card with something in it, and it carried no
+             way out. The kit's empty state carries both: the dashed border and
+             the same action the header has. */
+          <EmptyState
+            class="mt-3"
+            title={copy.empty}
+            description={copy.emptyBody}
+            action={proposeAction}
+          />
+        ) : (
+          <table class="table-stack mt-3">
+            <thead>
+              <tr>
+                <th>{copy.columns.model}</th>
+                <th>{copy.columns.weight}</th>
+                <th>{copy.columns.status}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {mias.map((p) => (
+                <tr>
+                  <td data-label={copy.columns.model}>
+                    <span class="text-muted-foreground">{p.brand} </span>
+                    {p.model}
+                    {/* The reason for a rejection goes beside the row and not
+                        hidden: a mute rejection teaches you never to propose again. */}
+                    {p.review_note && (
+                      <p class="mt-1 text-sm text-muted-foreground">{p.review_note}</p>
+                    )}
+                  </td>
+                  <td data-label={copy.columns.weight}>
+                    {p.weight_g} g{p.eas_class ? ` · ${p.eas_class}` : ''}
+                  </td>
+                  <td data-label={copy.columns.status}>
+                    <span class={p.status === 'approved' ? 'text-ok' : p.status === 'rejected' ? 'text-destructive' : ''}>
+                      {STATE[p.status] ?? p.status}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )
+      }
+    </section>
+  </div>
+</Studio>

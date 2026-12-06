@@ -1,0 +1,26 @@
+# Build context of every image of this repository (the context is the repository root). Keeps tests,
+# fixtures, documentation, CI files and local state out of the images, which also keeps their content
+# check (scripts/oss-image-check.sh) about what ships.
+.git
+.github
+.venv
+**/.venv
+**/node_modules
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.ruff_cache
+**/.typecheck
+.ci-postgres
+.env
+.env.*
+**/.env
+**/.env.*
+deploy
+docs
+design
+**/tests
+**/test
+**/*.test.ts
+**/*.test.tsx
+apps/mobile

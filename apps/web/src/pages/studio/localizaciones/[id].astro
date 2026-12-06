@@ -1,0 +1,495 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatNumber } from '@numbers';
+import ActionButton from '@/components/ActionButton.astro';
+import ActionPanel from '@/components/ActionPanel.astro';
+import EmptyState from '@/components/EmptyState.astro';
+import Flash from '@/components/Flash.astro';
+import Kicker from '@/components/Kicker.astro';
+import AreaEditor, { type AreaTone } from '@/components/locations/AreaEditor';
+import PageHeader from '@/components/PageHeader.astro';
+import RowDelete from '@/components/RowDelete.astro';
+import Tag from '@/components/Tag.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import { api, type Location, type LocationArea, type LocationAssessment } from '@/lib/api';
+import {
+  errorMessage,
+  fieldValue,
+  num,
+  optStr,
+  type Submitted,
+  str,
+  submittedValues,
+} from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * THE ZONE OF OPERATION of one location (issue #260).
+ *
+ * The owner, 2026-09-09: «un rodaje se hace sobre varios puntos; una localización
+ * puede tener varios puntos o regiones y se calcula en base a eso». Until now a
+ * location was a coordinate and three hand-ticked boxes; here it becomes one or
+ * several AREAS, and what the screen shows is the crossing of each of them with
+ * what ENAIRE and MITECO publish — per area and worst case.
+ *
+ * ## It is a screen of its own and not a section of the list
+ *
+ * `/studio/localizaciones` lists places; this answers a different question about
+ * ONE of them, it mounts a map, and it makes a call to ENAIRE per area. Folding
+ * it into the list would put that call behind every row of a list somebody
+ * opened to read.
+ *
+ * ## The map is an island and the submit is the PAGE's
+ *
+ * The contract `SpotPicker` already has: `AreaEditor` owns the map and writes
+ * hidden inputs, and this `<form method="POST">` is what sends them. An island
+ * cannot contain a form (`test_island_inside_a_form.py`), and the studio's shape
+ * is PRG.
+ *
+ * **A CIRCLE survives with the JavaScript off** — its centre and its radius are
+ * ordinary fields the server reads — and a polygon does not, because its ring
+ * travels in a hidden input the island writes. That is said out loud on the
+ * screen instead of being left to be discovered.
+ *
+ * ## Nothing here decides anything about the three boxes
+ *
+ * The measurement is the API's and so is the writing back; this paints what it
+ * says and, when it disagrees with what is stored, offers the override WITH its
+ * reason. A screen that applied a measurement on its own would be a second place
+ * deciding what the permit engine reads.
+ */
+
+const token = Astro.locals.session.token;
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioLocationAreas');
+const listCopy = copyFor(locale, 'studioLocations');
+
+const id = Astro.params.id as string;
+let error: string | null = null;
+let submitted: Submitted | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const intent = str(fd, 'intent');
+  try {
+    if (intent === 'delete-area') {
+      await api.del(`/v1/locations/${id}/areas/${str(fd, 'area_id')}`, token);
+      return Astro.redirect(`/studio/localizaciones/${id}?ok=deleted`);
+    }
+    if (intent === 'conditions') {
+      await api.put(
+        `/v1/locations/${id}/conditions`,
+        {
+          in_ctr: fd.get('in_ctr') === 'on',
+          near_aerodrome: fd.get('near_aerodrome') === 'on',
+          in_protected_area: fd.get('in_protected_area') === 'on',
+          override_reason: optStr(fd, 'override_reason'),
+        },
+        token,
+      );
+      return Astro.redirect(`/studio/localizaciones/${id}?ok=updated`);
+    }
+    // The ring arrives as JSON because it is a shape and not a value somebody
+    // typed; the circle's two numbers arrive as numbers, which is what keeps
+    // that half working with no JavaScript at all.
+    const kind = str(fd, 'kind');
+    const raw = optStr(fd, 'ring');
+    const body = {
+      name: str(fd, 'name'),
+      kind,
+      ring: kind === 'polygon' && raw ? (JSON.parse(raw) as number[][]) : null,
+      centre_lat:
+        kind === 'circle'
+          ? num(fd, 'centre_lat', { label: listCopy.form.latitude, min: -90, max: 90 })
+          : null,
+      centre_lon:
+        kind === 'circle'
+          ? num(fd, 'centre_lon', { label: listCopy.form.longitude, min: -180, max: 180 })
+          : null,
+      radius_m:
+        kind === 'circle' ? num(fd, 'radius_m', { label: copy.form.radius, min: 0, locale }) : null,
+    };
+    const area = optStr(fd, 'area_id');
+    if (intent === 'update-area' && area) {
+      await api.patch(`/v1/locations/${id}/areas/${area}`, body, token);
+      return Astro.redirect(`/studio/localizaciones/${id}?ok=updated`);
+    }
+    await api.post(`/v1/locations/${id}/areas`, body, token);
+    return Astro.redirect(`/studio/localizaciones/${id}?ok=created`);
+  } catch (e) {
+    error = errorMessage(e, locale);
+    if (intent !== 'delete-area') submitted = submittedValues(fd);
+  }
+}
+
+const location = await api.get<Location>(`/v1/locations/${id}`, token);
+const areas = await api.get<LocationArea[]>(`/v1/locations/${id}/areas`, token);
+
+/**
+ * The crossing. It is allowed to FAIL: this screen's own data — the areas, their
+ * names and their surfaces — is ours and does not depend on ENAIRE being up, so
+ * a provider's bad minute must not take the page with it. `null` renders as «we
+ * could not ask», never as «nothing is on record».
+ */
+let assessment: LocationAssessment | null = null;
+try {
+  assessment = await api.get<LocationAssessment>(`/v1/locations/${id}/assessment`, token);
+} catch {
+  assessment = null;
+}
+
+/**
+ * The colour of an area on the map, decided HERE and not in the island.
+ *
+ * Four tones and each one is a different fact: a zone that publishes a ceiling
+ * BELOW the general one is the hardest thing that can apply, any other published
+ * zone is a caveat, a protected space is «ask its manager», and nothing on
+ * record is the ordinary case. The island paints; it does not judge.
+ */
+const toneOf = (area: LocationArea): AreaTone => {
+  const measured = assessment?.areas.find((a) => a.id === area.id);
+  if (!measured) return 'ok';
+  if (measured.worst_case.limit_basis === 'ZONE') return 'destructive';
+  if (measured.zones.length > 0) return 'warn';
+  if (measured.protected_areas.length > 0) return 'info';
+  return 'ok';
+};
+
+const editing = areas.find((a) => a.id === Astro.url.searchParams.get('edit')) ?? null;
+const panelOpen = Astro.url.searchParams.has('nueva') || editing != null || error != null;
+const newAreaAction = { href: '?nueva=1#nueva', label: copy.form.label, open: panelOpen };
+
+const conditions = assessment?.conditions ?? null;
+const BOXES = ['in_ctr', 'near_aerodrome', 'in_protected_area'] as const;
+const overriding = Astro.url.searchParams.has('motivo') || conditions?.source === 'OVERRIDE';
+
+/**
+ * ENAIRE's `message` is HTML, and it is rendered as TEXT.
+ *
+ * Measured over the four zones this location really crosses: `<p>` ×42,
+ * `<font color=…>` ×10, `<b>` ×8, a custom `<elem>` ×8, `<a href>` ×6 — and ZERO
+ * character entities. It is third-party content, so it never goes in as markup;
+ * `LocationMap.astro` does the same thing with `DOMParser`, which is a browser
+ * API and this page composes on the SERVER.
+ *
+ * The paragraph breaks are KEPT, because ENAIRE writes the coordination
+ * instructions as separate paragraphs and running them together is how a phone
+ * number ends up glued to the sentence before it.
+ */
+const asText = (html: string) =>
+  html
+    .replace(/<\/?(?:p|br|div)\b[^>]*>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\s*\n\s*/g, '\n')
+    .trim();
+
+const percent = (coverage: number) => `${formatNumber(Math.round(coverage * 100), locale)} %`;
+const hectares = (m2: number) => `${formatNumber(Math.round(m2 / 100) / 100, locale)} ha`;
+---
+
+<Studio title={`${copy.title} · ${location.name}`} section="localizaciones">
+  <PageHeader n="01" kicker={copy.kicker} title={location.name}>
+    <Fragment slot="acciones">
+      <ActionButton panel="nueva" label={copy.form.label} primary open={panelOpen} />
+    </Fragment>
+  </PageHeader>
+  <Flash locale={locale} />
+  <p class="mt-4 max-w-[70ch] text-sm text-muted-foreground">{copy.lead}</p>
+  {/* The only way back out of this screen: framed, and the ← is `aria-hidden`
+      because «flecha izquierda Volver a localizaciones» is noise. */}
+  <p class="mt-2">
+    <a href="/studio/localizaciones" class={studioButtonVariants({ variant: 'row' })}>
+      <span aria-hidden="true">←</span>
+      {copy.back}
+    </a>
+  </p>
+
+  <ActionPanel
+    id="nueva"
+    n="02"
+    title={editing ? copy.form.editingLabel : copy.form.label}
+    open={panelOpen}
+    closeHref={`/studio/localizaciones/${id}`}
+  >
+    {error && <p class="mb-6 border border-destructive p-3 font-mono text-sm text-destructive">{error}</p>}
+    <form method="POST">
+      <input type="hidden" name="intent" value={editing ? 'update-area' : 'create-area'} />
+      <div>
+        <label for="name">{copy.form.name}</label>
+        <input id="name" name="name" required value={fieldValue(submitted, editing, 'name')} />
+      </div>
+      <p class="col-span-full font-mono text-xs text-muted-foreground">{copy.form.radiusHelp}</p>
+      <div class="col-span-full">
+        <AreaEditor
+          client:only="react"
+          lat={location.lat}
+          lon={location.lon}
+          saved={areas.map((a) => ({ id: a.id, name: a.name, kind: a.kind, ring: a.ring, tone: toneOf(a) }))}
+          editingId={editing?.id ?? null}
+          editingKind={editing?.kind ?? 'polygon'}
+          editingRing={editing?.kind === 'polygon' ? editing.ring : null}
+          editingCentre={
+            editing?.centre_lon != null && editing?.centre_lat != null
+              ? [editing.centre_lon, editing.centre_lat]
+              : null
+          }
+          editingRadius={editing?.radius_m ?? null}
+          copy={copy.editor}
+          locale={locale}
+        />
+      </div>
+      <div class="col-span-full flex flex-wrap items-center gap-4">
+        <button type="submit" class="btn-primary">{editing ? copy.form.save : copy.form.create}</button>
+        {
+          editing && (
+            <a href={`/studio/localizaciones/${id}`} class={studioButtonVariants({ variant: 'quiet' })}>
+              {copy.form.cancel}
+            </a>
+          )
+        }
+      </div>
+    </form>
+  </ActionPanel>
+
+  <section class="mt-10">
+    <Kicker n="03" label={copy.areasTitle} />
+    {
+      areas.length === 0 ? (
+        <EmptyState title={copy.emptyTitle} description={copy.emptyBody} action={newAreaAction} />
+      ) : (
+        <table class="table-stack table-stack-actions mt-4">
+          <thead>
+            <tr>
+              <th>{copy.columns.name}</th>
+              <th>{copy.columns.kind}</th>
+              <th>{copy.columns.surface}</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {areas.map((area) => {
+              const measured = assessment?.areas.find((a) => a.id === area.id) ?? null;
+              return (
+                <tr id={`area-${area.id}`}>
+                  <td data-label={copy.columns.name}>
+                    {area.name}
+                    {measured && measured.zones.length > 0 && (
+                      <p class="mt-1 text-sm text-muted-foreground">
+                        {measured.zones
+                          .map((z) => `${z.name ?? '—'} · ${percent(z.coverage)} · ${copy.assessment.bands[z.band]}`)
+                          .join(' — ')}
+                      </p>
+                    )}
+                  </td>
+                  <td data-label={copy.columns.kind}>
+                    <Tag label={copy.kinds[area.kind]} />
+                  </td>
+                  <td data-label={copy.columns.surface} class="font-mono text-sm text-muted-foreground">
+                    {hectares(area.area_m2)}
+                  </td>
+                  <td>
+                    <div class="flex flex-wrap items-center gap-2 md:justify-end">
+                      <a href={`/studio/localizaciones/${id}?edit=${area.id}#nueva`} class="btn-row">
+                        {copy.edit}
+                      </a>
+                      <RowDelete
+                        id={area.id}
+                        fields={{ intent: 'delete-area', area_id: area.id }}
+                        label={copy.remove}
+                        question={copy.removeConfirm}
+                        anchor={`area-${area.id}`}
+                        locale={locale}
+                      />
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )
+    }
+  </section>
+
+  {
+    areas.length > 0 && (
+      <section class="mt-12">
+        <Kicker n="04" label={copy.assessment.title} />
+        {assessment?.reason_key && (
+          <p class="mt-3 max-w-[70ch] font-mono text-xs text-muted-foreground">
+            {copy.reasons[assessment.reason_key]}
+          </p>
+        )}
+        {!assessment && (
+          <p class="mt-3 font-mono text-xs uppercase tracking-[0.12em] text-destructive">
+            {copy.reasons['location_areas.zones.unreachable']}
+          </p>
+        )}
+        {assessment && (
+          <>
+            <p class="mt-4 text-sm text-foreground">
+              <span class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                {copy.assessment.worstTitle}
+              </span>
+              <br />
+              {assessment.worst_case.limit_basis === 'ZONE' ? (
+                <>
+                  {copy.assessment.limitZone} <strong>{assessment.worst_case.limit_zone}</strong> ·{' '}
+                  {formatNumber(assessment.worst_case.limit_m, locale)} m AGL
+                </>
+              ) : (
+                copy.assessment.limitCatalogue
+              )}
+            </p>
+
+            <h3 class="mt-8 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+              {copy.assessment.zonesTitle}
+            </h3>
+            {assessment.zones.length === 0 ? (
+              <p class="mt-2 max-w-[70ch] text-sm text-muted-foreground">{copy.assessment.zonesNone}</p>
+            ) : (
+              <ul class="mt-2 space-y-3">
+                {assessment.zones.map((zone) => (
+                  <li class="border-l-2 border-border pl-3">
+                    <p class="text-sm text-foreground">{zone.name ?? zone.identifier ?? '—'}</p>
+                    <p class="font-mono text-xs text-muted-foreground">
+                      {copy.assessment.coveragePrefix} {percent(zone.coverage)} ·{' '}
+                      {copy.assessment.bands[zone.band]}
+                      {zone.lower_limit && ` · ${copy.assessment.lowerPrefix} ${zone.lower_limit}`}
+                      {zone.upper_limit && ` · ${copy.assessment.upperPrefix} ${zone.upper_limit}`}
+                      {zone.updated_at && ` · ${copy.assessment.updatedPrefix} ${zone.updated_at.slice(0, 10)}`}
+                    </p>
+                    {zone.message && (
+                      <p class="mt-1 whitespace-pre-line text-sm text-muted-foreground">
+                        {asText(zone.message)}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <h3 class="mt-8 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+              {copy.assessment.protectedTitle}
+            </h3>
+            {assessment.protected_areas.length === 0 ? (
+              <p class="mt-2 max-w-[70ch] text-sm text-muted-foreground">
+                {copy.assessment.protectedNone}
+              </p>
+            ) : (
+              <ul class="mt-2 space-y-3">
+                {assessment.protected_areas.map((space) => (
+                  <li class="border-l-2 border-border pl-3">
+                    <p class="text-sm text-foreground">
+                      <span class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                        {space.designation_code ?? space.source}
+                      </span>{' '}
+                      {space.name}
+                    </p>
+                    <p class="font-mono text-xs text-muted-foreground">
+                      {copy.assessment.coveragePrefix} {percent(space.coverage)} ·{' '}
+                      {copy.assessment.bands[space.band]}
+                      {space.authority && ` · ${copy.assessment.authorityPrefix} ${space.authority}`}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <aside class="mt-6 space-y-2">
+              <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                {assessment.attribution}
+              </p>
+              <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                {copy.assessment.attributionPrefix} {assessment.protected_attribution}
+                {assessment.protected_as_of && `${copy.assessment.vintagePrefix}${assessment.protected_as_of}`}
+              </p>
+              <a
+                href={assessment.viewer_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                class={studioButtonVariants({ variant: 'row' })}
+              >
+                {copy.assessment.openViewer}
+                <span aria-hidden="true">↗</span>
+              </a>
+            </aside>
+          </>
+        )}
+      </section>
+    )
+  }
+
+  <section class="mt-12">
+    <Kicker n="05" label={copy.conditions.title} />
+    <p class="mt-3 max-w-[70ch] text-sm text-muted-foreground">{copy.conditions.lead}</p>
+    <p class="mt-3">
+      <Tag
+        tone={location.conditions_source === 'OVERRIDE' ? 'warn' : 'accent'}
+        label={copy.conditions.sources[location.conditions_source]}
+      />
+    </p>
+    <ul class="mt-4 space-y-1">
+      {
+        BOXES.map((box) => (
+          <li class="font-mono text-sm text-muted-foreground">
+            {copy.conditions.boxes[box]} · {copy.conditions.storedPrefix}:{' '}
+            <span class="text-foreground">{location[box] ? '✓' : '—'}</span>
+            {conditions?.measured && (
+              <>
+                {' · '}
+                {copy.conditions.measuredPrefix}:{' '}
+                <span class="text-foreground">{conditions.measured[box] ? '✓' : '—'}</span>
+              </>
+            )}
+          </li>
+        ))
+      }
+    </ul>
+    {
+      conditions?.differs && (
+        <p class="mt-3 border border-destructive/40 bg-destructive/5 p-3 font-mono text-sm text-destructive">
+          {copy.conditions.differs}
+        </p>
+      )
+    }
+    {location.override_reason && (
+      <p class="mt-3 max-w-[70ch] text-sm text-muted-foreground">{location.override_reason}</p>
+    )}
+    <details class="mt-4" open={overriding}>
+      <summary class="cursor-pointer font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+        {copy.conditions.overrideLabel}
+      </summary>
+      <form method="POST" class="mt-4 max-w-[60ch] space-y-3">
+        <input type="hidden" name="intent" value="conditions" />
+        {
+          BOXES.map((box) => (
+            <div class="flex items-center gap-3">
+              <input
+                id={`ov-${box}`}
+                name={box}
+                type="checkbox"
+                class="h-4 w-4 shrink-0 accent-[var(--ring)]"
+                style="width:auto"
+                checked={location[box]}
+              />
+              <label for={`ov-${box}`} class="text-sm text-muted-foreground">
+                {copy.conditions.boxes[box]}
+              </label>
+            </div>
+          ))
+        }
+        <div>
+          <label for="override_reason">{copy.conditions.reason}</label>
+          <textarea id="override_reason" name="override_reason" rows="2">{location.override_reason ?? ''}</textarea>
+          <p class="mt-1 font-mono text-xs text-muted-foreground">{copy.conditions.reasonHelp}</p>
+        </div>
+        <button type="submit" class="btn-line">
+          {location.conditions_source === 'OVERRIDE' ? copy.conditions.withdraw : copy.conditions.apply}
+        </button>
+      </form>
+    </details>
+  </section>
+</Studio>

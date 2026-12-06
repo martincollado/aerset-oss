@@ -1,0 +1,46 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import SignupPanel from '@/components/access/SignupPanel.astro';
+import Access from '@/layouts/Access.astro';
+import { localizedPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * `/signup` — carried over to the catalogue in the third bite of the pages phase
+ * (issue #226), at its address of always.
+ *
+ * ## What this page does and what has NOT moved
+ *
+ * Signing up with any of the configured providers (issue #228; until
+ * 2026-08-20 only Google). The organization is created on its own when the
+ * account is — unless there is a team invitation waiting, and unless this email
+ * already has an account through another provider, in which case what happens is
+ * a LINK and not a signup: no studio is started. See `lib/auth.ts`.
+ *
+ * `?plan=` comes from the pricing page —which now exists in two languages— and
+ * still decides the destination in `SignupPanel.astro`, validated against the
+ * paid plans. The destination carries NO prefix: the studio is served in the
+ * ACCOUNT's language, and since 0096 it is the signup itself that writes it from
+ * `Accept-Language` when it matches a language we serve.
+ */
+const t = copyFor('es', 'signup');
+const here = '/signup';
+---
+
+<Access
+  title={t.title}
+  description={t.description}
+  step={t.step}
+  headA={t.headA}
+  headB={t.headB}
+  alternates={[
+    {
+      locale: 'es',
+      href: new URL(localizedPath('es', here), Astro.site ?? Astro.url).href,
+      isDefault: true,
+    },
+    { locale: 'en', href: new URL(localizedPath('en', here), Astro.site ?? Astro.url).href },
+  ]}
+>
+  <SignupPanel locale="es" />
+</Access>

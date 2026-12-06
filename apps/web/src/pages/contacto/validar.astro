@@ -1,0 +1,62 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ContactValidatePage from '@/components/public/ContactValidatePage.astro';
+import Public from '@/layouts/Public.astro';
+import { runContactValidate } from '@/lib/contact-form';
+import { localizedPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * The second round of the contact form. Issue #216.
+ *
+ * ## The GET does not validate: it shows a button
+ *
+ * It is the decision most felt here and the easiest to undo by accident. Many
+ * corporate mailboxes run a scanner that OPENS every link of an incoming mail
+ * before delivering it. With a `GET` that validated, the validation would be
+ * given by that robot — and a validation a robot can give proves neither of the
+ * two things this round exists to prove: that the mailbox belongs to who it says
+ * and that there is a person behind it.
+ *
+ * Here there is no twin page doing the opposite, unlike in the waiting list
+ * (`/lista-de-espera/baja` does act on the `GET`). And it is for the same reason
+ * as there: **what decides is which way each link fails.** A robot's click on an
+ * unsubscribe costs a mail recovered by signing up again; a robot's click here
+ * puts into our inbox the message of somebody who did not write it. Both fail
+ * towards not reading anybody who has not said yes.
+ *
+ * ## And the token does not travel in the redirection
+ *
+ * There is no PRG after validating: the result is painted in the same POST. A
+ * `redirect` would have to carry the token in the URL to be able to repaint, and
+ * that token is a credential — it would end up in the history, in the `Referer`
+ * and in any access log it passed through.
+ *
+ * ## 2026-08-21: the copy moved and the page gained an English twin
+ *
+ * Copy to `lib/i18n/{es,en}.ts`, markup to
+ * `components/public/ContactValidatePage.astro`, work to `lib/contact-form.ts`
+ * — none of the three editing a word. The vocabulary of migration 0085 did not
+ * move: it is data.
+ */
+export const prerender = false;
+
+const here = '/contacto/validar';
+const t = copyFor('es', 'contactValidate');
+const { state, failure, token } = await runContactValidate(Astro);
+---
+
+<Public
+  title={t.title}
+  description={t.description}
+  alternates={[
+    {
+      locale: 'es',
+      href: new URL(localizedPath('es', here), Astro.site ?? Astro.url).href,
+      isDefault: true,
+    },
+    { locale: 'en', href: new URL(localizedPath('en', here), Astro.site ?? Astro.url).href },
+  ]}
+>
+  <ContactValidatePage locale="es" state={state} failure={failure} token={token} />
+</Public>

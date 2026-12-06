@@ -1,0 +1,640 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import EmptyState from '@/components/EmptyState.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import SectionHeader from '@/components/SectionHeader.astro';
+import { avatarDataUri } from '@/components/spots/avatar';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import type { SpotSuggestion } from '@/lib/api';
+import { ApiError, api } from '@/lib/api';
+import { formatDate } from '@/lib/dates';
+import { errorMessage } from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+import { nextLevel } from '@/lib/niveles';
+
+/**
+ * Your community profile: who you are in there and what you have contributed.
+ *
+ * The profile and the contributions live together on purpose. A level means
+ * nothing beside a number; it means something beside the spots that produced
+ * it. And it is where somebody with zero contributions understands in one read
+ * what they gain by uploading the first one.
+ *
+ * ## Why the signature is the first thing on the page
+ *
+ * 0029 created `display_name` with a reason written in the migration itself —«el
+ * nombre real de Google no tiene por qué acabar en un mapa público»— and the way
+ * to write it never came to exist. The result is that everybody's signature
+ * falls back today to the account name, without anybody having decided it. So
+ * the block does not say «personaliza tu perfil»: it says which name you are
+ * signing with RIGHT NOW, which is the only way the decision can be taken.
+ *
+ * ## And why there is a history
+ *
+ * A level is a number that goes up without saying where from. The ledger is what
+ * turns it into a list of things this person did, which is the only thing that
+ * makes the level mean anything. The table had existed since 0029 —«un saldo
+ * raro siempre se puede explicar sumando»— and until today that promise could
+ * only be collected by whoever had access to the database.
+ *
+ * ## One single currency (issue #77)
+ *
+ * There used to be a «Créditos» card here and a credits column in the history:
+ * contributing paid for assistant queries, i.e. real money in calls to the
+ * model. They were withdrawn whole in migration 0079. Points give a level and
+ * nothing else, and that is the whole economy.
+ */
+interface Profile {
+  display_name: string | null;
+  bio: string | null;
+  handle: string | null;
+  public_profile: boolean;
+  account_name: string | null;
+  points_total: number;
+  level_index: number;
+  level_name: string;
+  spots: number;
+  member_since: string | null;
+}
+
+interface PointEvent {
+  kind: string;
+  label: string;
+  points: number;
+  spot_slug: string | null;
+  spot_name: string | null;
+  note: string | null;
+  created_at: string;
+  /**
+   * The award was for a spot and that spot is no longer there (issue #211).
+   *
+   * The API decides it by crossing the row with `AWARDS`, not this screen: here
+   * a null `spot_slug` does not tell «se retiró» from «nunca hubo ninguno»,
+   * which is the case of the catalogue proposal.
+   */
+  spot_removed: boolean;
+}
+
+interface Award {
+  kind: string;
+  label: string;
+  points: number;
+  note: string | null;
+}
+
+const token = Astro.locals.session.token;
+/**
+ * The account's language and this screen's words in it (issue #226, phase 3).
+ *
+ * The LEVEL names are not in the catalogue and each absence is a decision: the
+ * API serves `level_name`, and the local ladder below is read only to say what
+ * the NEXT rung is called. Two names for one level is the #65 failure, and the
+ * one the server sends is the one that wins.
+ */
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioContributions');
+// The key for the avatar's colour: the account, not the signature. Changing
+// name cannot change your colour — see `avatar.ts`.
+const userKey = Astro.locals.session.email;
+
+let error: string | null = null;
+let saved = false;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  // TWO forms POST to this page since #249, and they are told apart by an
+  // `intent` that the signature form does NOT send: giving that one an intent
+  // too would be a second place where the same decision is written, and the day
+  // somebody forgets it there the page would silently save a profile.
+  if (fd.get('intent') === 'dismiss') {
+    try {
+      const key = String(fd.get('key') ?? '');
+      await api.post(`/v1/spots/suggestions/${encodeURIComponent(key)}/dismiss`, {}, token);
+      // PRG: without the redirect, a reload silences whatever the last press was.
+      return Astro.redirect('/studio/spots?ok=silenciado');
+    } catch (e) {
+      error = errorMessage(e, locale, copy.suggestions.dismissError);
+    }
+  } else {
+    try {
+      await api.patch<Profile>(
+        '/v1/spots/me/profile',
+        {
+          display_name: String(fd.get('display_name') ?? ''),
+          bio: String(fd.get('bio') ?? ''),
+          handle: String(fd.get('handle') ?? ''),
+          // An unticked box is NOT sent, so its absence is the «no».
+          public_profile: fd.get('public_profile') === 'on',
+        },
+        token,
+      );
+      // PRG: without the redirect, reloading resubmits the form.
+      return Astro.redirect('/studio/spots?ok=perfil');
+    } catch (e) {
+      // The API's detail travels as it is; the generic is ours.
+      error = errorMessage(e, locale, copy.saveError);
+    }
+  }
+}
+saved = Astro.url.searchParams.get('ok') === 'perfil';
+const dismissed = Astro.url.searchParams.get('ok') === 'silenciado';
+/*
+ * `?ok=deleted`, which NOBODY read (`borrado-dossier.md` §6.4).
+ *
+ * `/studio/spots/[slug]` sends whoever withdraws a spot here on purpose —the
+ * card's own URL has just stopped existing— and this screen mounts no
+ * `<Flash>`, so the hardest deletion in the community half arrived at a page
+ * that said nothing. Read by hand like the other two keys above, and painted
+ * over «Tu ficha» because the points are the reason the redirect chose this
+ * screen.
+ */
+const withdrawn = Astro.url.searchParams.get('ok') === 'deleted';
+
+let profile: Profile | null = null;
+try {
+  profile = await api.get<Profile>('/v1/spots/me/profile', token);
+} catch {
+  /* the profile is context: without it the page still serves to upload spots */
+}
+
+// The history and the awards table are DECORATION next to the above: if they
+// fail, the page still does its job. That is why they go separately and each
+// one swallows its own error instead of taking the render down.
+let events: PointEvent[] = [];
+try {
+  events = await api.get<PointEvent[]>('/v1/spots/me/points?limit=25', token);
+} catch {
+  /* no history, but a profile */
+}
+
+/**
+ * Places this studio already flies from (issue #249).
+ *
+ * Computed live by the API over the studio's own take-off points — never a stored
+ * row — so a spot created a minute ago removes its suggestion on the next load.
+ * Decoration in the same sense as the ledger: if it fails, the page still does
+ * its job, so it goes separately and swallows its own error.
+ */
+let suggestions: SpotSuggestion[] = [];
+try {
+  suggestions = await api.get<SpotSuggestion[]>('/v1/spots/suggestions', token);
+} catch {
+  /* no suggestions, but a profile */
+}
+
+let awards: Award[] = [];
+try {
+  // From the vocabulary and not written here: this table used to carry the
+  // figures copied by hand, and a table that promises 25 points where the engine
+  // pays something else is worse than no table — somebody spends twenty minutes
+  // documenting an access counting on what they read.
+  const vocab = await api.get<{ awards: Award[] }>(
+    `/v1/public/spots/vocabulary?locale=${locale}`,
+    token,
+  );
+  awards = vocab.awards;
+} catch {
+  /* the table disappears; the points still add up the same */
+}
+
+// The ladder moved to `lib/niveles.ts` (issue #226, phase 3). It is a MIRROR of
+// `aerset_domain.spots::LEVELS` and therefore data, not copy: the API already
+// serves `level_name` out of the same tuple, and a translated rung here would
+// give one person two names for one level.
+const next = profile ? nextLevel(profile.points_total) : null;
+
+/**
+ * Does the table shown ADD UP to the total? (wave 66)
+ *
+ * The note under the ledger claimed it always did, which is the property that
+ * makes a ledger worth having — 0029 built the table so that «un saldo raro
+ * siempre se puede explicar sumando». But the screen asks for ONE page of it,
+ * so from the twenty-sixth entry onwards the sentence was simply false:
+ * measured with 27 entries, the column showed 480 and the sentence said 530.
+ *
+ * The check is the SUM and not the page size, on purpose: the API filters out
+ * the entries worth zero points, so counting rows against a limit would be a
+ * second, weaker way of asking the same question — and one that goes wrong the
+ * day that filter changes. Adding up is what the sentence claims, so adding up
+ * is what decides which sentence gets printed.
+ */
+const ledgerSum = events.reduce((total, e) => total + e.points, 0);
+const ledgerAddsUp = profile != null && ledgerSum === profile.points_total;
+
+/** How you look today: your signature, or the account name if you did not pick. */
+const signature = profile?.display_name ?? profile?.account_name ?? copy.noName;
+const signatureIsTheAccount = !profile?.display_name;
+
+const dateFmt = (iso: string) => formatDate(iso, 'dayMonthYear', locale);
+---
+
+{/* The title says «Tus aportaciones» and not «Comunidad» since 2026-08-07,
+    and the `<title>` with it: this page lists not a single spot of anybody
+    else's —it only calls `/v1/spots/me/*`— so calling it «Comunidad» sent
+    whoever wanted to see what is out there to their own name form. That name
+    is carried now by the map, which is where the browsing really happens. */}
+<Studio title={copy.title} section="spots">
+  <PageHeader n="01" kicker={copy.kicker} title={copy.title}>
+    <div slot="acciones" class="flex flex-wrap gap-3">
+      {/* «Ver la comunidad» and not «Ver el mapa»: it is the name that screen
+          carries in the row of sections, and two names for one destination is
+          exactly what has just been taken out of the way. */}
+      <a href="/studio/spots/mapa" class="btn-line">{copy.seeCommunity}</a>
+      <a href="/studio/spots/nuevo" class="btn-primary">{copy.uploadSpot}</a>
+    </div>
+  </PageHeader>
+
+  {
+    profile && (
+      <>
+        {/* ─────────────────────────────────────────────── the identity ── */}
+        {/* `id="perfil"` is the destination of «Cómo firmas» in the account
+            menu —the title just below, and since 2026-08-11 its label there
+            too: it was «Tu perfil», which had to be explained so as not to
+            confuse it with «Tu cuenta».
+            Since this screen has its own entry in the row (2026-08-07), the
+            menu cannot be ANOTHER door to the same page under another name:
+            it points at the identity, which is what answers «cómo me ven los
+            demás». An anchor rather than a new screen because the block already
+            exists here, and taking it out would break what this file's header
+            says — the level and the points only mean something beside the
+            spots that produced them. */}
+        <section id="perfil" class="mt-10 scroll-mt-6">
+          <SectionHeader n="02" label={copy.signatureLabel} />
+
+          <div class="mt-4 rounded-lg border border-border bg-card p-5 md:p-6">
+            <div class="flex flex-wrap items-start gap-5">
+              <img
+                src={avatarDataUri(userKey, signature)}
+                alt=""
+                width="72"
+                height="72"
+                class="size-[72px] shrink-0 rounded-full"
+              />
+              <div class="min-w-0 flex-1">
+                <p class="font-display text-2xl tracking-tight">{signature}</p>
+                {profile.bio && (
+                  <p class="mt-1 max-w-[60ch] text-sm text-muted-foreground">{profile.bio}</p>
+                )}
+                {/* The notice is the reason this section exists: until you
+                    choose, your spots go signed with the account name, which
+                    is the one that arrived from Google. */}
+                {signatureIsTheAccount ? (
+                  <p class="text-meta mt-3 text-muted-foreground">{copy.isAccountName}</p>
+                ) : (
+                  <p class="text-meta mt-3 text-muted-foreground">
+                    {profile.member_since
+                      ? `${copy.memberSinceBefore}${dateFmt(profile.member_since)}`
+                      : copy.signedThisWay}
+                  </p>
+                )}
+                {/* The address is only shown when it really leads somewhere:
+                    with the switch off the page 404s, so printing it would be
+                    offering a broken link. */}
+                {profile.public_profile && profile.handle && (
+                  <p class="text-meta mt-2">
+                    <a
+                      href={`/u/${profile.handle}`}
+                      class="text-foreground underline underline-offset-4"
+                    >
+                      {Astro.url.host}/u/{profile.handle}
+                    </a>
+                    <span class="text-muted-foreground">{copy.visibleToAnyone}</span>
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {saved && (
+              <p class="text-meta mt-5 rounded-md border border-ok/40 bg-ok/5 px-3 py-2 text-ok" role="status">
+                {copy.saved}
+              </p>
+            )}
+            {error && (
+              <p
+                class="text-meta mt-5 rounded-md border border-destructive/40 px-3 py-2 text-destructive"
+                role="alert"
+              >
+                {error}
+              </p>
+            )}
+
+            <form method="POST" class="mt-6 space-y-5 border-t border-border pt-6">
+              <div class="grid gap-5 md:grid-cols-2">
+                <div>
+                  <label for="display_name">{copy.displayNameLabel}</label>
+                  <input
+                    id="display_name"
+                    name="display_name"
+                    value={profile.display_name ?? ''}
+                    maxlength="40"
+                    placeholder={profile.account_name ?? copy.displayNamePlaceholder}
+                    autocomplete="off"
+                  />
+                  <p class="text-meta-xs mt-2 text-muted-foreground">{copy.displayNameHelp}</p>
+                </div>
+                <div>
+                  <label for="bio">{copy.bioLabel}</label>
+                  <input
+                    id="bio"
+                    name="bio"
+                    value={profile.bio ?? ''}
+                    maxlength="280"
+                    placeholder={copy.bioPlaceholder}
+                    autocomplete="off"
+                  />
+                  <p class="text-meta-xs mt-2 text-muted-foreground">{copy.bioHelp}</p>
+                </div>
+              </div>
+
+              {/* ───────────────────────────── the public page ── */}
+              <div class="border-t border-border pt-5">
+                <div class="grid gap-5 md:grid-cols-2">
+                  <div>
+                    <label for="handle">{copy.handleLabel}</label>
+                    <div class="flex items-center gap-2">
+                      {/* No `text-meta`: that goes in caps and this is a
+                          literal piece of a URL, which goes in lower case. */}
+                      <span class="shrink-0 font-mono text-sm text-muted-foreground">/u/</span>
+                      <input
+                        id="handle"
+                        name="handle"
+                        value={profile.handle ?? ''}
+                        maxlength="30"
+                        placeholder={copy.handlePlaceholder}
+                        autocomplete="off"
+                        pattern="[a-z0-9]+(-[a-z0-9]+)*"
+                      />
+                    </div>
+                    <p class="text-meta-xs mt-2 text-muted-foreground">{copy.handleHelp}</p>
+                  </div>
+                  {/* The box follows the `ajustes` pattern: div + span, and
+                      NOT a <label> wrapping everything. `global.css` styles the
+                      <label> element in mono and caps, so wrapping turned this
+                      text —which is a warning that has to be READ— into a
+                      shouted block. And `width:auto` because a loose <input>
+                      comes out at full width. */}
+                  <div>
+                    <label for="public_profile">{copy.publicPageLabel}</label>
+                    <div class="flex items-start gap-3">
+                      <input
+                        id="public_profile"
+                        name="public_profile"
+                        type="checkbox"
+                        checked={profile.public_profile}
+                        class="mt-1 accent-[var(--ring)]"
+                        style="width:auto"
+                      />
+                      {/* Said without euphemism: turning this on is not
+                          «compartir tu perfil», it is publishing a page that
+                          may end up in a search engine. Whoever turns it on
+                          has to know exactly what they are turning on. */}
+                      {/* «tu signature» is what this line has said since before
+                          the migration — an English word left inside the Spanish
+                          copy. It travels VERBATIM: a copy fix inside a
+                          translation diff is a copy fix nobody reviewed. The
+                          English side simply reads correctly, which is how the
+                          «cuenta de google» case surfaced too. */}
+                      <span class="text-sm text-muted-foreground">
+                        {copy.publicPageBefore}<span class="text-foreground"
+                          >{Astro.url.host}/u/…</span
+                        >{copy.publicPageAfter}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <button type="submit" class="btn-primary">{copy.save}</button>
+            </form>
+          </div>
+        </section>
+
+        {/* ──────────────────────────────────────────────── the numbers ── */}
+        <section class="mt-12">
+          <SectionHeader n="03" label={copy.sheetLabel} />
+          {withdrawn && (
+            <p
+              class="text-meta mt-4 rounded-md border border-ok/40 bg-ok/5 px-3 py-2 text-ok"
+              role="status"
+            >
+              {copy.withdrawn}
+            </p>
+          )}
+          <div class="mt-4 grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3">
+            <div class="bg-card p-5">
+              <p class="text-meta text-muted-foreground">{copy.level}</p>
+              <p class="mt-2 font-display text-4xl tracking-tight">{profile.level_name}</p>
+              {next && (
+                <p class="mt-1 text-sm text-muted-foreground">
+                  {next.at - profile.points_total} {copy.pointsToNext} {next.name}
+                </p>
+              )}
+            </div>
+            <div class="bg-card p-5">
+              <p class="text-meta text-muted-foreground">{copy.points}</p>
+              <p class="mt-2 font-display text-4xl tracking-tight">{profile.points_total}</p>
+              {/* What the points do, said whole: they give a level. They
+                  are redeemed for nothing, so they cannot ever go down. */}
+              <p class="mt-1 text-sm text-muted-foreground">{copy.pointsNote}</p>
+            </div>
+            <div class="bg-card p-5">
+              <p class="text-meta text-muted-foreground">{copy.spots}</p>
+              <p class="mt-2 font-display text-4xl tracking-tight">{profile.spots}</p>
+              <p class="mt-1 text-sm text-muted-foreground">{copy.spotsNote}</p>
+            </div>
+          </div>
+        </section>
+
+        {/* ───────────────────────────────────────────────── the ledger ── */}
+        {events.length > 0 && (
+          <section class="mt-12">
+            <SectionHeader n="04" label={copy.ledgerLabel} />
+            <div class="mt-4 overflow-hidden rounded-lg border border-border">
+              <table class="table-stack">
+                <thead>
+                  <tr>
+                    <th scope="col">{copy.columns.when}</th>
+                    <th scope="col">{copy.columns.what}</th>
+                    <th scope="col">{copy.columns.where}</th>
+                    <th scope="col">{copy.columns.points}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {events.map((e) => (
+                    <tr>
+                      <td data-label={copy.columns.when} class="whitespace-nowrap font-mono text-sm">
+                        {dateFmt(e.created_at)}
+                      </td>
+                      <td data-label={copy.columns.what}>{e.label}</td>
+                      <td data-label={copy.columns.where} class="text-muted-foreground">
+                        {/* An entry outlives the spot that originated it
+                            (ON DELETE SET NULL): history is not rewritten
+                            because somebody deletes a place.
+
+                            And since a spot can be WITHDRAWN (#211) that
+                            survival reads: a dash in this cell used to say
+                            «esto no iba de ningún sitio», which is true for the
+                            catalogue proposal and false —and confusing— for the
+                            25 points of a spot its author removed. The sum does
+                            not change; what changes is it can be explained. */}
+                        {e.spot_slug && e.spot_name ? (
+                          <a href={`/studio/spots/${e.spot_slug}`} class="hover:text-foreground">
+                            {e.spot_name}
+                          </a>
+                        ) : e.spot_removed ? (
+                          <span class="text-muted-foreground">{copy.removedSpot}</span>
+                        ) : (
+                          <span class="text-muted-foreground">—</span>
+                        )}
+                      </td>
+                      <td data-label={copy.columns.points} class="font-mono text-sm">
+                        +{e.points}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p class="text-meta-xs mt-3 text-muted-foreground">
+              {
+                ledgerAddsUp
+                  ? `${copy.ledgerNoteBefore}${events.length}${copy.ledgerNoteMiddle}${profile.points_total}${copy.ledgerNoteAfter}`
+                  : `${copy.ledgerPartialBefore}${events.length}${copy.ledgerPartialMiddle}${profile.points_total}${copy.ledgerPartialAfter}`
+              }
+            </p>
+          </section>
+        )}
+
+        {/* ────────────────────────────────────────────── the rate card ── */}
+        {awards.length > 0 && (
+          <section class="mt-12">
+            <SectionHeader n="05" label={copy.awardsLabel} />
+            {/* Said in concrete numbers and not in «gana recompensas»:
+                somebody about to spend twenty minutes documenting a place
+                deserves to know exactly what they get for it. */}
+            {/* ADR-058: the number of cells is the DATA's, so the grid fills its row
+                (`auto-fit` collapses the empty tracks) and the cards are separate
+                boxes — `gap-px bg-border` would paint the missing cells grey. */}
+            <div class="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-4">
+              {awards.map((a) => (
+                <div class="rounded-lg border border-border bg-card p-5">
+                  <p class="text-sm text-foreground">{a.label}</p>
+                  <p class="text-meta mt-2 text-muted-foreground">
+                    +{a.points} {copy.pointsSuffix}
+                  </p>
+                  {a.note && <p class="mt-2 text-sm text-muted-foreground">{a.note}</p>}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* ───────────────────────────────── sitios donde ya vuelas ── */}
+        {/* Issue #249. It is the LAST section and not the first, and the order
+            is the argument of this file's own header: the level and the points
+            only mean something beside the spots that produced them, so what
+            invites the next contribution goes right under «Cómo se suman».
+
+            NOT ONE WORD ABOUT THE PLACE. What the API serves is a count of this
+            studio's own take-off points; the airspace over them has not been
+            asked about and is computed when — and only when — the spot is
+            saved. The lead says exactly that, and `test_no_promises.py` sweeps
+            this file like any other. */}
+        <section class="mt-12">
+          <SectionHeader n="06" label={copy.suggestions.label} />
+          <p class="mt-3 max-w-[70ch] text-sm text-muted-foreground">{copy.suggestions.lead}</p>
+
+          {dismissed && (
+            <p
+              class="text-meta mt-4 rounded-md border border-ok/40 bg-ok/5 px-3 py-2 text-ok"
+              role="status"
+            >
+              {copy.suggestions.dismissed}
+            </p>
+          )}
+
+          {/* The gap is DASHED and says what has to happen for something to be
+              here — «cuando vueles tres veces en un mismo sitio…» — because a
+              solid box with a title and no rows reads as a broken list. It is
+              the guard `packages/shared-domain/tests/test_empty_states.py`
+              registers for this container. */}
+          {suggestions.length === 0 ? (
+            <div class="mt-4">
+              <EmptyState title={copy.suggestions.emptyTitle} description={copy.suggestions.emptyBody} />
+            </div>
+          ) : (
+            <div class="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-4">
+              {suggestions.map((s) => (
+                <div class="rounded-lg border border-border bg-card p-5">
+                  <p class="text-sm text-foreground">{s.place ?? copy.suggestions.unnamedPlace}</p>
+                  {/* The coordinates with a DOT and in mono: they are a code to
+                      transcribe into ENAIRE, not a quantity to read. The written
+                      exception of `packages/numbers`. */}
+                  <p class="text-meta-xs mt-1 font-mono text-muted-foreground">
+                    {s.lat.toFixed(5)}, {s.lon.toFixed(5)}
+                  </p>
+                  <p class="text-meta mt-3 text-muted-foreground">
+                    {copy.suggestions.countBefore}{s.flights}{copy.suggestions.countMiddle}{s.days}
+                    {copy.suggestions.countAfter}
+                  </p>
+                  <p class="mt-2 text-sm text-muted-foreground">
+                    {copy.suggestions.betweenBefore}{dateFmt(s.first_flown_on)}
+                    {copy.suggestions.betweenMiddle}{dateFmt(s.last_flown_on)}
+                  </p>
+                  <p class="mt-1 text-sm text-muted-foreground">
+                    {s.max_altitude_m === null
+                      ? copy.suggestions.heightUnknown
+                      : `${copy.suggestions.heightBefore}${s.max_altitude_m}${copy.suggestions.heightAfter}`}
+                  </p>
+                  <div class="mt-4 flex flex-wrap items-center gap-3">
+                    <a
+                      href={`/studio/spots/nuevo?desde=${s.lat.toFixed(5)},${s.lon.toFixed(5)}&vuelos=${s.flights}`}
+                      class={studioButtonVariants()}
+                    >
+                      {copy.suggestions.create}
+                    </a>
+                    {/* «No sugerir» is a SUBMIT and never a link: a mail scanner
+                        follows links, and a robot's click here would silence a
+                        suggestion its owner never saw. It is offered on EVERY
+                        field since migration 0117: the silence has a row of its
+                        own, so it no longer waits for the weekly sweep to write
+                        a notice there is something to mark read on. */}
+                    <form method="POST" class="contents">
+                      <input type="hidden" name="intent" value="dismiss" />
+                      <input type="hidden" name="key" value={s.key} />
+                      <button type="submit" class="btn-line">
+                        {copy.suggestions.dismiss}
+                      </button>
+                    </form>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </>
+    )
+  }
+
+  {
+    profile?.spots === 0 && (
+      <section class="mt-12">
+        {/* It was a block of its own —a SOLID `rounded-lg border bg-card` with
+            its title, its body and its CTA hand-built— i.e. the gap painted
+            exactly like a card with something in it, which is the one thing
+            `components/EmptyState.astro` was written to stop. The content does
+            not move: title, body and CTA were already complete, and the CTA was
+            already a real button. What changes is the container (dashed, so it
+            says «aquí no hay nada») and that the button comes from
+            `studioButtonVariants` instead of the legacy `.btn-primary`. */}
+        <EmptyState title={copy.emptyTitle} description={copy.emptyBody}>
+          <a href="/studio/spots/nuevo" class={studioButtonVariants()}>
+            {copy.emptyCta}
+          </a>
+        </EmptyState>
+      </section>
+    )
+  }
+</Studio>

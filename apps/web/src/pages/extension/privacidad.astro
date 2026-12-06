@@ -1,0 +1,209 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Marketing from '@/layouts/Marketing.astro';
+import { OWNER_LINE } from '@/lib/legal';
+
+/**
+ * The privacy policy of the extension.
+ *
+ * The Chrome Web Store demands a URL of its own for this, and the publishing
+ * form asks you to declare separately what data is collected, what for, and
+ * whether it is transmitted or sold. This page has to say exactly the same as
+ * there: a discrepancy between the listing and the policy is one of the reasons
+ * an extension gets rejected.
+ *
+ * What is described is what the code really does — see `apps/extension/` and
+ * `apps/api/src/aerset_api/routes/extension.py`. If those change, this
+ * changes.
+ *
+ * ## IT IS NOT INDEXED, and a canonical to `/legal/privacidad` would be a LIE
+ *
+ * Search Console flagged this page on 2026-08-20 and the obvious way out —a
+ * canonical towards `/legal/privacidad`— was discarded by MEASURING the
+ * overlap, not by assuming it. **They are not mirrors, not remotely**: that
+ * page inventories the eight processing activities of the platform (account,
+ * waiting list, contact, billing, assistant, community, support, technical
+ * record), its seven third parties and the controller/processor frontier; this
+ * one describes a single thing that is not there — the three manifest
+ * permissions, the credential stored on the machine, the Ministry form and how
+ * it is revoked. They link to each other, which is what two DIFFERENT documents
+ * do, and `/legal/privacidad` goes as far as saying out loud that this one is
+ * «su propia política, más corta porque hace menos».
+ *
+ * A `rel=canonical` asserts «esto es una copia de aquello, indexa aquello», so
+ * putting one here would be asserting something false, and the price is not
+ * theoretical: were Google to honour it, the URL the Chrome Web Store has
+ * registered as the extension's policy would resolve in a search engine to a
+ * page that does not talk about the extension — the discrepancy between listing
+ * and policy an extension gets rejected for, written by us.
+ *
+ * What is true is that this page **does not exist for a search engine**: it
+ * exists because the store demands a URL of its own, and whoever reads it
+ * arrives from the extension's listing or from the `/legal/privacidad` link.
+ * `noindex, follow` says that and nothing more — it is still public, still
+ * linkable, still served by the same 200 the store reviewer reads (a `robots`
+ * tag does not prevent downloading anything), and its links still count. The
+ * canonical `SocialMeta` emits still points at itself, which is the only thing
+ * that can be asserted about it.
+ */
+/**
+ * Hand-written on purpose and NOT `LEGAL_ACTUALIZADO`: this page is not one of
+ * the four platform pages, it describes the extension, and it must carry the
+ * date IT was reviewed. The oleada 66 review found it still saying «11 de
+ * agosto» after two edits (2026-08-20 and 2026-08-21) and after the two
+ * corrections below, so the date is the one that was measured.
+ */
+const ACTUALIZADA = '9 de septiembre de 2026';
+---
+
+<Marketing
+  title="Privacidad de la extensión · Aerset"
+  description="Qué datos maneja la extensión de Aerset para el formulario del Ministerio del Interior, y qué no hace con ellos."
+  noindex
+>
+  <section class="container pt-32 pb-16 md:pt-40">
+    <p class="text-meta text-muted-foreground">// 02 · Extensión de navegador</p>
+    <h1 class="font-display mt-4 text-5xl leading-[0.95] tracking-tight md:text-7xl">Privacidad</h1>
+    <p class="text-meta text-muted-foreground mt-3">Actualizada el {ACTUALIZADA}</p>
+
+    <div class="mt-10 max-w-2xl space-y-10">
+      <div>
+        <h2 class="font-display text-xl tracking-tight">En una línea</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          La extensión mueve tus propios datos desde tu cuenta de Aerset hasta el formulario del
+          Ministerio del Interior, dentro de tu navegador. No los manda a ningún otro sitio, no los
+          guarda fuera de tu equipo y no los vende.
+        </p>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Qué datos maneja</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          Solo los del rodaje que tú eliges, leídos de tu cuenta de Aerset:
+        </p>
+        <ul class="text-muted-foreground mt-3 space-y-2 text-sm leading-relaxed">
+          <li>
+            — <strong class="text-foreground font-medium">Operador y piloto</strong>: tipo y número de documento,
+            nombre y apellidos o razón social, dirección postal, teléfono, correo electrónico y
+            número de registro de operador.
+          </li>
+          <li>
+            — <strong class="text-foreground font-medium">Aeronave</strong>: fabricante, modelo, número de serie, peso
+            y clase.
+          </li>
+          <li>
+            — <strong class="text-foreground font-medium">Operación</strong>: tipo de vuelo, fecha, hora de inicio y
+            fin, altura máxima y coordenadas de la localización.
+          </li>
+        </ul>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          Son los campos que el propio formulario oficial pide. La extensión no lee nada más de tu
+          cuenta ni nada de la página del Ministerio.
+        </p>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Por dónde pasan</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          Del servidor de Aerset a tu navegador, y de tu navegador al formulario del Ministerio.
+          No hay ningún servidor intermedio, ni nuestro ni de terceros. La extensión no incorpora
+          analítica, ni telemetría, ni publicidad, y no carga código de fuera del paquete.
+        </p>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          <strong class="text-foreground font-medium">No se transmiten a terceros y no se venden.</strong> No se usan
+          para publicidad, para elaborar perfiles ni para ninguna finalidad distinta de rellenar
+          ese formulario.
+        </p>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Qué se guarda en tu equipo</h2>
+        <ul class="text-muted-foreground mt-3 space-y-2 text-sm leading-relaxed">
+          <li>
+            — La <strong class="text-foreground font-medium">credencial</strong> que concedes al pulsar «Conectar con
+            Aerset». Se guarda en el almacenamiento local de la extensión, en ese equipo, y no se
+            sincroniza con tu cuenta de Google ni con otros dispositivos.
+          </li>
+          {/* It used to say «la posición del panel y la URL de Aerset», and
+              both halves were wrong for the build on the store: `aersetBase`
+              is only written inside `if (mode.debug)` (`content.js`), so a
+              person who installs from the store has no such setting, and the
+              two that do exist —`panelPos` and `panelHeight`— live in
+              `chrome.storage.sync` and therefore DO travel between devices. A
+              policy that says «stays on this machine» about something Chrome
+              synchronises is the discrepancy the store rejects. */}
+          <li>
+            — Dos <strong class="text-foreground font-medium">preferencias del panel</strong>: dónde lo has dejado y
+            cuánto lo has estirado. Van en el almacenamiento sincronizado de Chrome, así que si
+            tienes la sincronización activada viajan a tus otros equipos. Nada personal.
+          </li>
+        </ul>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          Los datos del rodaje <strong class="text-foreground font-medium">no se almacenan</strong>: se piden cuando
+          pulsas rellenar y viven en la memoria de la pestaña hasta que la cierras.
+        </p>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Cómo se autoriza y cómo se revoca</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          La extensión <strong class="text-foreground font-medium">nunca ve tu contraseña</strong> y no te la pide.
+          Autorizas en una página de Aerset donde ya has iniciado sesión, y la extensión recibe
+          una credencial propia y limitada a leer tus rodajes. En Aerset solo se guarda una
+          huella de esa credencial, nunca la credencial en sí.
+        </p>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          Puedes revocarla cuando quieras desde <a href="/studio/mir" class="text-foreground underline underline-offset-4"
+            >MIR</a
+          > en Aerset. Deja de funcionar en la siguiente petición, sin esperas ni cachés.
+          Desinstalar la extensión borra lo que tenía guardado en tu equipo.
+        </p>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Permisos que pide, y por qué</h2>
+        {/* `identity` used to be listed here, and the extension NO LONGER ASKS
+            for it: the published manifest declares only `storage`. It went away
+            when the connection changed from `chrome.identity.launchWebAuthFlow`
+            to an ordinary tab (see `apps/extension/background.js`), and this
+            list was left behind. A policy that declares one permission too many
+            is not «por si acaso»: it is exactly the discrepancy between the
+            listing and the policy the store rejects an extension for. */}
+        <ul class="text-muted-foreground mt-3 space-y-2 text-sm leading-relaxed">
+          <li>
+            — <code class="text-foreground font-mono text-xs">storage</code>: guardar la credencial y
+            las preferencias en tu equipo.
+          </li>
+          <li>
+            — <code class="text-foreground font-mono text-xs">app.aerset.com</code> (y
+            <code class="text-foreground font-mono text-xs">lowlevel.studio</code>, su nombre anterior,
+            mientras dure la transición): leer tus propios rodajes.
+          </li>
+          <li>
+            — <code class="text-foreground font-mono text-xs">drones.ses.mir.es/drones-web</code>: el
+            formulario que rellena. La extensión no se ejecuta en ninguna otra web.
+          </li>
+        </ul>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Responsable y contacto</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          {OWNER_LINE}. Para cualquier cuestión sobre estos datos, o para
+          ejercer tus derechos de acceso, rectificación, supresión, oposición, limitación y
+          portabilidad: <a href="mailto:info@aerset.com" class="text-foreground underline underline-offset-4"
+            >info@aerset.com</a
+          >.
+        </p>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Cambios</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          Si esta política cambia, cambia la fecha de arriba. Un cambio que afecte a qué datos se
+          manejan se anuncia además en Aerset antes de aplicarse.
+        </p>
+      </div>
+    </div>
+  </section>
+</Marketing>

@@ -1,0 +1,168 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Flash from '@/components/Flash.astro';
+import { LEGEND_ORDER, toneFor } from '@/components/spots/difficulty';
+import SpotsMap from '@/components/spots/SpotsMap';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * The community's full map — the full-screen experience that lived at `/spots`,
+ * now INSIDE the studio.
+ *
+ * It moved here on 2026-08-05 for the same reason `/volar` became
+ * `/studio/volar`: it was Google Maps, and every anonymous visit was a billable
+ * load anybody could fire in a loop. Behind the session the use is bounded and
+ * has an account behind it.
+ *
+ * **Since issue #212 (2026-08-13) this map no longer COSTS per load**: it runs
+ * on MapLibre + OpenFreeMap, just like the home page's showcase. Which means
+ * the reason this screen was put behind the session has gone, and giving it
+ * back to `/spots` is on the table again —together with what does still cost:
+ * the search box calls `/api/geocode`, which is Google and has its own traffic
+ * light (migration 0036), and a spot's card asks the static maps API for an
+ * image—. **It has deliberately NOT been undone here**: reverting a product
+ * decision is not a side effect of changing tile provider, and `/spots`
+ * redirects today to the home page with a 301 that somebody would have to
+ * decide to withdraw.
+ *
+ * ## The page still IS the map
+ *
+ * It was first moved inside a box with a header and a title, and that was
+ * exactly the regression the public `/spots` had already learnt to avoid: a map
+ * through a slit is the illustration of a map. Hence `fullBleed`: the studio's
+ * header, the map for everything else, the spot's card as a side panel and the
+ * legend folded at the foot. Zero scroll.
+ *
+ * The foot's `<details>` is not decoration: the MITECO attribution is an
+ * obligation of its licence and the text lives in the DOM even when folded.
+ *
+ * ## The language, and what it does NOT reach (issue #226, phase 3)
+ *
+ * The locale comes from the SESSION and is resolved once here: the page's own
+ * words, the six tones of the legend and the island's slice all take it from
+ * the same read — and since 2026-08-24 (phase 4) so do MapLibre's own controls,
+ * the zoom buttons and the attribution toggle, through `maplibreLocale(locale)`
+ * in `lib/maplibre-comun.ts`. That table is one of the names
+ * `test_maplibre_twins.py` holds identical against the back office's copy, so
+ * giving it a second language was a change to BOTH files and to that register
+ * in one step; the panel is not translated and keeps naming the Spanish one.
+ */
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioCommunityMap');
+---
+
+{/* **This is «Comunidad» since 2026-08-07.** The name was carried by
+    `/studio/spots`, which lists not a single spot of anybody else's; here is
+    where what people have uploaded really gets browsed, so the area's name came
+    along with the map. The `<title>` goes with the row of sections on purpose:
+    if the navigation says one thing and the tab another, the mismatch merely
+    moves elsewhere. */}
+<Studio title={copy.title} section="mapa" fullBleed>
+  <div class="absolute inset-0 flex flex-col">
+    {/* The heading exists for whoever does not see the map —a screen reader—.
+        On screen it would get in the way: the page explains itself on sight.
+        It still describes what IS there, not just the section's name: «Comunidad»
+        on its own tells nobody that this is a map. */}
+    <h1 class="sr-only">{copy.srHeading}</h1>
+
+    {/* The one thing that ARRIVES at this screen instead of happening on it:
+        blocking an author, which redirects here with `?ok=blocked` (see
+        `spots/[slug].astro`). Until wave 80 that redirect pointed at
+        `/studio/mapa`, a route that does not exist, so it landed on a 404 —
+        and the key had nobody reading it for the plainest reason there is.
+        `<Flash>` and not a sentence of this screen's own: `flash.blocked` is
+        already written, and the component is what takes `?ok=` back out of the
+        URL so a reload does not repeat a confirmation. It is `shrink-0` in the
+        column, so the map keeps the rest and the page keeps its zero scroll. */}
+    <div class="shrink-0 px-4 md:px-6">
+      <Flash locale={locale} />
+    </div>
+
+    <section class="relative min-h-[12rem] flex-1 overflow-hidden">
+      {/* No condition since #212: there is no key left that could be missing.
+          If the style does not come down, the island says so on its own card. */}
+      <SpotsMap client:load searchTop="top-4" locale={locale} copy={copy.map} panelCopy={copy.panel} />
+    </section>
+
+    <footer class="shrink-0 border-t border-border bg-background">
+      <details class="group">
+        <summary
+          class="flex shrink-0 cursor-pointer list-none flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 md:px-6 [&::-webkit-details-marker]:hidden"
+        >
+          <span class="text-meta text-muted-foreground">
+            {copy.footSourcesBefore}<span class="text-foreground">{copy.footNotLegal}</span>
+          </span>
+          <span class="flex items-center gap-4">
+            {/* It was `text-meta` with an underline on hover, i.e. the same
+                paint as the two words beside it that are NOT controls. The one
+                action of this foot is framed. DESIGN.md (b). */}
+            <a href="/studio/spots/nuevo" class={studioButtonVariants({ variant: 'row' })}>
+              {copy.footUpload}
+              <span aria-hidden="true">→</span>
+            </a>
+            <span class="text-meta text-muted-foreground group-open:hidden">{copy.footOpen}</span>
+            <span class="text-meta hidden text-muted-foreground group-open:inline">{copy.footClose}</span>
+          </span>
+        </summary>
+
+        {/* The cap goes on the foot's CONTENT and not on the <details>:
+            Chrome puts what is inside into its own box (::details-content) and
+            the flex chain does not reach it — the lesson cost three attempts in
+            the public version and does not need relearning here. */}
+        <div class="max-h-[calc(100svh-21rem)] overflow-y-auto border-t border-border px-4 py-6 md:px-6">
+          {/* The SIX verdicts and not five, and they come from `difficulty.ts`
+              and not from a local copy (issue #221). This legend carried its own
+              table, already diverged from the other three; and it was missing
+              «Sin comprobar», which stopped being a rarity the day a permissive
+              verdict with no proof gets downgraded — a colour that shows on the
+              map and is not in the legend is what a legend exists to prevent. */}
+          <div class="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-2 lg:grid-cols-3">
+            {
+              LEGEND_ORDER.map((clave) => {
+                const tono = toneFor(clave, locale);
+                return (
+                  <div class="bg-card p-4">
+                    <p class="text-meta flex items-center gap-2 text-muted-foreground">
+                      <span
+                        aria-hidden="true"
+                        class="inline-block size-2.5 shrink-0 rounded-full"
+                        style={`background-color:${tono.color}`}
+                      />
+                      {tono.label}
+                    </p>
+                    <p class="mt-2 text-sm text-muted-foreground">{tono.hint}</p>
+                  </div>
+                );
+              })
+            }
+          </div>
+
+          {/* The source NAMES stay in the page and the prose comes from the
+              catalogue, which is the line `Nucleo.astro` drew on the home page:
+              «ENAIRE (servAIS, ED-318)», «MITECO/IEPNB» and «ENAIRE Drones» are
+              the same in every language, like an `href`, and a name duplicated
+              per locale is a name that drifts per locale.
+
+              The spaces live INSIDE the interpolations. */}
+          <p class="mt-6 max-w-[85ch] text-sm leading-relaxed text-muted-foreground">
+            {copy.explainBefore}<strong class="font-medium text-foreground"
+              >ENAIRE (servAIS, ED-318)</strong
+            >{copy.explainMid}<strong class="font-medium text-foreground">MITECO/IEPNB</strong
+            >{copy.explainAfterSources}<strong class="font-medium text-foreground"
+              >{copy.explainOnlySpain}</strong
+            >{copy.explainAfterSpain}<strong class="font-medium text-foreground"
+              >{copy.explainNotLegal}</strong
+            >{copy.explainBeforeLink}<a
+              href="https://drones.enaire.es/"
+              rel="noopener noreferrer"
+              target="_blank"
+              class="underline underline-offset-4">ENAIRE Drones</a
+            >{copy.explainAfterLink}
+          </p>
+        </div>
+      </details>
+    </footer>
+  </div>
+</Studio>

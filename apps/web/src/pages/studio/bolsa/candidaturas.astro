@@ -1,0 +1,347 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import EmptyState from '@/components/EmptyState.astro';
+import Flash from '@/components/Flash.astro';
+import Kicker from '@/components/Kicker.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import Tag from '@/components/Tag.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import { ApiError, api, type JobApplication, type JobPosting } from '@/lib/api';
+import { formatDate } from '@/lib/dates';
+import { errorMessage, str } from '@/lib/forms';
+import { copyFor, jobBoardVocabulary } from '@/lib/i18n/messages';
+import { applicationStateLabel, applicationStateTone, slotLabel } from '@/lib/job-board';
+
+/**
+ * WHAT I SENT, and where each one stands (issue #231, F2).
+ *
+ * ## Why a row can end up with no advert behind it, and what closed it
+ *
+ * An application is read by its AUTHOR (`job_applications_lectura`, the `OR`),
+ * but a POSTING is readable either while it is published or by the studio that
+ * owns it. So the moment an advert is filled, closed or expires, the person who
+ * applied to it stops being able to read what it said — their row survives and
+ * its context does not.
+ *
+ * **Closed by migration 0104: the advert's PUBLIC facts are frozen into the
+ * application when it is sent.** The other exit — widening the read policy for
+ * whoever applied — was rejected on the principle rather than on today's
+ * behaviour: what is owed to a candidate is what they SAW when they applied, and
+ * a live read is a different promise. It is also the symmetry the feature already
+ * had in the other direction, since the offerer sees the projection as it was
+ * SENT rather than as the candidate's documents read today.
+ *
+ * So this row has three states and each one says a different true thing: the
+ * advert is still readable (the live one is printed, with its link); it is not,
+ * and there is a snapshot (the snapshot is printed, LABELLED as a copy); it is
+ * not, and there is no snapshot (`posting_facts === null`, i.e. a row written
+ * before 0104 — the screen says «este anuncio ya no está publicado», exactly what
+ * it said for every row until the freeze existed, because 0104 invents nothing
+ * for a snapshot that was never taken: rule 0066).
+ *
+ * ## One call and not N
+ *
+ * The board is asked ONCE and indexed by id. It answers exactly the set of
+ * postings this person can still read, which is the same answer N per-row
+ * lookups would give — for one round trip instead of one per application.
+ */
+
+const token = Astro.locals.session.token;
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioJobApplications');
+const board = jobBoardVocabulary(locale);
+let error: string | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  try {
+    await api.post(`/v1/bolsa/postulaciones/${str(fd, 'application')}/retirada`, {}, token);
+    return Astro.redirect('/studio/bolsa/candidaturas?ok=updated');
+  } catch (e) {
+    error = errorMessage(e, locale, copy.unexpectedError);
+  }
+}
+
+const [applications, published] = await Promise.all([
+  api.get<JobApplication[]>('/v1/bolsa/postulaciones', token),
+  // 200 is the endpoint's ceiling. A board bigger than that would start losing
+  // context on the oldest rows, and the honest answer to that is the frozen
+  // snapshot above — not a bigger number here.
+  api.get<JobPosting[]>('/v1/bolsa/tablon?limit=200', token).catch(() => [] as JobPosting[]),
+]);
+const byId = new Map(published.map((p) => [p.id, p]));
+
+const asking = Astro.url.searchParams.get('retirar');
+const dateOf = (iso: string) => formatDate(iso, 'dayMonthYear', locale);
+
+/**
+ * The advert's facts for one row, and where they came from.
+ *
+ * ONE shape whether they are live or frozen, so the two branches cannot drift
+ * into saying different things about the same advert — which is what a second
+ * block of markup for the snapshot would guarantee. What differs is the LABEL,
+ * because that is the honest part: a copy has to say it is a copy.
+ *
+ * `null` means neither is available — the advert is gone and the row predates
+ * the freeze — and the caller prints `offerGone`, exactly as it did before 0104.
+ */
+const factsOf = (application: JobApplication, live: JobPosting | null) => {
+  const source = live ?? application.posting_facts;
+  if (!source?.flight_date || !source.region) return null;
+  const work = source.work_hours
+    ? `${board.facts.workBefore.trim()} ${source.work_hours}${board.facts.workAfter}`
+    : null;
+  return {
+    frozen: live === null,
+    heading: dateOf(source.flight_date),
+    region: source.region,
+    work,
+    slots: source.required_slots ?? [],
+  };
+};
+---
+
+<Studio title={copy.title} section="jobBoard">
+  <PageHeader
+    n="01"
+    kicker={copy.kicker}
+    title={copy.title}
+    section="jobBoard"
+    trail={[{ label: copy.title }]}
+  >
+    <div slot="acciones">
+    </div>
+  </PageHeader>
+
+  <p class="text-muted-foreground mt-6 max-w-3xl text-sm">{copy.lead}</p>
+
+  <Flash locale={locale} />
+
+  {error && <p class="border-destructive text-destructive mt-6 border p-3 font-mono text-sm">{error}</p>}
+
+  <section class="mt-10">
+    <Kicker n="02" label={copy.title} />
+    {
+      applications.length === 0 ? (
+        <EmptyState class="mt-6" title={copy.emptyTitle} description={copy.emptyBody}>
+          <a href="/studio/bolsa" class="btn-line">
+            {copy.backToBoard}
+          </a>
+        </EmptyState>
+      ) : (
+        <ul class="mt-6 space-y-4">
+          {applications.map((a) => {
+            const posting = byId.get(a.posting_id) ?? null;
+            const facts = factsOf(a, posting);
+            const shared = a.profile ?? {};
+            const credentials = shared.credentials ?? [];
+            return (
+              <li class="border-border bg-card rounded-lg border p-6">
+                <div class="flex flex-wrap items-start justify-between gap-4">
+                  <div class="min-w-0">
+                    <p class="font-display text-lg tracking-tight">
+                      {facts ? facts.heading : copy.untitledOffer}
+                    </p>
+                    {facts ? (
+                      <Fragment>
+                        <p class="text-muted-foreground mt-1 font-mono text-sm">
+                          {facts.region}
+                          {facts.work ? ` · ${facts.work}` : ''}
+                        </p>
+                        {facts.slots.length > 0 && (
+                          <p class="text-meta-xs text-muted-foreground mt-2">
+                            {board.requires}:{' '}
+                            {facts.slots.map((slot) => slotLabel(slot, locale)).join(' · ')}
+                          </p>
+                        )}
+                        {/* The label only appears on a COPY, and it is grey and
+                            without alarm: nothing is broken. Printing it over a
+                            live advert would be claiming a freeze where there is
+                            a live read. */}
+                        {facts.frozen && (
+                          <p class="text-muted-foreground mt-2 max-w-xl text-sm">
+                            {copy.frozenNotice}
+                          </p>
+                        )}
+                      </Fragment>
+                    ) : (
+                      /* Grey and with no alarm: nothing is broken, a fact is
+                         missing — the same register as «Sin medir». This is a row
+                         written before 0104, and the migration invents no
+                         snapshot for it. */
+                      <p class="text-muted-foreground mt-1 max-w-xl text-sm">{copy.offerGone}</p>
+                    )}
+                  </div>
+                  <Tag
+                    tone={applicationStateTone(a.state)}
+                    label={applicationStateLabel(a.state, locale)}
+                  />
+                </div>
+
+                <p class="text-muted-foreground mt-3 font-mono text-sm">
+                  {copy.sentOn} {dateOf(a.created_at)}
+                </p>
+
+                {a.message && (
+                  <div class="mt-4">
+                    <p class="text-meta text-muted-foreground">{copy.yourMessage}</p>
+                    <p class="text-muted-foreground mt-1 whitespace-pre-line text-sm">
+                      {a.message}
+                    </p>
+                  </div>
+                )}
+
+                {/* The FROZEN snapshot: what this application carried the day it
+                    was sent. Changing the switches afterwards does not change it,
+                    which is exactly why it is worth printing here. */}
+                <div class="mt-4">
+                  <p class="text-meta text-muted-foreground">{copy.sharedKicker}</p>
+                  {credentials.length === 0 && !shared.declared_hours ? (
+                    <p class="text-muted-foreground mt-1 text-sm">{copy.sharedNothing}</p>
+                  ) : (
+                    <ul class="mt-2 flex flex-wrap gap-2">
+                      {credentials.map((c) => (
+                        <li>
+                          <Tag
+                            tone={c.present ? 'default' : 'mute'}
+                            label={slotLabel(c.slot, locale)}
+                          />
+                        </li>
+                      ))}
+                      {shared.declared_hours && (
+                        <li>
+                          <Tag tone="mute" label={shared.declared_hours} />
+                        </li>
+                      )}
+                    </ul>
+                  )}
+                </div>
+
+                {/* THE REVEAL, and it lives HERE and not only on the offer's
+                    page — which is the whole reason this block exists. Accepting
+                    marks the advert `filled`, and a filled advert is one this
+                    person can no longer read (`job_postings_lectura`), so
+                    `/studio/bolsa/{id}` answers 404 to them from that moment on.
+                    Measured by driving it: without this, the candidate was told
+                    «ACEPTADA» and had nowhere at all to find the point, the
+                    window or who to call. This screen is the one that survives,
+                    so this is where the exchange has to be readable. */}
+                {a.state === 'accepted' && (
+                  <div class="border-border mt-5 border-t pt-5">
+                    <p class="text-meta text-muted-foreground">{board.reveal.kicker}</p>
+                    <p class="text-muted-foreground mt-2 text-sm">{board.reveal.lead}</p>
+                    {a.reveal_purged ? (
+                      <p class="text-muted-foreground mt-3 text-sm">{board.reveal.purged}</p>
+                    ) : !Object.values(a.revealed ?? {}).some((v) => v !== null && v !== undefined) ? (
+                      <p class="text-muted-foreground mt-3 text-sm">{board.reveal.nothing}</p>
+                    ) : (
+                      <dl class="mt-3 space-y-2 text-sm">
+                        {a.revealed.lat != null && a.revealed.lon != null && (
+                          <div>
+                            <dt class="text-meta text-muted-foreground">{board.reveal.point}</dt>
+                            {/* Mono and with a POINT, never a comma: a coordinate
+                                is not a quantity to read, it is a code somebody
+                                transcribes into ENAIRE and into the MIR form. */}
+                            <dd class="mt-1 font-mono">
+                              {a.revealed.lat}, {a.revealed.lon}{' '}
+                              {/* Framed: it leaves the product, and next to a
+                                  coordinate in mono an underlined word reads as
+                                  part of the number. DESIGN.md (b). */}
+                              <a
+                                class={studioButtonVariants({ variant: 'row' })}
+                                href={`https://www.google.com/maps?q=${a.revealed.lat},${a.revealed.lon}`}
+                                target="_blank"
+                                rel="noreferrer noopener"
+                              >
+                                {board.reveal.mapLink}
+                                <span aria-hidden="true">↗</span>
+                              </a>
+                            </dd>
+                          </div>
+                        )}
+                        {a.revealed.place_name && (
+                          <div>
+                            <dt class="text-meta text-muted-foreground">{board.reveal.place}</dt>
+                            <dd class="mt-1">{a.revealed.place_name}</dd>
+                          </div>
+                        )}
+                        {(a.revealed.start_time || a.revealed.end_time) && (
+                          <div>
+                            <dt class="text-meta text-muted-foreground">{board.reveal.window}</dt>
+                            <dd class="mt-1 font-mono">
+                              {a.revealed.start_time ?? '—'} – {a.revealed.end_time ?? '—'}
+                            </dd>
+                          </div>
+                        )}
+                        {a.revealed.access_notes && (
+                          <div>
+                            <dt class="text-meta text-muted-foreground">{board.reveal.access}</dt>
+                            <dd class="mt-1 whitespace-pre-line">{a.revealed.access_notes}</dd>
+                          </div>
+                        )}
+                        {(a.revealed.contact_name ||
+                          a.revealed.contact_email ||
+                          a.revealed.contact_phone) && (
+                          <div>
+                            <dt class="text-meta text-muted-foreground">{board.reveal.contact}</dt>
+                            <dd class="mt-1">
+                              {a.revealed.contact_name && <span>{a.revealed.contact_name}</span>}
+                              {a.revealed.contact_email && (
+                                <span class="block font-mono">{a.revealed.contact_email}</span>
+                              )}
+                              {a.revealed.contact_phone && (
+                                <span class="block font-mono">{a.revealed.contact_phone}</span>
+                              )}
+                            </dd>
+                          </div>
+                        )}
+                        {a.revealed.note && (
+                          <div>
+                            <dt class="text-meta text-muted-foreground">{board.reveal.note}</dt>
+                            <dd class="mt-1 whitespace-pre-line">{a.revealed.note}</dd>
+                          </div>
+                        )}
+                      </dl>
+                    )}
+                  </div>
+                )}
+
+                <div class="mt-5 flex flex-wrap items-center gap-3">
+                  {posting && (
+                    <a href={`/studio/bolsa/${a.posting_id}`} class="btn-row">
+                      {copy.openOffer}
+                    </a>
+                  )}
+                  {a.state !== 'withdrawn' &&
+                    (asking === String(a.id) ? (
+                      <form method="POST" class="flex flex-wrap items-center gap-3">
+                        <span class="text-muted-foreground text-sm">{copy.withdrawAsk}</span>
+                        <input type="hidden" name="application" value={a.id} />
+                        {/* Cancel occupies the place the pressed button was in:
+                            the destructive one moves, so a second hurried click
+                            cannot confirm something nobody read. */}
+                        <a href="/studio/bolsa/candidaturas" class="btn-row">
+                          {copy.withdrawCancel}
+                        </a>
+                        <button type="submit" class="btn-danger">
+                          {copy.withdrawConfirm}
+                        </button>
+                      </form>
+                    ) : (
+                      <a
+                        href={`/studio/bolsa/candidaturas?retirar=${a.id}`}
+                        class="btn-row btn-row-danger"
+                      >
+                        {copy.withdraw}
+                      </a>
+                    ))}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )
+    }
+  </section>
+</Studio>

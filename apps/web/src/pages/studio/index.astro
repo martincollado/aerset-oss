@@ -1,0 +1,654 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import EmptyState from '@/components/EmptyState.astro';
+import Notice from '@/components/Notice.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import PreguntaDeUnClic from '@/components/PreguntaDeUnClic.astro';
+import FlightsSection from '@/components/panel/FlightsSection.astro';
+import { hasFlights, readFlightStats } from '@/components/panel/flight-stats';
+import SectionHeader from '@/components/SectionHeader.astro';
+import WhereToFlyHero, { type HeroSuggestion } from '@/components/spots/WhereToFlyHero.astro';
+import Tag from '@/components/Tag.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import {
+  type AppNotification,
+  api,
+  type Equipment,
+  type Project,
+  type Shoot,
+  type Tenant,
+} from '@/lib/api';
+import { panelNotices } from '@/lib/avisos';
+import { daysUntil, deadlineTone, labelIn, optStr, str } from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+import { mirFieldLabelText, missingFields } from '@/lib/mir';
+import { contestar, pendingQuestions, QUESTIONS, SEAN_ELLIS } from '@/lib/preguntas';
+
+/**
+ * The panel answers one question: what do I have to do, and what is about to
+ * bite me. It used to show counters — "2/2 projects" is a number without a
+ * question attached — and an overdue warning you could not act on.
+ *
+ * It is the first screen of the day and so the first one moved to the kit
+ * (`PLAN-UI-STUDIO.md`). What it introduces here —`PageHeader`, `SectionHeader`,
+ * `EmptyState`, `Notice` and `studioButtonVariants`— is what the rest will
+ * adopt; none of this belongs to the panel.
+ */
+
+const token = Astro.locals.session.token;
+
+/**
+ * The fixture, read from DISK and not imported.
+ *
+ * `process.cwd()` and not `import.meta.url`: Vite gives `new URL('./x',
+ * import.meta.url)` special treatment and would emit the fixture as a build asset,
+ * which is exactly what a development-only branch must not do. Same shape, same
+ * reason and same two lines as `pages/studio/vuelos/[id]/reproducir.astro`.
+ */
+async function readFixtureStats(): Promise<unknown> {
+  try {
+    const { readFile } = await import('node:fs/promises');
+    return JSON.parse(
+      await readFile(`${process.cwd()}/src/fixtures/flight-stats-sample.json`, 'utf-8'),
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The account's language and this screen's words in it (issue #226, phase 3).
+ *
+ * From the SESSION, resolved once. Two things on this screen deliberately do
+ * NOT follow it, and each absence is a decision:
+ *
+ *   - **The MIR field labels** (`missingMir`, from `lib/mir.ts`). They name the
+ *     boxes of the Ministry's own form; an English label there names a field
+ *     nobody will find on that form. The warning around them translates.
+ *   - **The one-click question of #177.** It is a research INSTRUMENT crossed
+ *     word for word against migration 0084, and translating it changes what is
+ *     being measured. Its frame lives in `lib/preguntas.ts` for that reason.
+ */
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioPanel');
+
+/**
+ * The panel's only POST: the second one-click question (issue #177).
+ *
+ * It lives here and not on a screen of its own because this is the one opened by
+ * whoever USES the product, which is exactly who gets asked — the Sean Ellis one
+ * is not put to just anybody, it is put to an active user. And the panel blocks
+ * nothing: the question is one more card, closed in a click and never back.
+ *
+ * **«Ahora no» writes just like «Enviar»**: closing without answering is an
+ * answer, and it is the only thing that makes it true that this appears once.
+ *
+ * PRG like the rest of the studio. A failure cannot bring the home panel down
+ * over a survey, so it is swallowed and we carry on: what is lost is one datum,
+ * and asking again tomorrow is exactly the right thing when nothing was recorded
+ * at all.
+ */
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  if (str(fd, 'intent') === 'pregunta') {
+    const marcada = str(fd, 'respuesta');
+    try {
+      await contestar(
+        token,
+        str(fd, 'pregunta'),
+        fd.get('accion') === 'cerrar' || !marcada ? null : marcada,
+        optStr(fd, 'comentario'),
+      );
+    } catch {
+      /* A survey cannot break the panel. It will be asked again. */
+    }
+    return Astro.redirect('/studio?gracias');
+  }
+}
+
+/**
+ * DEVELOPMENT ONLY: paint the «Vuelos» section against the committed fixture.
+ *
+ * The same door `/studio/vuelos/[id]/reproducir` opens with `?fixture=1`, and for
+ * the same reason: the API half of this wave (`GET /v1/flights/stats`, agent 58b)
+ * lands beside this screen and not before it, and a section built against nothing
+ * is a section nobody has seen. It is `import.meta.env.DEV` first, so the branch
+ * cannot exist in the image at all.
+ */
+const wantsFixture = import.meta.env.DEV && Astro.url.searchParams.get('fixture') === '1';
+
+/**
+ * THE WINDOW the flight figures are added up over: the last twelve months.
+ *
+ * A year and not «everything», and the reason is the activity map: 53 columns of
+ * seven squares is what a year is, and a studio with four years of logbook would
+ * either get four unreadable maps or one that silently drops the first three. A
+ * year is also the window an operator thinks in — the maintenance book, the
+ * insurance and the paperwork all renew on that clock.
+ *
+ * Computed in UTC out of `YYYY-MM-DD`, never through the server's zone: two days a
+ * year are 23 and 25 hours long, and the API already resolved which calendar day a
+ * flight belongs to.
+ */
+const dayMs = 86_400_000;
+const statsTo = new Date(Date.now()).toISOString().slice(0, 10);
+const statsFrom = new Date(Date.now() - 364 * dayMs).toISOString().slice(0, 10);
+
+const [projects, shoots, equipment, alerts, tenant, preguntasPendientes, rawStats] =
+  await Promise.all([
+    api.get<Project[]>('/v1/projects', token),
+    api.get<Shoot[]>('/v1/shoots', token),
+    api.get<Equipment[]>('/v1/equipment', token),
+    // Left here by the scheduled jobs, so an expiry finds the operator instead of
+    // waiting to be looked for.
+    api.get<AppNotification[]>('/v1/notifications', token).catch(() => []),
+    /**
+     * Only to know whether MIR data is missing. If this call fails, the panel is
+     * painted just the same and without the warning: it is a help, it cannot take
+     * the home screen down.
+     */
+    api.get<Tenant>('/v1/tenant', token).catch(() => null),
+    /**
+     * Whose turn it is to answer (issue #177). It never raises: with no answer
+     * nothing is asked, which is the right direction to fail in on the first
+     * screen of the day. The criterion —fourteen days of REAL use, not since
+     * signup— is decided by the API over the database; there is no copy of it here.
+     */
+    pendingQuestions(token),
+    /**
+     * What the logbook adds up (issue #245, phase 4). **`null` on ANY failure at
+     * all**, including the 404 of a route that is still being written: this is the
+     * last section of the first screen of the day, and it cannot take the warnings
+     * and the deadlines down with it. The section then prints its own «hoy no se
+     * pueden sumar los vuelos», which is a different sentence from «no has volado» —
+     * and that distinction is the whole reason `readFlightStats` answers `null`
+     * instead of zeros.
+     */
+    wantsFixture
+      ? readFixtureStats()
+      : api
+          .get<unknown>(`/v1/flights/stats?from=${statsFrom}&to=${statsTo}`, token)
+          .catch(() => null),
+  ]);
+
+/** The payload, through the ONE reader that knows the wire names. */
+const flightStats = readFlightStats(rawStats);
+
+const today = new Date();
+/**
+ * «¿Dónde quieres volar?» (#314): the best spots near the next shoot that has a
+ * point — or, with none, near the latest one — so the block opens with
+ * something to go to. One call, capped at three, and a failure is simply no
+ * cards: the search above them still works.
+ */
+const flyCopy = copyFor(locale, 'studioFly');
+// The labels of the Ministry's missing data live with the MIR screen's copy: the
+// panel and `/studio/mir` tell the same story from one catalogue block.
+const mirCopy = copyFor(locale, 'studioMir');
+const todayIso = new Date().toISOString().slice(0, 10);
+const withPoint = shoots.filter((s) => s.location_lat != null && s.location_lon != null);
+const anchor =
+  withPoint
+    .filter((s) => s.scheduled_date >= todayIso)
+    .sort((a, b) => a.scheduled_date.localeCompare(b.scheduled_date))[0] ??
+  withPoint.sort((a, b) => b.scheduled_date.localeCompare(a.scheduled_date))[0] ??
+  null;
+const flySuggestions: HeroSuggestion[] = anchor
+  ? await api
+      .get<HeroSuggestion[]>(
+        `/v1/public/spots/search?lat=${anchor.location_lat}&lon=${anchor.location_lon}&radius_km=50`,
+        token,
+      )
+      .then((r) => r.slice(0, 3))
+      .catch(() => [])
+  : [];
+
+const live = shoots.filter((s) => s.status !== 'DONE' && s.status !== 'CANCELLED');
+
+/** Every pending procedure with a deadline, flattened with its shoot. */
+const pending = live
+  .flatMap((s) => s.permit_requests.map((p) => ({ ...p, shoot: s })))
+  .flatMap((p) => (p.status === 'PENDING' && p.deadline ? [{ ...p, deadline: p.deadline }] : []))
+  .map((p) => ({ ...p, dias: daysUntil(p.deadline, today) }))
+  .sort((a, b) => a.dias - b.dias);
+
+const overdue = pending.filter((p) => p.dias < 0);
+const soon = pending.filter((p) => p.dias >= 0 && p.dias <= 14);
+const later = pending.filter((p) => p.dias > 14);
+
+const upcoming = live
+  .filter((s) => daysUntil(s.scheduled_date, today) >= 0)
+  .sort((a, b) => (a.scheduled_date < b.scheduled_date ? -1 : 1));
+
+const nextShoot = upcoming[0];
+const activeProjects = projects.filter((p) => p.status !== 'DELIVERED' && p.status !== 'PUBLISHED');
+
+/** Things that are not urgent but block the tool from being useful. */
+const setup: { label: string; href: string }[] = [];
+if (equipment.length === 0) setup.push({ label: copy.setupEquipment, href: '/studio/equipo' });
+if (projects.length === 0) setup.push({ label: copy.setupProject, href: '/studio/proyectos' });
+if (shoots.length === 0 && projects.length > 0)
+  setup.push({ label: copy.setupShoot, href: '/studio/rodajes' });
+
+// Only the ones that prevent signing. The full detail is in /studio/mir.
+const missingMir = missingFields(tenant?.operator).obligatorios;
+
+/**
+ * WHICH warnings get painted here (wave 66, review #161).
+ *
+ * `alerts` is everything unread the API will hand over —a hundred of them— and
+ * the panel used to paint the lot, in the API's own order. Measured on
+ * 2026-09-09: twenty-four cards, sixteen of them the same «tu exportación está
+ * lista», and the two red ones at the bottom of the pile. `panelNotices` puts
+ * the severe ones first and cuts; `alerts.length` is still what decides whether
+ * the «ver todos los avisos» link is painted, so the cut always has a door
+ * beside it.
+ */
+const shownAlerts = panelNotices(alerts);
+
+/**
+ * The hairline grid: a grey container showing through a 1 px gap between
+ * `bg-card` cells. `DESIGN.md` describes it with its border and its
+ * `overflow-hidden`, and the panel had dropped all three: with no border and
+ * cells in `bg-background` —the same colour as the page— the lists came out
+ * floating, which is exactly what that guide calls «borderless cards float».
+ */
+const REJILLA = 'overflow-hidden rounded-lg border border-border bg-border';
+---
+
+<Studio title={copy.title} section="panel" tenant={tenant}>
+  <PageHeader n="01" kicker={copy.kicker} title={copy.title} />
+
+  <WhereToFlyHero
+    copy={flyCopy}
+    locale={locale}
+    suggestions={flySuggestions}
+    near={anchor?.location_name ?? null}
+    nearHref={anchor ? `/studio/volar?lat=${anchor.location_lat}&lon=${anchor.location_lon}` : null}
+  />
+
+  {/* The only rejection the studio selector can produce (issue #185): the menu
+      was painted a while ago and meanwhile somebody pressed «Sacar» in that
+      studio. It is a real state, not an attack, so it is explained instead of
+      leaving the screen the same — a selector that does nothing when pressed
+      reads as a breakage. In grey and not in `destructive`: nothing is broken
+      here, only something that has stopped being there. */}
+  {
+    Astro.url.searchParams.get('estudio') === 'fuera' && (
+      <Notice
+        class="mt-8"
+        tone="info"
+        kicker={copy.leftStudioKicker}
+        title={copy.leftStudioTitle}
+        description={copy.leftStudioBody}
+      />
+    )
+  }
+
+  {/* The second one-click question (issue #177): Sean Ellis, at fourteen days of
+      REAL use. It goes AFTER the selector rejection and BEFORE the warnings for
+      a reason of order: it is not a warning —there is nothing to fix and nothing
+      expiring— and putting it among them would lend it the urgency they have.
+      It goes up top because down below, after the shoot list, nobody would see
+      it: the question is asked once and does not insist. */}
+  {
+    preguntasPendientes.sean_ellis && (
+      <PreguntaDeUnClic
+        class="mt-8"
+        pregunta={QUESTIONS[SEAN_ELLIS]}
+        intent="pregunta"
+        kicker={QUESTIONS[SEAN_ELLIS].rotulo}
+        nota={QUESTIONS[SEAN_ELLIS].nota}
+      />
+    )
+  }
+
+  {/* Answering changes nothing in the studio, so it is not a «Guardado». What
+      has to be readable is the promise kept: we do not ask again. */}
+  {
+    Astro.url.searchParams.has('gracias') && (
+      <p class="border-border text-muted-foreground mt-8 rounded-lg border p-3 text-sm">
+        {copy.thanks}
+      </p>
+    )
+  }
+
+  {/* The warnings, in a single lane and in order of who has the authority.
+
+      The MIR one goes first and does not come out of the database: it is worked
+      out here over the settings, with the same function `/studio/mir` uses, so
+      the two screens cannot count different things. It is on the panel because
+      only whoever ALREADY knows something is missing walks into `/studio/mir`;
+      without this, you find out inside the Ministry's form with the shoot on top
+      of you, which is where it can no longer be fixed.
+
+      Only the MANDATORY ones are shown: the recommended ones live on their own
+      screen. A home panel that warns about everything stops being a warning.
+
+      They used to be TWO different stacks —the MIR one on its own and the ones
+      from the database piled up on a hairline— with the same red rule and the
+      same weight, so they read as a single badly cut list. Now they are separate
+      cards set apart by air, which is what they are: independent warnings each
+      resolved on its own. */}
+  {
+    (missingMir.length > 0 || alerts.length > 0) && (
+      <div class="mt-8 space-y-3">
+        {missingMir.length > 0 && (
+          <Notice
+            tone="critical"
+            kicker={copy.mirKicker}
+            title={
+              missingMir.length === 1
+                ? copy.mirTitleOne
+                : `${copy.mirTitleManyBefore}${missingMir.length}${copy.mirTitleManyAfter}`
+            }
+            description={missingMir.map((d) => mirFieldLabelText(d, mirCopy.fields[d.campo], locale)).join(' · ')}
+            actionHref="/studio/mir"
+            actionLabel={copy.mirAction}
+          />
+        )}
+        {/* Severity has THREE levels (`INFO`/`WARN`/`CRITICAL`) and the panel
+            flattened them to two: red for `CRITICAL` and grey for everything
+            else, so a document expiring next week was painted like a note.
+            All three are painted now — and `WARN` goes in red because it is
+            the same criterion `Tag` already follows, where the `warn` tone is
+            `destructive`. The RED is the label; the left hairline is still
+            only for `CRITICAL`.
+
+            The words are untouched: still «Atención» and «Aviso». Changing
+            design and copy at once makes it impossible to know which broke it. */}
+        {shownAlerts.map((a) => (
+          <Notice
+            tone={a.severity === 'CRITICAL' ? 'critical' : a.severity === 'WARN' ? 'warn' : 'info'}
+            kicker={
+              a.severity === 'CRITICAL'
+                ? copy.alertCritical
+                : a.severity === 'WARN'
+                  ? copy.alertWarn
+                  : copy.alertInfo
+            }
+            title={a.title}
+            description={a.body ?? undefined}
+            actionHref={a.href ?? undefined}
+            actionLabel={a.href ? copy.alertAction : undefined}
+          />
+        ))}
+        {/* The panel only lists what is unread. Without a way out of it, a
+            warning that was already handled has nowhere to go and the list
+            never empties. */}
+        {alerts.length > 0 && (
+          <a
+            href="/studio/notificaciones"
+            class={studioButtonVariants({ variant: 'quiet' })}
+          >
+            {copy.allNotices}
+            <span aria-hidden="true">&rarr;</span>
+          </a>
+        )}
+      </div>
+    )
+  }
+
+  {/* // 02  The start-up checklist: onboarding, and it has to LOOK like it.
+
+      This list existed and its FRAME did not. Three rows floated between the
+      warnings above and «// 03 Trámites con plazo», with no kicker and no
+      numeral, so on a brand-new studio —which is the only studio that ever sees
+      it— they read as three more warnings stacked under the red ones. They are
+      the opposite: nothing here is broken and nothing is expiring, this is the
+      product asking to be set up. A kicker with its numeral is what says so;
+      `DESIGN.md` calls the numeral identity, and identity is exactly what this
+      block had none of.
+
+      Giving it `02` renumbered the WHOLE column (02→03, 03→04, 04→05), which is
+      the other half of that rule — «cuando se toca una columna, se renumera la
+      columna entera». It is a CONDITIONAL section, so once the studio is set up
+      the column runs 01, 03, 04, 05: a gap, on purpose, because a numeral that
+      is recomputed at paint time stops identifying a section and starts
+      identifying a position. */}
+  {
+    setup.length > 0 && (
+      <section class="mt-12">
+        <SectionHeader n="02" label={copy.setupLabel} />
+        <ul class={`mt-4 grid gap-px ${REJILLA}`}>
+          {setup.map((s) => (
+            <li class="flex flex-wrap items-center justify-between gap-3 bg-card p-5">
+              <span class="text-muted-foreground">{s.label}</span>
+              <a href={s.href} class={`shrink-0 ${studioButtonVariants({ variant: 'outline' })}`}>
+                {copy.setupCta}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
+  }
+
+  <!-- // 03  Deadlines: the reason this product exists -->
+  <section class="mt-12">
+    <SectionHeader n="03" label={copy.deadlinesLabel}>
+      {
+        pending.length > 0 && (
+          <span class="font-mono text-sm text-muted-foreground">
+            {overdue.length > 0 && (
+              <span class="text-destructive">
+                {overdue.length} {overdue.length === 1 ? copy.overdueOne : copy.overdueMany} ·{' '}
+              </span>
+            )}
+            {pending.length} {pending.length === 1 ? copy.openOne : copy.openMany}
+          </span>
+        )
+      }
+    </SectionHeader>
+
+    {
+      pending.length === 0 ? (
+        <EmptyState
+          class="mt-4"
+          title={live.length === 0 ? copy.noLiveShootsTitle : copy.nothingDueTitle}
+          description={live.length === 0 ? copy.noLiveShootsBody : copy.nothingDueBody}
+        />
+      ) : (
+        <ul class={`mt-4 grid gap-px ${REJILLA}`}>
+          {[...overdue, ...soon, ...later].slice(0, 10).map((p) => (
+            <li class="flex flex-wrap items-start justify-between gap-4 bg-card p-5">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <Tag
+                    tone={deadlineTone(p.deadline, today)}
+                    label={
+                      p.dias < 0
+                        ? `${copy.dueOverdueBefore}${Math.abs(p.dias)}${copy.dueOverdueAfter}`
+                        : p.dias === 0
+                          ? copy.dueToday
+                          : `${copy.dueLeftBefore}${p.dias}${copy.dueLeftAfter}`
+                    }
+                  />
+                  {/* The procedure's DEADLINE, with no alpha: `/70` is 2,71:1 in light at
+                      10 px, and this is the datum this screen exists for. */}
+                  <span class="text-meta text-muted-foreground">{p.deadline}</span>
+                </div>
+                <p class="mt-2">{p.title}</p>
+                <p class="mt-1 text-sm text-muted-foreground">
+                  {p.authority || '—'} · {p.shoot.project_title} · rodaje{' '}
+                  {p.shoot.scheduled_date}
+                </p>
+              </div>
+              {/* An overdue permit and one due in three weeks are not the same
+                  errand, so they must not look identical. The overdue ones carry
+                  the warning edge; the rest stay neutral. Without this the most
+                  urgent thing on the screen was also the quietest.
+
+                  It is `outline` with the border tinted and NOT the `danger`
+                  variant: in this system a button's red says «esto destruye
+                  algo», and «Resolver» destroys nothing — it is urgent, which
+                  is another thing. Confusing the two leaves the user with no way
+                  of knowing, from the button's look, whether it can be undone. */}
+              <a
+                href={`/studio/rodajes/${p.shoot.id}`} data-astro-prefetch="false"
+                class={`shrink-0 ${studioButtonVariants({ variant: 'outline' })} ${p.dias < 0 ? 'border-destructive text-destructive' : ''}`}
+              >
+                {copy.resolve}
+              </a>
+            </li>
+          ))}
+        </ul>
+      )
+    }
+  </section>
+
+  <!-- // 04  The next shoot, in full -->
+  <section class="mt-14">
+    <SectionHeader
+      n="04"
+      label={copy.nextShootLabel}
+      actionHref="/studio/rodajes"
+      actionLabel={copy.seeAll}
+    />
+
+    {
+      !nextShoot ? (
+        <EmptyState
+          class="mt-4"
+          title={copy.noNextTitle}
+          description={copy.noNextBody}
+        >
+          <a href="/studio/rodajes" class={studioButtonVariants({ variant: 'outline' })}>
+            {copy.planOne}
+          </a>
+        </EmptyState>
+      ) : (
+        <article class="mt-4 rounded-lg border border-border bg-card p-6">
+          <div class="flex flex-wrap items-start justify-between gap-6">
+            <div>
+              <p class="text-meta text-muted-foreground">
+                {nextShoot.project_title} · {nextShoot.location_name}
+              </p>
+              <p class="mt-2 font-display text-3xl">{nextShoot.scheduled_date}</p>
+              <p class="mt-1 text-meta text-muted-foreground">
+                {copy.daysLeftBefore}{daysUntil(nextShoot.scheduled_date, today)}{copy.daysLeftAfter}
+                {nextShoot.is_night && copy.night}
+              </p>
+            </div>
+            <div class="text-right">
+              <p class="text-meta text-muted-foreground">{copy.checklist}</p>
+              <p class="mt-2 font-display text-3xl">
+                {nextShoot.checklist_items.filter((c) => c.state === 'DONE').length}
+                <span class="text-muted-foreground">/{nextShoot.checklist_items.length}</span>
+              </p>
+            </div>
+          </div>
+          <div class="mt-6 flex flex-wrap items-center gap-3">
+            <a
+              href={`/studio/rodajes/${nextShoot.id}`} data-astro-prefetch="false"
+              class={studioButtonVariants({ variant: 'default' })}
+            >
+              {copy.openShoot}
+            </a>
+            <span class="font-mono text-sm text-muted-foreground">
+              {nextShoot.equipment.length === 1
+                ? copy.gearOne
+                : `${nextShoot.equipment.length}${copy.gearManyAfter}`}
+            </span>
+          </div>
+        </article>
+      )
+    }
+  </section>
+
+  <!-- // 05  Everything else, quietly -->
+  <section class="mt-14">
+    <SectionHeader
+      n="05"
+      label={`${copy.projectsLabel} (${activeProjects.length})`}
+      actionHref="/studio/proyectos"
+      actionLabel={copy.seeAll}
+    />
+    {
+      /* The hairline trick — a grey container showing through a 1px gap — only
+         works when the grid is FULL. With one project in a three-column grid the
+         two empty cells rendered as grey slabs, which reads as broken layout.
+         Capping the columns at the number of cards keeps the hairlines and
+         removes the phantom tiles. */
+      activeProjects.length === 0 ? (
+        <EmptyState
+          class="mt-4"
+          title={copy.noProjectsTitle}
+          description={copy.noProjectsBody}
+        >
+          <a href="/studio/proyectos" class={studioButtonVariants({ variant: 'outline' })}>
+            {copy.createOne}
+          </a>
+        </EmptyState>
+      ) : (
+        <div
+          class:list={[
+            'mt-4 grid gap-px',
+            REJILLA,
+            activeProjects.length > 1 && 'sm:grid-cols-2',
+            activeProjects.length > 2 && 'lg:grid-cols-3',
+          ]}
+        >
+          {activeProjects.slice(0, 6).map((p) => (
+            <a href={`/studio/proyectos/${p.id}`} class="group bg-card p-6 hover:bg-accent">
+              <Tag label={labelIn('projectStatuses', p.status, locale)} />
+              <h3 class="mt-3 text-lg transition-colors duration-[120ms] group-hover:text-foreground">
+                {p.title}
+              </h3>
+              {p.client && <p class="mt-1 font-mono text-sm text-muted-foreground">{p.client}</p>}
+              {p.logline && <p class="mt-2 line-clamp-2 text-sm text-muted-foreground">{p.logline}</p>}
+            </a>
+          ))}
+        </div>
+      )
+    }
+  </section>
+
+  <!-- // 06  Vuelos: what the logbook adds up, and where it came from -->
+  <section class="mt-14">
+    <SectionHeader
+      n="06"
+      label={copy.fleet.label}
+      actionHref="/studio/vuelos"
+      actionLabel={copy.fleet.seeLogbook}
+    />
+    {
+      /* THREE states and not two, and the middle one is the reason this is
+         decided here instead of inside the section.
+
+         `null` is «hoy no puedo sumarlos» — our summary failed, or the route is not
+         there yet — and it is NOT the same answer as «no has volado nunca». Painting
+         zeros for the first would tell an operator with two hundred flights that
+         they have none, which is the quiet failure this repository keeps paying for
+         (`lib/stats.ts` writes the same distinction down for the public figures).
+
+         The guard lives in the PAGE so it is inside the sweep of
+         `test_empty_states.py`, which only reads `pages/studio/**`. */
+      flightStats === null ? (
+        <Notice
+          class="mt-4"
+          tone="info"
+          kicker={copy.fleet.unavailableKicker}
+          title={copy.fleet.unavailableTitle}
+          description={copy.fleet.unavailableBody}
+        />
+      ) : !hasFlights(flightStats) ? (
+        <EmptyState class="mt-4" title={copy.fleet.emptyTitle} description={copy.fleet.emptyBody}>
+          <a href="/studio/vuelos" class={studioButtonVariants({ variant: 'outline' })}>
+            {copy.fleet.emptyCta}
+          </a>
+        </EmptyState>
+      ) : (
+        <FlightsSection
+          stats={flightStats}
+          locale={locale}
+          mapLocale={locale}
+          copy={copy.fleet}
+          from={statsFrom}
+          to={statsTo}
+        />
+      )
+    }
+  </section>
+</Studio>

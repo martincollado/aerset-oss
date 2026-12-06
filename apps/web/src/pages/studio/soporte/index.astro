@@ -1,0 +1,287 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ActionButton from '@/components/ActionButton.astro';
+import ActionPanel from '@/components/ActionPanel.astro';
+import Combobox, { type ComboboxOption } from '@/components/Combobox';
+import EmptyState from '@/components/EmptyState.astro';
+import Flash from '@/components/Flash.astro';
+import Kicker from '@/components/Kicker.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import Studio from '@/layouts/Studio.astro';
+import { api } from '@/lib/api';
+import { formatDate } from '@/lib/dates';
+import { errorMessage, fieldValue, type Submitted, str, submittedValues } from '@/lib/forms';
+import { copyFor, supportVocabulary } from '@/lib/i18n/messages';
+
+/**
+ * Soporte: telling us something, and seeing what came of what you already told.
+ *
+ * ## Why this is a screen and not a `mailto:`
+ *
+ * An email gets lost in an inbox and has no state: whoever writes does not know
+ * whether we have read it, and we lose the product context —which plan they are
+ * on, where they were writing from— which is exactly what turns a complaint into
+ * something actionable. In closed beta that is the best material there is.
+ *
+ * ## The context attaches itself
+ *
+ * The plan and the environment are filled in by the API; what comes from here is
+ * the route the form was opened from, which arrives in the URL (`?desde=…`) when
+ * it is entered from another screen. The person is TOLD what gets attached:
+ * collecting context in silence is what makes people distrust a support form.
+ *
+ * ## The resolved ones are not hidden
+ *
+ * The question in front of this screen is usually «¿esto ya lo conté?», and a
+ * list that only shows the open ones answers «no» to something that was told.
+ */
+const token = Astro.locals.session.token;
+/**
+ * The account's language and this screen's words in it (issue #226, phase 3).
+ *
+ * From the SESSION, resolved once. The ticket's own text —the subject, the
+ * body, the API's rejection— is not in here: it is what somebody wrote or what
+ * the server composed, and it is painted as it arrives.
+ */
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioSupport');
+const vocabulary = supportVocabulary(locale);
+
+/**
+ * The message, and what was TYPED if it did not go through (issue #255).
+ *
+ * This used to redirect to `?error=…` on failure, which is why the panel came
+ * back with the reason and an EMPTY form: a redirect is a new request and the
+ * submission does not survive it. Somebody who had just written eight lines
+ * about what broke was being told to write them again. It renders in place now,
+ * like the other twenty studio screens, and `submitted` is what puts the eight
+ * lines back.
+ */
+let error: string | null = null;
+let submitted: Submitted | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  try {
+    await api.post(
+      '/v1/support/tickets',
+      {
+        subject: str(fd, 'subject'),
+        kind: str(fd, 'kind'),
+        body: str(fd, 'body'),
+        path: str(fd, 'path') || null,
+      },
+      token,
+    );
+    return Astro.redirect('/studio/soporte?ok=ticket');
+  } catch (e) {
+    // The API detail travels as it is: the domain writes it with words that can
+    // be shown to somebody («Hace falta un asunto»), and swapping it for
+    // «no se pudo enviar» would throw away exactly the useful part. Through
+    // `errorMessage`, which is the studio's one place for that — `e.message` on
+    // an `ApiError` is `API 422: …`, the status printed at whoever wrote in.
+    error = errorMessage(e, locale);
+    submitted = submittedValues(fd);
+  }
+}
+
+interface Ticket {
+  id: string;
+  subject: string;
+  kind: string;
+  status: string;
+  plan: string | null;
+  path: string | null;
+  created_at: string;
+  last_activity: string;
+  messages: number;
+  answered: boolean;
+}
+
+const tickets = await api.get<Ticket[]>('/v1/support/tickets', token);
+// Where whoever pressed «¿algo no funciona?» on another screen came from. It
+// is kept in a hidden field instead of being read on the server because the
+// form is submitted to THIS page: without it, the attached route would always
+// be `/studio/soporte`, which tells nobody anything. On a failed send it comes
+// back from the submission, because by then the query is gone.
+const from = fieldValue(submitted, null, 'path', Astro.url.searchParams.get('desde') ?? '');
+
+// The three maps stay here and their words went to `shared.support`, which is
+// the shape `Flash.astro` already uses: `problema`, `in_progress` and the rest
+// are the API's vocabulary, and a key that drifted from one would send
+// `kind=` a value the server does not accept — or print the raw
+// `in_progress` at whoever is waiting for an answer.
+//
+// `TYPES` and `TYPE` are the same three words twice because one builds the
+// dropdown and the other labels a row; both read the SAME catalogue entry, so
+// they cannot say different things about one ticket.
+const TYPES: ComboboxOption[] = [
+  { value: 'problema', label: vocabulary.kinds.problem },
+  { value: 'mejora', label: vocabulary.kinds.missing },
+  { value: 'pregunta', label: vocabulary.kinds.question },
+];
+const STATE: Record<string, string> = {
+  new: vocabulary.states.new,
+  in_progress: vocabulary.states.inProgress,
+  resolved: vocabulary.states.resolved,
+};
+const TYPE: Record<string, string> = {
+  problema: vocabulary.kinds.problem,
+  mejora: vocabulary.kinds.missing,
+  pregunta: vocabulary.kinds.question,
+};
+
+const dateFmt = (iso: string) => formatDate(iso, 'dayMonthYearPadded', locale);
+
+/**
+ * Whether the «escríbenos» panel arrives open (issue #255): asked for, or
+ * holding what a failed send came back with.
+ *
+ * The `from` case is the one worth reading: arriving here from another screen's
+ * «informar de un problema» carries the path in the query, and somebody who
+ * asked to write should land ON the form and not on a list of old threads.
+ */
+const panelOpen = Astro.url.searchParams.has('nueva') || error != null || from !== '';
+
+/** The way out of an empty screen: the SAME button the header carries, so
+ *  the two triggers of one panel read as one thing (issue #255). Hoisted
+ *  because the Astro compiler refuses a `{{` opening an attribute inside an
+ *  expression, which is where it goes. */
+const writeAction = { href: '?nueva=1#nueva', label: copy.writeLabel, open: panelOpen };
+---
+
+<Studio title={copy.title} section="soporte">
+  {/* Written by hand until wave 61, with the caps typed into the copy. The
+      header is one component now and it carries the screen's action. */}
+  <PageHeader n="01" kicker={copy.kicker} title={copy.title}>
+    <Fragment slot="acciones">
+      <ActionButton panel="nueva" label={copy.writeLabel} primary open={panelOpen} />
+    </Fragment>
+  </PageHeader>
+  <Flash locale={locale} />
+
+  <p class="mt-4 max-w-[60ch] text-sm text-muted-foreground">{copy.lead}</p>
+
+  <ActionPanel id="nueva" title={copy.writeLabel} open={panelOpen} closeHref="/studio/soporte">
+      {/* The error goes INSIDE the panel it came from (issue #255): the panel
+          reopens holding what was typed, and the reason it did belongs next to
+          the fields and not above a header the reader has already scrolled past. */}
+      {error && (
+        <p class="mb-6 max-w-[60ch] rounded-md border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      <form method="POST">
+        <input type="hidden" name="path" value={from} />
+        <div>
+          <label id="kind-label" for="kind">{copy.kindLabel}</label>
+          {/* No `required`: the combobox's hidden field sits outside the
+              browser's validation, and with no empty option the first one
+              always travels. The `value` says that FIRST option out loud
+              instead of leaving it to the component's default, because with a
+              failed send the value has to be the one that was chosen and an
+              empty string here would paint the placeholder and submit nothing. */}
+          <Combobox
+            client:load
+            id="kind"
+            labelId="kind-label"
+            name="kind"
+            value={fieldValue(submitted, null, 'kind', TYPES[0].value)}
+            options={TYPES}
+          />
+        </div>
+        <div class="md:col-span-1 xl:col-span-2">
+          <label for="subject">{copy.subjectLabel}</label>
+          <input
+            id="subject"
+            name="subject"
+            required
+            maxlength="120"
+            value={fieldValue(submitted, null, 'subject')}
+            placeholder={copy.subjectPlaceholder}
+          />
+        </div>
+        <div class="col-span-full">
+          <label for="body">{copy.bodyLabel}</label>
+          <textarea
+            id="body"
+            name="body"
+            rows="8"
+            required
+            maxlength="4000"
+            placeholder={copy.bodyPlaceholder}>{fieldValue(submitted, null, 'body')}</textarea
+          >
+        </div>
+        <div class="col-span-full flex flex-wrap items-center gap-4">
+          <button type="submit" class="btn-primary">{copy.send}</button>
+          {/* Two WHOLE sentences and not one with a clause spliced in: a
+              translator handed half a sentence cannot put the clause where their
+              language wants it. */}
+          <p class="text-meta text-muted-foreground">
+            {from ? copy.attachedWithPath : copy.attached}
+          </p>
+        </div>
+      </form>
+  </ActionPanel>
+
+  <div class="mt-10">
+    <section>
+      <Kicker label={copy.threadsLabel} />
+      {
+        tickets.length === 0 ? (
+          /* The empty screen carries the action INSIDE and stops describing
+             where the form is (issue #255): a solid box says «aquí hay una
+             cosa», and what is here is a gap. */
+          <EmptyState
+            class="mt-3"
+            title={copy.emptyThreads}
+            description={copy.emptyThreadsBody}
+            action={writeAction}
+          />
+        ) : (
+          <ul class="mt-3 space-y-px overflow-hidden rounded-lg border border-border bg-border">
+            {tickets.map((t) => (
+              <li class="bg-card">
+                <a
+                  href={`/studio/soporte/${t.id}`}
+                  class="block p-5 transition-colors hover:bg-accent"
+                >
+                  <p class="text-meta text-muted-foreground">
+                    {TYPE[t.kind] ?? t.kind} · {dateFmt(t.created_at)}
+                  </p>
+                  <p class="mt-1 font-display text-lg tracking-tight">{t.subject}</p>
+                  <p class="mt-2 text-sm">
+                    <span
+                      class={
+                        t.status === 'resolved'
+                          ? 'text-ok'
+                          : t.status === 'in_progress'
+                            ? 'text-foreground'
+                            : 'text-muted-foreground'
+                      }
+                    >
+                      {STATE[t.status] ?? t.status}
+                    </span>
+                    <span class="text-muted-foreground">
+                      {' · '}
+                      {t.messages} {t.messages === 1 ? copy.messageOne : copy.messageMany}
+                      {copy.lastActivity}
+                      {dateFmt(t.last_activity)}
+                    </span>
+                  </p>
+                  {/* «Te hemos contestado» is NOT deduced from the state: a
+                      ticket in progress may be waiting on us or waiting on
+                      you, and those are two different things. */}
+                  {t.answered && (
+                    <p class="text-meta mt-2 text-ok">{copy.answered}</p>
+                  )}
+                </a>
+              </li>
+            ))}
+          </ul>
+        )
+      }
+    </section>
+
+  </div>
+</Studio>

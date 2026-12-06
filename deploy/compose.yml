@@ -1,0 +1,335 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Aerset Community edition: self-hosting stack. Copy .env.example to .env, fill it in (README.md has the
+# steps, including how to generate the secrets without printing them), then, from this directory:
+#   docker compose up -d --wait
+#
+# Images come from Docker Hub (AERSET_REGISTRY, default docker.io/mcolladodev), one tag per service
+# because the services are versioned separately (AERSET_{API,WEB,WORKER,MCP,AGENT,POSTGRES}_VERSION).
+# A tag may carry a digest: AERSET_API_VERSION=0.1.0@sha256:<digest>. Set AERSET_REGISTRY to the
+# prefix of images you built yourself to run those instead.
+#
+# Safe by default:
+#   * every required secret is refused when unset (`${VAR:?}`), and the one-shot `preflight` service
+#     refuses empty, short, repeated and example values before anything else starts, postgres included
+#     (the first start of an empty volume fixes the database passwords for good);
+#   * only the proxy publishes ports (80 and 443). The database lives on an internal network with no
+#     route out and publishes nothing;
+#   * DEV_AUTH_BYPASS is fixed to "false" and ENVIRONMENT to "selfhost"; there is no Stripe, no back
+#     office and no payment key in this edition.
+#
+# Database roles (postgres/init-roles.sh): `aerset_bootstrap` is the bootstrap superuser (init and
+# backups only, never given to a service), `aerset` owns the schema (migrations, seed, worker jobs and
+# the web's sign-in tables), `aerset_app` serves requests under row-level security and `aerset_agent`
+# is the assistant's SELECT-only role.
+name: aerset
+
+# Applied to every long-running service: immutable root filesystem (writable paths are volumes or
+# tmpfs), no Linux capabilities and no privilege escalation. A service that needs more says so below.
+x-hardened: &hardened
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  # One-shot, no network: validates the configuration. Everything else waits for it.
+  preflight:
+    image: ${AERSET_REGISTRY:-docker.io/mcolladodev}/aerset-api:${AERSET_API_VERSION:-0.1.0}
+    restart: "no"
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: ["python", "/preflight.py"]
+    volumes:
+      - ./preflight.py:/preflight.py:ro
+    environment:
+      POSTGRES_ADMIN_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?set POSTGRES_ADMIN_PASSWORD}
+      POSTGRES_OWNER_PASSWORD: ${POSTGRES_OWNER_PASSWORD:?set POSTGRES_OWNER_PASSWORD}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?set POSTGRES_APP_PASSWORD}
+      POSTGRES_AGENT_PASSWORD: ${POSTGRES_AGENT_PASSWORD:?set POSTGRES_AGENT_PASSWORD}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET}
+      NOTICE_LINK_SECRET: ${NOTICE_LINK_SECRET:?set NOTICE_LINK_SECRET}
+      AGENT_TURN_SECRET: ${AGENT_TURN_SECRET:?set AGENT_TURN_SECRET}
+      BYOK_KEK: ${BYOK_KEK:?set BYOK_KEK}
+      PUBLIC_HOST: ${PUBLIC_HOST:?set PUBLIC_HOST}
+      OWNER_EMAIL: ${OWNER_EMAIL:?set OWNER_EMAIL}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      META_CLIENT_ID: ${META_CLIENT_ID:-}
+      META_CLIENT_SECRET: ${META_CLIENT_SECRET:-}
+      AERSET_PREFLIGHT_RELAXED: ${AERSET_PREFLIGHT_RELAXED:-}
+
+  postgres:
+    # PostgreSQL 18 + PostGIS + pgvector (infra/db/Dockerfile). Its entrypoint starts as root, fixes the
+    # ownership of the data directory and drops to the postgres user, so it keeps the five capabilities
+    # that needs and loses the rest.
+    image: ${AERSET_REGISTRY:-docker.io/mcolladodev}/aerset-postgres:${AERSET_POSTGRES_VERSION:-0.1.0}
+    # PID 1 is tini and not the postmaster: PG18 treats an untracked child that exits non-zero as a
+    # crash and reinitialises the whole cluster.
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp
+      - /run/postgresql
+    environment:
+      POSTGRES_DB: aerset
+      POSTGRES_USER: aerset_bootstrap
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?set POSTGRES_ADMIN_PASSWORD}
+      POSTGRES_OWNER_PASSWORD: ${POSTGRES_OWNER_PASSWORD:?set POSTGRES_OWNER_PASSWORD}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?set POSTGRES_APP_PASSWORD}
+      POSTGRES_AGENT_PASSWORD: ${POSTGRES_AGENT_PASSWORD:?set POSTGRES_AGENT_PASSWORD}
+    volumes:
+      # PG 18 expects the mount at /var/lib/postgresql (the data lives in a subdirectory).
+      - postgres_data:/var/lib/postgresql
+      - ./postgres/init-roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+    networks: [db]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aerset_bootstrap -d aerset"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    depends_on:
+      preflight: { condition: service_completed_successfully }
+
+  # One-shot: applies the Alembic migrations and the seed (the global permit-rule catalogue) as the
+  # `aerset` owner role, then exits. Idempotent: it runs again on every `up`.
+  migrate:
+    image: ${AERSET_REGISTRY:-docker.io/mcolladodev}/aerset-api:${AERSET_API_VERSION:-0.1.0}
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        cd /app/apps/api && alembic upgrade head
+        cd /app && python -m aerset_api.scripts.seed
+    environment:
+      ADMIN_DATABASE_URL: postgresql+asyncpg://aerset:${POSTGRES_OWNER_PASSWORD}@postgres:5432/aerset
+      DEV_AUTH_BYPASS: "false"
+      ENVIRONMENT: selfhost
+      OWNER_EMAIL: ${OWNER_EMAIL}
+      LOG_FORMAT: json
+    networks: [db]
+    depends_on:
+      preflight: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *hardened
+    image: ${AERSET_REGISTRY:-docker.io/mcolladodev}/aerset-api:${AERSET_API_VERSION:-0.1.0}
+    environment:
+      DATABASE_URL: postgresql+asyncpg://aerset_app:${POSTGRES_APP_PASSWORD}@postgres:5432/aerset
+      DEV_AUTH_BYPASS: "false"
+      ENVIRONMENT: selfhost
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: json
+      OWNER_EMAIL: ${OWNER_EMAIL}
+      PUBLIC_SITE_URL: https://${PUBLIC_HOST}
+      STUDIO_URL: https://${PUBLIC_HOST}
+      # The signed turn witness the assistant's weather and airspace tools use, and the key that seals
+      # the studios' own AI provider keys (BYOK).
+      AGENT_TURN_SECRET: ${AGENT_TURN_SECRET}
+      BYOK_KEK: ${BYOK_KEK}
+      AGENT_URL: http://agent:8005
+      # Local storage on the named volumes below. The media library (photos and videos) needs an object
+      # store (STORAGE_BACKEND=gcs) and stays off here.
+      STORAGE_BACKEND: local
+      STORAGE_LOCAL_DIR: /var/lib/aerset/documents
+      MEDIA_LOCAL_DIR: /var/lib/aerset/media
+      MEDIA_LIBRARY_ENABLED: "false"
+      PLAN_GATES_ENFORCED: "false"
+      EMBEDDINGS_BACKEND: ${EMBEDDINGS_BACKEND:-dev}
+      EMBEDDINGS_URL: ${EMBEDDINGS_URL:-}
+      GENERATION_BACKEND: ${GENERATION_BACKEND:-stub}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GOOGLE_GEOCODING_API_KEY: ${GOOGLE_GEOCODING_API_KEY:-}
+      MAIL_BACKEND: ${MAIL_BACKEND:-console}
+      MAIL_SENDER: ${MAIL_SENDER:-}
+      MAIL_REGION: ${MAIL_REGION:-eu-west-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+    volumes:
+      - documents:/var/lib/aerset/documents
+      - media:/var/lib/aerset/media
+    # Uploads over 1 MiB are spooled to /tmp before they are stored.
+    tmpfs: [/tmp]
+    networks: [default, db]
+    depends_on:
+      preflight: { condition: service_completed_successfully }
+      migrate: { condition: service_completed_successfully }
+
+  agent:
+    <<: *hardened
+    image: ${AERSET_REGISTRY:-docker.io/mcolladodev}/aerset-agent:${AERSET_AGENT_VERSION:-0.1.0}
+    environment:
+      # Its own SELECT-only role (migration 0129), never aerset_app.
+      DATABASE_URL: postgresql+asyncpg://aerset_agent:${POSTGRES_AGENT_PASSWORD}@postgres:5432/aerset
+      API_URL: http://api:8000
+      ENVIRONMENT: selfhost
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: json
+      EMBEDDINGS_BACKEND: ${EMBEDDINGS_BACKEND:-dev}
+      EMBEDDINGS_URL: ${EMBEDDINGS_URL:-}
+      EMBEDDINGS_API_KEY: ${EMBEDDINGS_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GOOGLE_GEOCODING_API_KEY: ${GOOGLE_GEOCODING_API_KEY:-}
+    tmpfs: [/tmp]
+    networks: [default, db]
+    depends_on:
+      preflight: { condition: service_completed_successfully }
+      migrate: { condition: service_completed_successfully }
+
+  worker:
+    <<: *hardened
+    image: ${AERSET_REGISTRY:-docker.io/mcolladodev}/aerset-worker:${AERSET_WORKER_VERSION:-0.1.0}
+    environment:
+      # The OWNER role: its jobs ingest the corpus, which writes reference tables aerset_app only reads.
+      ADMIN_DATABASE_URL: postgresql+asyncpg://aerset:${POSTGRES_OWNER_PASSWORD}@postgres:5432/aerset
+      AERSET_ENV: selfhost
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: json
+      STORAGE_BACKEND: local
+      STORAGE_LOCAL_DIR: /var/lib/aerset/documents
+      MEDIA_LOCAL_DIR: /var/lib/aerset/media
+      WORKER_LOG_DIR: /var/log/aerset-worker
+      OWNER_EMAIL: ${OWNER_EMAIL}
+      PUBLIC_SITE_URL: https://${PUBLIC_HOST}
+      STUDIO_URL: https://${PUBLIC_HOST}
+      NOTICE_LINK_SECRET: ${NOTICE_LINK_SECRET}
+      EMBEDDINGS_BACKEND: ${EMBEDDINGS_BACKEND:-dev}
+      EMBEDDINGS_URL: ${EMBEDDINGS_URL:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      MAIL_BACKEND: ${MAIL_BACKEND:-console}
+      MAIL_SENDER: ${MAIL_SENDER:-}
+      MAIL_REGION: ${MAIL_REGION:-eu-west-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+    volumes:
+      - documents:/var/lib/aerset/documents
+      - media:/var/lib/aerset/media
+    tmpfs:
+      - /tmp
+      - /var/log/aerset-worker:uid=1001,gid=1001,mode=0755
+    networks: [default, db]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8002/healthz', timeout=3).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    depends_on:
+      preflight: { condition: service_completed_successfully }
+      migrate: { condition: service_completed_successfully }
+
+  # The public, read-only MCP server: no database, no credential; it reaches the API over HTTP.
+  mcp:
+    <<: *hardened
+    image: ${AERSET_REGISTRY:-docker.io/mcolladodev}/aerset-mcp:${AERSET_MCP_VERSION:-0.1.0}
+    environment:
+      API_URL: http://api:8000
+      # Without the public host every call is a 421 (the SDK's DNS-rebinding protection).
+      MCP_ALLOWED_HOSTS: ${PUBLIC_HOST}
+      ENVIRONMENT: selfhost
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: json
+    tmpfs: [/tmp]
+    depends_on:
+      preflight: { condition: service_completed_successfully }
+      api: { condition: service_healthy }
+
+  web:
+    <<: *hardened
+    image: ${AERSET_REGISTRY:-docker.io/mcolladodev}/aerset-web:${AERSET_WEB_VERSION:-0.1.0}
+    environment:
+      API_URL: http://api:8000
+      # The OWNER role again, for Better Auth's tables (user, session, organization, ...).
+      AUTH_DATABASE_URL: postgres://aerset:${POSTGRES_OWNER_PASSWORD}@postgres:5432/aerset
+      DEV_AUTH_BYPASS: "false"
+      ENVIRONMENT: selfhost
+      PLATFORM_HOSTS_EXTRA: ${PUBLIC_HOST}
+      BETTER_AUTH_URL: https://${PUBLIC_HOST}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET}
+      NOTICE_LINK_SECRET: ${NOTICE_LINK_SECRET}
+      OWNER_EMAIL: ${OWNER_EMAIL}
+      # Sign-up is closed by default: only these addresses can create an account (a studio's own members
+      # join through its invitations). Empty list (STUDIO_ALLOWED_EMAILS=) = open sign-up.
+      STUDIO_ALLOWED_EMAILS: ${STUDIO_ALLOWED_EMAILS-${OWNER_EMAIL}}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      META_CLIENT_ID: ${META_CLIENT_ID:-}
+      META_CLIENT_SECRET: ${META_CLIENT_SECRET:-}
+      # The holder the legal pages name (aviso legal, privacidad, condiciones): you, the operator.
+      # While any is empty those pages say so in red.
+      LEGAL_HOLDER_NAME: ${LEGAL_HOLDER_NAME:-}
+      LEGAL_HOLDER_REGIME: ${LEGAL_HOLDER_REGIME:-}
+      LEGAL_HOLDER_TAX_ID: ${LEGAL_HOLDER_TAX_ID:-}
+      LEGAL_HOLDER_ADDRESS: ${LEGAL_HOLDER_ADDRESS:-}
+      LEGAL_HOLDER_EMAIL: ${LEGAL_HOLDER_EMAIL:-}
+      LEGAL_HOLDER_WEB: ${LEGAL_HOLDER_WEB:-}
+      GOOGLE_GEOCODING_API_KEY: ${GOOGLE_GEOCODING_API_KEY:-}
+      PLAN_GATES_ENFORCED: "false"
+      MEDIA_LIBRARY_ENABLED: "false"
+      STORAGE_ADDON_ENABLED: "false"
+      JOB_BOARD_UI: "false"
+      HOST: 0.0.0.0
+      PORT: "3000"
+    tmpfs: [/tmp]
+    networks: [default, db]
+    depends_on:
+      preflight: { condition: service_completed_successfully }
+      migrate: { condition: service_completed_successfully }
+      api: { condition: service_healthy }
+
+  # TLS reverse proxy with automatic certificates. The only service that publishes ports.
+  caddy:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_ADDRESS: ${PUBLIC_HOST}
+      ACME_EMAIL: ${ACME_EMAIL}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    tmpfs: [/tmp]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:2019/config/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      preflight: { condition: service_completed_successfully }
+      web: { condition: service_healthy }
+      mcp: { condition: service_healthy }
+
+networks:
+  # Postgres sits here alone with its clients: no route to the internet, nothing published.
+  db:
+    internal: true
+
+volumes:
+  postgres_data:
+  documents:
+  media:
+  caddy_data:
+  caddy_config:

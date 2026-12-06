@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Aerset — banco de OCR de documentos (issue #274) — EJEMPLO DEL ESQUEMA
+#
+# El banco de verdad NO está en el repositorio: son certificados, pólizas y
+# registros REALES —papeles con nombre, NIF y número de póliza— y viven en el
+# portátil, en `.ocr-bench/` (ignorado por git), junto a un `truth.toml` con
+# esta misma forma. El juez es la VERDAD que una persona escribió a mano por
+# cada fichero —la fecha de caducidad y el tipo de papel— y nunca otro modelo.
+#
+#     mkdir -p .ocr-bench && cp apps/api/evals/ocr-bench.example.toml .ocr-bench/truth.toml
+#     # copiar los ficheros a .ocr-bench/ y rellenar cada [[case]]
+#     uv run python scripts/eval_ocr.py --estimate
+#     uv run python scripts/eval_ocr.py --models gemini-3.6-flash,gpt-5.4-mini --passes 3 --output informe.md
+#
+# `kind` es uno de `DocumentKind` (`aerset_domain.enums`); `expires_on` es
+# AAAA-MM-DD o "" cuando el papel NO caduca (y entonces el modelo tiene que
+# devolver null, que es lo que se comprueba). Las claves en inglés, los valores
+# como los escribiría quien tiene el papel delante.
+
+[[case]]
+id = "registro-operador"
+file = "registro-operador.pdf"
+content_type = "application/pdf"
+kind = "OPERATOR_REGISTRATION"
+expires_on = "2029-07-08"
+note = "Registro de operador AESA, una página, la validez en la 1"
+
+[[case]]
+id = "seguro-ipid"
+file = "seguro-ipid.pdf"
+content_type = "application/pdf"
+kind = "INSURANCE"
+expires_on = "2027-03-31"
+note = "IPID de dos páginas: la validez está en la SEGUNDA (por eso OCR_MAX_PAGES es 2)"
+
+[[case]]
+id = "certificado-a2-foto"
+file = "certificado-a2.jpg"
+content_type = "image/jpeg"
+kind = "PILOT_COMPETENCE_A2"
+expires_on = "2030-12-01"
+note = "Foto de móvil, ligeramente torcida"
+
+[[case]]
+id = "manual-sin-caducidad"
+file = "manual-operaciones.pdf"
+content_type = "application/pdf"
+kind = "OPERATIONS_MANUAL"
+expires_on = ""
+note = "No caduca: el modelo tiene que contestar null y no inventar una fecha"

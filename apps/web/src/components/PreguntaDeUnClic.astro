@@ -1,0 +1,116 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import type { Question } from '@/lib/preguntas';
+
+/**
+ * One of the two one-click questions (issue #177), inside the studio.
+ *
+ * One component for both because they are the same shape: a statement, a closed
+ * list of options, an optional free-text field and **two ways out** — answer or
+ * close—, both valid and both final. The copy is brought by the caller from
+ * `@/lib/preguntas`, which is the only copy there is in the web.
+ *
+ * ## Closing is a BUTTON, not a cross in a corner
+ *
+ * Closing without answering is recorded (`respuesta = null`), so it has to be a
+ * form submission like the other one — a cross with an `href` would be a `GET`,
+ * and a link scanner would press it on its owner's behalf, which is the waiting
+ * list's lesson applied here: the robot's click would spend somebody's only
+ * chance to answer. Both buttons are `submit` of the SAME form and are told
+ * apart by their `value`, so this works without a single line of
+ * JavaScript.
+ *
+ * ## Nothing is required, and not out of courtesy
+ *
+ * No `required` on the radios nor on the text: native validation blocks the
+ * WHOLE form and silently (`DESIGN.md`, and it already cost the MIR's 24
+ * fields). Submitting without ticking anything is a perfectly legitimate answer
+ * —«no me apetece decirlo»— and is stored as the closing it is.
+ *
+ * ## The free field is ALWAYS there, even if the issue hangs it off one option
+ *
+ * «Me falta una función que necesito → ¿cuál?» asks for the text only on that
+ * branch. Showing and hiding it according to the ticked radio needs JavaScript
+ * for something that is solved by asking well, so the label is what asks («si te
+ * falta una función, ¿cuál?») and whoever wants to tell us something else can.
+ *
+ * ## Grey register, never `destructive`
+ *
+ * There is nothing broken here and nothing that stops a flight, and that colour
+ * means that in this product. Hairline on the left and mono label, the same look
+ * as `PlanNotice`.
+ */
+interface Props {
+  pregunta: Question;
+  /** The `intent` the mounting screen uses to tell this submission apart. */
+  intent: string;
+  /** The mono label above. Lower case: the caps come from `text-meta`. */
+  kicker: string;
+  /** An optional line of context, above the statement. */
+  nota?: string;
+  class?: string;
+}
+
+const { pregunta, intent, kicker, nota, class: className = '' } = Astro.props;
+---
+
+<div class={`border-border bg-card rounded-lg border p-6 ${className}`}>
+  <p class="text-meta text-muted-foreground">{kicker}</p>
+
+  {nota && <p class="text-muted-foreground mt-3 max-w-[60ch] text-sm leading-relaxed">{nota}</p>}
+
+  <p class="mt-3 max-w-[60ch] text-base leading-relaxed text-foreground">
+    {pregunta.enunciado}
+  </p>
+
+  <form method="POST" class="mt-5 max-w-[34rem]">
+    <input type="hidden" name="intent" value={intent} />
+    <input type="hidden" name="pregunta" value={pregunta.clave} />
+
+    <fieldset class="space-y-2 border-0 p-0">
+      {
+        pregunta.opciones.map(([valor, etiqueta]) => (
+          <label class="flex items-center gap-3">
+            <input type="radio" name="respuesta" value={valor} class="size-4" />
+            {/* `global.css` paints bare `<label>` in mono-small-caps, which is
+                right for a two-word field label and unreadable for a whole
+                sentence. Same fix as the consent checkbox. */}
+            <span class="font-sans text-sm leading-relaxed tracking-normal normal-case text-foreground">
+              {etiqueta}
+            </span>
+          </label>
+        ))
+      }
+    </fieldset>
+
+    <label class="mt-5 flex flex-col gap-2">
+      <span class="font-sans text-sm leading-relaxed tracking-normal normal-case text-muted-foreground">
+        {pregunta.comentario}
+      </span>
+      <textarea name="comentario" rows="2" maxlength="1000"></textarea>
+    </label>
+
+    <div class="mt-5 flex flex-wrap items-center gap-3">
+      {/* Both are `submit` of the same form: closing is ALSO recorded, so it
+          cannot be a link. */}
+      <button
+        type="submit"
+        name="accion"
+        value="responder"
+        class={studioButtonVariants({ variant: 'outline' })}
+      >
+        Enviar
+      </button>
+      <button
+        type="submit"
+        name="accion"
+        value="cerrar"
+        class={studioButtonVariants({ variant: 'row' })}
+      >
+        Ahora no
+      </button>
+      <span class="text-meta text-muted-foreground">Solo se pregunta una vez</span>
+    </div>
+  </form>
+</div>

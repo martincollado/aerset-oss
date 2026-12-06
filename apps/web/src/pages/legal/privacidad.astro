@@ -1,0 +1,278 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import NotaBorrador from '@/components/legal/NotaBorrador.astro';
+import Marketing from '@/layouts/Marketing.astro';
+import { OWNER_LINE, PRIVACY_UPDATED_ON, TITULAR } from '@/lib/legal';
+
+/**
+ * The privacy policy, written from the inventory of processing activities that
+ * issue #210 asked for: what datum is stored, on what basis, for how long and
+ * to which third party it travels. Everything this page states exists in the
+ * code — the waiting list deadlines are those of `aerset_domain/waitlist.py`,
+ * the contact ones those of `aerset_domain/contacto.py` (and `contact_sweep`
+ * in the worker runs them, which is what turns them into a policy and not a
+ * promise), the deletion is `app_delete_account()` (migration 0039), the
+ * privacy of the conversations is migration 0076. If the product changes, this
+ * changes in the same commit (the documentation rule of CLAUDE.md).
+ *
+ * **The DJI entry is a NOTICE and this page is the only place it lives**
+ * (ADR-026, amendment 3, 2026-09-09). The upload of a flight record asks for no
+ * consent; what is owed to the pilot is being told what the reading does, and
+ * the sentence here is measured rather than approximated: what travels is the
+ * already-encrypted key material the record carries in its own header, the
+ * decryption happens on our server and the record does not leave it.
+ *
+ * The distinction that structures the page: Aerset is CONTROLLER of the data
+ * people give to us (account, waiting list, community, support, billing) and
+ * PROCESSOR of the data a studio puts into its own space (its crew, its
+ * clients, its documents) — there the controller is the studio, and we process
+ * on its behalf.
+ */
+
+const TRATAMIENTOS = [
+  {
+    nombre: 'Tu cuenta',
+    datos: 'Correo y nombre (llegan de Google al darte de alta), estudio al que perteneces',
+    base: 'Ejecución del contrato',
+    plazo: 'Mientras la cuenta exista. El borrado de cuenta es duro e inmediato: no hay papelera',
+  },
+  {
+    nombre: 'Lista de espera',
+    datos: 'Correo y el texto exacto del consentimiento que aceptaste',
+    base: 'Consentimiento (doble confirmación en tu buzón)',
+    plazo:
+      '30 días sin confirmar · 365 días confirmada sin que te escribamos · 90 tras darte acceso. La baja se conserva como lista de supresión: es lo que garantiza no volver a escribirte',
+  },
+  {
+    nombre: 'Contacto',
+    datos:
+      'Tu nombre, tu correo, tu mensaje y el texto exacto del consentimiento que leíste al enviarlo',
+    base: 'Consentimiento, validado en tu propio buzón: hasta que pulsas el botón nadie lo lee',
+    plazo:
+      '30 días sin validar · 180 días validado y sin que te contestemos · 365 días desde nuestra respuesta, que se guarda con tu mensaje porque es la traza de qué te dijimos',
+  },
+  {
+    nombre: 'Facturación',
+    datos:
+      'Plan, estado de la suscripción y datos fiscales. La tarjeta no la vemos nunca: viaja directa a Stripe',
+    base: 'Ejecución del contrato y obligación fiscal',
+    plazo: 'Los plazos de conservación fiscal que marca la ley',
+  },
+  {
+    nombre: 'Asistente de normativa',
+    datos:
+      'Tus preguntas y las respuestas. Las conversaciones son privadas por defecto: ni tus compañeros de estudio las ven, salvo que tú compartas una. Cada turno lo contesta un modelo de Google (Gemini, en la UE); si Google falla o retira el modelo, ese turno lo contesta un modelo de OpenAI, y entonces tu pregunta y el contexto de ese turno viajan a Estados Unidos bajo cláusulas contractuales tipo. Ni Google ni OpenAI entrenan modelos con lo que envía este servicio',
+    base: 'Ejecución del contrato',
+    plazo:
+      'Hasta que las borres tú o borres la cuenta. Las trazas técnicas del proveedor (LangSmith) caducan a los 14 días y no podemos borrarlas una a una antes — lo decimos porque es verdad',
+  },
+  {
+    nombre: 'Tu clave de IA (Gemini u OpenAI)',
+    datos:
+      'La clave que pegas en Ajustes → IA, si decides usar la tuya. Se guarda cifrada en nuestra base de datos y solo se enseñan sus últimos caracteres. Cuando la usas, tus turnos del asistente van directos a tu proveedor con ella y tu proveedor los factura a ti. No usamos nunca nuestra clave en su lugar: si la tuya falla, el turno falla',
+    base: 'Ejecución del contrato (tú nos la das para ese uso y no para otro)',
+    plazo:
+      'Hasta que la borres tú en Ajustes → IA o borres la cuenta. La clave no aparece en registros ni trazas. Lo que tu proveedor haga con tus preguntas se rige por su política, no por la nuestra: esa relación es tuya',
+  },
+  {
+    nombre: 'Vídeo antes de despegar (Rodando)',
+    datos:
+      'Un vídeo de hasta 30 segundos que graba la tripulación alrededor del punto de despegue, hasta cuatro fotogramas sacados de él y la lectura que hace un modelo de Google (Gemini, en la UE) de lo que se ve: árboles, cables, la zona de despegue, el terreno, el sol, el estado del dron. En el vídeo pueden aparecer terceros, matrículas o viviendas cercanas: graba el entorno del despegue y nada más. La lectura asesora y propone líneas del checklist; nunca marca nada ni dice que el sitio sea apto',
+    base: 'Ejecución del contrato (por cuenta del estudio, que es el responsable de lo que graba su tripulación)',
+    plazo:
+      'El vídeo se borra a los 30 días; los fotogramas y la lectura se quedan con la sesión del rodaje y el vuelo mientras existan, y se van con el rodaje o con la cuenta. Puedes quitar un vídeo antes desde Rodando',
+  },
+  {
+    nombre: 'La torre de Rodando',
+    datos:
+      'Lo que la tripulación se dice durante una sesión de rodaje: los avisos (con el papel de quien los manda), los mensajes, las notas de voz y, si tu plan tiene minutos de voz, su transcripción. Lo ven solo las personas de tu estudio con Rodando abierto en ese rodaje. La transcripción la hace ElevenLabs (ver terceros); sin minutos, la nota se guarda sin transcribir',
+    base: 'Ejecución del contrato',
+    plazo:
+      'El audio de una nota de voz se borra a los 30 días; los avisos, los mensajes y las transcripciones se quedan en el registro de la sesión mientras exista el rodaje, y se van con él o con la cuenta',
+  },
+  {
+    nombre: 'Comunidad de spots',
+    datos: 'Tu perfil público (handle, bio), tus spots, fotos y reseñas',
+    base: 'Ejecución del contrato',
+    plazo: 'Mientras tengas cuenta; el borrado de cuenta se los lleva',
+  },
+  {
+    nombre: 'Soporte',
+    datos: 'Lo que nos escribas y la dirección desde la que escribes',
+    base: 'Interés legítimo (contestarte)',
+    plazo: 'Mientras el hilo tenga sentido operativo',
+  },
+  {
+    nombre: 'Registro técnico',
+    datos:
+      'Peticiones al servicio con identificadores internos. Sin cuerpos, sin cabeceras y sin tu IP — está excluida a propósito',
+    base: 'Interés legítimo (seguridad y diagnóstico)',
+    plazo: 'La retención del almacén de registros',
+  },
+] as const;
+
+const TERCEROS = [
+  {
+    nombre: 'Google',
+    para: 'El inicio de sesión (no usamos contraseñas), los mapas de zonas de vuelo y los modelos de IA (Gemini) que leen tus documentos, contestan en el asistente y leen el vídeo antes de despegar de Rodando',
+  },
+  {
+    nombre: 'Stripe',
+    para: 'Cobros y facturas. Es quien maneja tu tarjeta; nosotros no la vemos',
+  },
+  {
+    nombre: 'Amazon Web Services (SES, UE)',
+    para: 'El envío de correo transaccional, con el seguimiento de enlaces desactivado a propósito',
+  },
+  {
+    nombre: 'Google Cloud (UE)',
+    para: 'La infraestructura donde corre el servicio y donde viven tus documentos',
+  },
+  {
+    nombre: 'OpenAI (Estados Unidos)',
+    para: 'La reserva del asistente: contesta un turno solo cuando el modelo de Google falla o ha sido retirado. Ese turno —la pregunta, el historial reciente y los pasajes normativos que lo acompañan— sale a Estados Unidos con cláusulas contractuales tipo y sin uso para entrenamiento. No recibe tus documentos, tus fotos ni tu identidad',
+  },
+  {
+    nombre: 'Tu proveedor de IA (el de tu clave)',
+    para: 'Si pegas tu clave de Google o de OpenAI, tus turnos del asistente salen del servicio hacia ese proveedor con tu clave y no pasan por nuestros créditos ni por nuestra reserva. Es un contrato entre tú y él; OpenAI está en Estados Unidos y Google en la UE salvo lo que su política diga',
+  },
+  {
+    nombre: 'LangSmith',
+    para: 'Trazas técnicas del asistente para poder depurarlo. Una traza lleva la pregunta y el correo del operador',
+  },
+  {
+    nombre: 'ElevenLabs (Estados Unidos)',
+    para: 'La voz premium de Rodando, solo si la usas. Recibe el texto de los avisos para convertirlo en voz y, cuando preguntas en voz alta o mandas una nota de voz a la torre, ese audio para transcribirlo. Los datos salen a Estados Unidos bajo el EU-US Data Privacy Framework y cláusulas contractuales tipo. No recibe tus documentos, ni tu nombre ni tu correo',
+  },
+  {
+    nombre: 'DJI',
+    para: 'Descifrar el registro de vuelo que sube un piloto. A DJI le llega solo la parte cifrada de la llave que el propio fichero lleva en su cabecera, y nos devuelve las claves: el registro se descifra en nuestro servidor y de ahí no sale — ni tu posición, ni las fechas, ni los números de serie, ni el fichero',
+  },
+  {
+    nombre: 'Open-Meteo y OpenFreeMap',
+    para: 'Previsión meteorológica y teselas de mapa. Reciben coordenadas y la petición técnica, nunca tu identidad',
+  },
+  {
+    nombre: 'Google reCAPTCHA',
+    para: 'Comprobar que quien envía la lista de espera o el formulario de contacto es una persona. Se carga solo al pulsar enviar en esos dos formularios, y Google recibe datos técnicos de tu navegador y tu dirección IP',
+  },
+  {
+    nombre: 'Google Identity Services (inicio de sesión con un toque)',
+    para: 'Ofrecerte entrar con tu cuenta de Google con un toque. SOLO si has aceptado el banner de cookies (tu consentimiento es la base legal). Se carga únicamente en la pantalla de inicio de sesión (/login y /en/login) y nunca en el resto de la web; si no has aceptado, Google no se carga ahí y no recibe nada. Si has aceptado, Google recibe tu dirección IP y los datos técnicos de tu navegador (como el User-Agent) y, si tienes la sesión de Google abierta, es quien decide si te ofrece esa cuenta y quien pinta en su propio botón el nombre, el correo y la foto de esa cuenta: los dibuja Google en su recuadro y Aerset no los recibe hasta que pulsas. Puede guardar en tu navegador la cookie g_state para recordar si cerraste el aviso. Rechazar no cambia nada: el botón normal de Google sigue funcionando igual. Puedes retirar el consentimiento cuando quieras desde la página de cookies. Su política de privacidad está en policies.google.com/privacy',
+  },
+  {
+    nombre: 'Google Analytics',
+    para: 'Métricas de uso de la web pública, SOLO si aceptas las cookies — por defecto está denegado',
+  },
+] as const;
+---
+
+<Marketing
+  title="Privacidad · Aerset"
+  description="Qué datos trata Aerset, con qué base, cuánto tiempo y a qué terceros viajan."
+>
+  <section class="container pt-32 pb-16 md:pt-40">
+    <p class="text-meta text-muted-foreground">// Legal · 02</p>
+    <h1 class="font-display mt-4 text-5xl leading-[0.95] tracking-tight md:text-7xl">
+      Privacidad
+    </h1>
+    {/* This page carries its own date and not `LEGAL_ACTUALIZADO`: the OpenAI
+        reserve (#272, 2026-09-20) changed what this policy says and nothing in
+        the other three, and one shared date would stamp all four as revised. */}
+    <p class="text-meta text-muted-foreground mt-3">Actualizada el {PRIVACY_UPDATED_ON}</p>
+    <NotaBorrador />
+
+    <div class="mt-10 max-w-3xl space-y-10">
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Quién responde</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          El responsable de los tratamientos descritos aquí es {OWNER_LINE} —{' '}
+          <a href={`mailto:${TITULAR.email}`} class="text-foreground underline underline-offset-4"
+            >{TITULAR.email}</a
+          >.
+        </p>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          Hay una excepción que importa: <strong class="text-foreground">lo que un estudio mete
+          en su espacio</strong> — las fichas de sus pilotos y observadores, sus clientes, sus
+          documentos — es del estudio, que decide sobre esos datos como responsable. Aerset los
+          trata por cuenta del estudio, como encargado: no los usa para nada propio, no los cruza
+          entre estudios (el aislamiento se impone en la base de datos, no en una consulta) y los
+          devuelve o destruye cuando la relación termina.
+        </p>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Qué tratamos, y cuánto tiempo</h2>
+        <div class="border-border mt-4 overflow-x-auto rounded-lg border">
+          <table class="w-full text-left text-sm">
+            <thead>
+              <tr class="border-border text-meta text-muted-foreground border-b">
+                <th class="px-4 py-3 font-medium">Tratamiento</th>
+                <th class="px-4 py-3 font-medium">Datos</th>
+                <th class="px-4 py-3 font-medium">Base</th>
+                <th class="px-4 py-3 font-medium">Plazo</th>
+              </tr>
+            </thead>
+            <tbody>
+              {
+                TRATAMIENTOS.map((t) => (
+                  <tr class="border-border border-b last:border-0 align-top">
+                    <td class="text-foreground px-4 py-3 font-medium whitespace-nowrap">
+                      {t.nombre}
+                    </td>
+                    <td class="text-muted-foreground px-4 py-3">{t.datos}</td>
+                    <td class="text-muted-foreground px-4 py-3">{t.base}</td>
+                    <td class="text-muted-foreground px-4 py-3">{t.plazo}</td>
+                  </tr>
+                ))
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">A qué terceros viajan</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          No vendemos datos ni los cedemos para publicidad de nadie. Los terceros que ves abajo
+          son proveedores que ejecutan una parte del servicio, cada uno con lo mínimo que su
+          parte necesita:
+        </p>
+        <ul class="mt-4 space-y-3">
+          {
+            TERCEROS.map((t) => (
+              <li class="text-muted-foreground text-sm leading-relaxed">
+                <strong class="text-foreground">{t.nombre}</strong> — {t.para}.
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Tus derechos</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          Acceso, rectificación, supresión, oposición, limitación y portabilidad, escribiendo a
+          <a href={`mailto:${TITULAR.email}`} class="text-foreground underline underline-offset-4"
+            >{TITULAR.email}</a
+          >. Dos los tienes sin pedirlos: <strong class="text-foreground">borrar tu cuenta es un
+          botón</strong> en los ajustes del estudio (y borra de verdad: cuenta, documentos,
+          suscripción — te enseña qué se lleva antes de confirmar), y la baja de la lista de
+          espera es un clic en cualquier correo. Si crees que algo no lo hemos hecho bien, puedes
+          reclamar ante la Agencia Española de Protección de Datos (aepd.es).
+        </p>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">La extensión del navegador</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          La extensión del MIR tiene su propia política, más corta porque hace menos:
+          <a
+            href="/extension/privacidad"
+            class="text-foreground underline underline-offset-4">privacidad de la extensión</a
+          >.
+        </p>
+      </div>
+    </div>
+  </section>
+</Marketing>

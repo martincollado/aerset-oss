@@ -1,0 +1,292 @@
+{
+  "flight_id": "00000000-0000-4000-8000-000000000001",
+  "computed_at": "2026-09-08T22:41:07Z",
+  "version": "flight_context.v1",
+  "calculation": 1,
+  "sections": {
+    "window": {
+      "available": true,
+      "reason": null,
+      "sources": [],
+      "date": "2022-10-03",
+      "start": "18:33",
+      "end": "18:40",
+      "duration_min": 7,
+      "start_utc": "2022-10-03T16:33:00Z",
+      "end_utc": "2022-10-03T16:40:00Z",
+      "timezone": "Europe/Madrid"
+    },
+    "track": {
+      "available": true,
+      "reason": null,
+      "sources": [],
+      "source": "telemetry",
+      "point_count": 4323,
+      "sampled": 12,
+      "step_m": 100.0,
+      "length_m": 403
+    },
+    "zones": {
+      "available": true,
+      "reason": "Son las zonas UAS que ENAIRE publica hoy, no las que publicaba a la hora del vuelo: su servicio no da vigencia temporal por zona, así que esto es lo que se puede contestar.",
+      "sources": [
+        {
+          "name": "ENAIRE · Drone Zones",
+          "url": "https://drones.enaire.es/",
+          "as_of": "2026-09-08"
+        }
+      ],
+      "zones": [
+        {
+          "name": "Valle de Mena — infraestructura eléctrica",
+          "identifier": "ES-UAS-0412",
+          "kind": "REQ_AUTHORIZATION",
+          "lower_limit": "0 m AGL",
+          "upper_limit": "20 m AGL",
+          "message": "Autorización del gestor de la infraestructura para operar por encima de 20 m AGL.",
+          "updated_at": "2026-06-30",
+          "rings": [
+            [
+              [
+                -3.1615,
+                43.1272
+              ],
+              [
+                -3.1578,
+                43.1272
+              ],
+              [
+                -3.1578,
+                43.129
+              ],
+              [
+                -3.1615,
+                43.129
+              ],
+              [
+                -3.1615,
+                43.1272
+              ]
+            ]
+          ],
+          "segments": [
+            {
+              "from_index": 0,
+              "to_index": 2600,
+              "from_t_ms": 0,
+              "to_t_ms": 260000
+            }
+          ],
+          "samples_inside": 2601
+        },
+        {
+          "name": "Espacio aéreo de aproximación LEBG",
+          "identifier": "ES-UAS-1178",
+          "kind": "REQ_NOTIFICATION",
+          "lower_limit": "0 m AGL",
+          "upper_limit": "120 m AGL",
+          "message": "Comunicación previa a AESA con 5 días de antelación.",
+          "updated_at": "2026-07-14",
+          "rings": [
+            [
+              [
+                -3.1592,
+                43.128
+              ],
+              [
+                -3.155,
+                43.128
+              ],
+              [
+                -3.155,
+                43.1305
+              ],
+              [
+                -3.1592,
+                43.1305
+              ],
+              [
+                -3.1592,
+                43.128
+              ]
+            ]
+          ],
+          "segments": [
+            {
+              "from_index": 2600,
+              "to_index": 4322,
+              "from_t_ms": 260000,
+              "to_t_ms": 432200
+            }
+          ],
+          "samples_inside": 1723
+        }
+      ]
+    },
+    "notam": {
+      "available": false,
+      "reason": "Los NOTAM solo pueden consultarse cerca de la fecha del vuelo: el servicio de AIS publica los que están en vigor, y los de octubre de 2022 ya no están en ninguna fuente que tengamos.",
+      "sources": [
+        {
+          "name": "AIS · ENAIRE",
+          "url": "https://ais.enaire.es/",
+          "as_of": null
+        }
+      ],
+      "partial": false,
+      "notams": []
+    },
+    "protected_areas": {
+      "available": true,
+      "reason": null,
+      "sources": [
+        {
+          "name": "MITECO · Espacios Naturales Protegidos",
+          "url": "https://www.miteco.gob.es/",
+          "as_of": "2026-04-30"
+        }
+      ],
+      "areas": [
+        {
+          "name": "Monte Pas y Valnera",
+          "designation": "Zona de Especial Conservación (Red Natura 2000)",
+          "designation_code": "ZEC",
+          "authority": "Consejería de Desarrollo Rural, Ganadería, Pesca y Alimentación de Cantabria",
+          "region": "Cantabria",
+          "rings": [
+            [
+              [
+                -3.165,
+                43.125
+              ],
+              [
+                -3.156,
+                43.125
+              ],
+              [
+                -3.156,
+                43.13
+              ],
+              [
+                -3.165,
+                43.13
+              ],
+              [
+                -3.165,
+                43.125
+              ]
+            ]
+          ],
+          "segments": [
+            {
+              "from_index": 0,
+              "to_index": 4322,
+              "from_t_ms": 0,
+              "to_t_ms": 432200
+            }
+          ],
+          "samples_inside": 4323
+        }
+      ]
+    },
+    "height": {
+      "available": true,
+      "reason": null,
+      "sources": [
+        {
+          "name": "Catálogo LOWLEVEL de reglas UAS",
+          "url": "https://lowlevel.studio/producto",
+          "as_of": "2026-08-28"
+        },
+        {
+          "name": "ENAIRE · Drone Zones",
+          "url": "https://drones.enaire.es/",
+          "as_of": "2026-09-08"
+        }
+      ],
+      "limit_m": 20.0,
+      "limit_basis": "ZONE",
+      "limit_zone": "Valle de Mena — infraestructura eléctrica",
+      "height_max_m": 22.1,
+      "max_allowed_height_m": null,
+      "go_home_height_m": null,
+      "flags": {
+        "out_of_limit": true,
+        "near_height_limit": true,
+        "near_distance_limit": false,
+        "limit_reached_events": 0
+      }
+    },
+    "terrain": {
+      "available": true,
+      "reason": null,
+      "sources": [
+        {
+          "name": "Terrain Tiles (AWS Open Data)",
+          "url": "https://registry.opendata.aws/terrain-tiles/",
+          "as_of": "2026-09-01"
+        }
+      ],
+      "elevation_m": 645.0,
+      "samples": [],
+      "obstacles": {
+        "available": true,
+        "reason": "El inventario de obstáculos solo cubre el entorno de los aeródromos: que no consten aquí no dice nada de lo que hubiera fuera de ese entorno.",
+        "buffer_m": 500,
+        "total": 1,
+        "obstacles": [
+          {
+            "kind": "TOWER",
+            "name": "Torre de alta tensión 412-B",
+            "top_m": 682.0,
+            "height_m": 37.0,
+            "lighted": false,
+            "marked": true,
+            "above_ceiling_m": null
+          }
+        ]
+      }
+    },
+    "weather": {
+      "available": true,
+      "reason": null,
+      "sources": [
+        {
+          "name": "Meteorología de aquel día: Open-Meteo (archivo de sus modelos de previsión), CC BY 4.0",
+          "url": "https://open-meteo.com/",
+          "as_of": "2022-10-03"
+        }
+      ],
+      "wind_ms": 3.4,
+      "gusts_ms": 6.1,
+      "wind_direction_deg": 292,
+      "temperature_c": 17.2,
+      "precipitation_mm": 0.0,
+      "cloud_cover_pct": 24,
+      "pressure_hpa": 1018.4,
+      "wind_ms_aloft": 5.8,
+      "wind_direction_deg_aloft": 296,
+      "aloft_m": 100,
+      "visibility_m": null,
+      "precipitation_probability": null,
+      "summary": null,
+      "at": "2022-10-03T11:00",
+      "hours": []
+    },
+    "kp": {
+      "available": true,
+      "reason": null,
+      "sources": [
+        {
+          "name": "NOAA SWPC",
+          "url": "https://www.swpc.noaa.gov/products/planetary-k-index",
+          "as_of": "2022-10-03"
+        }
+      ],
+      "kp": 2.3,
+      "at": "18:00",
+      "status": "def",
+      "scale": null
+    }
+  }
+}

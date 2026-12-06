@@ -1,0 +1,60 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ContactPage from '@/components/public/ContactPage.astro';
+import Public from '@/layouts/Public.astro';
+import { runContact } from '@/lib/contact-form';
+import { localizedPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * `/en/contacto` — the contact form in English.
+ *
+ * ## The same frontier as the waiting list, and the same answer
+ *
+ * This page paints a CONSENT sentence and the row freezes it (`consent_text`,
+ * migration 0085), so it could not be translated by translating the page: what
+ * is stored has to be what was read. The owner signed an English sentence on
+ * **2026-08-21** — it lives in `aerset_domain/messages/en.py` — and it reaches
+ * this route served, in this route's language. `lib/public-policy.ts` is what
+ * refuses to paint the form if the answer comes back in another one.
+ *
+ * Here there is no tick box, and that absence is reasoned in
+ * `aerset_domain/contacto.py`: the only use of the data is answering the
+ * message that has just been written, so the consent IS the sending. Which
+ * makes the sentence carry even more weight than the waiting list's, because
+ * there is no second act to point at.
+ *
+ * ## Why the address keeps the Spanish segment
+ *
+ * `localizedPath` prefixes and does nothing else, so the two addresses are
+ * provably the same document and the `hreflang` pair can say so. Same rule as
+ * `/en/precios`.
+ */
+export const prerender = false;
+
+const here = '/contacto';
+const t = copyFor('en', 'contact');
+const outcome = await runContact(Astro, 'en');
+if (outcome.redirect) return outcome.redirect;
+---
+
+<Public
+  title={t.title}
+  description={t.description}
+  alternates={[
+    {
+      locale: 'es',
+      href: new URL(localizedPath('es', here), Astro.site ?? Astro.url).href,
+      isDefault: true,
+    },
+    { locale: 'en', href: new URL(localizedPath('en', here), Astro.site ?? Astro.url).href },
+  ]}
+>
+  <ContactPage
+    locale="en"
+    policy={outcome.policy}
+    error={outcome.error}
+    typed={outcome.typed}
+    done={outcome.done}
+  />
+</Public>

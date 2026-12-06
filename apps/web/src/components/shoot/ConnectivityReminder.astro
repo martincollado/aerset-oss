@@ -1,0 +1,63 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * «You said you need a network here: check it on site» — issue #305, phase 1.
+ *
+ * ONE block, painted in the two places the pilot reads before flying: the
+ * shoot's record (inside `ShootConnectivity.astro`) and the field checklist
+ * (`/studio/rodajes/[id]/checklists`), which is where the pre-flight routine is
+ * run. The manual de vuelo prints the same reminder on paper
+ * (`apps/api/.../dossier.py::_connectivity_block`). Nothing is painted when the
+ * crew said nothing: a reminder on every shoot would be wallpaper.
+ *
+ * **`--info` and not `destructive` nor `warn`** (DESIGN.md): this is information,
+ * not a condition. A lack of signal decides nothing about the flight (dossier
+ * #291, §7.4), so painting it as a problem would turn a note into a gate.
+ *
+ * The map links are ACTIONS that leave the product, so they are `.btn-line`
+ * with `↗` in an `aria-hidden` span (DESIGN.md, «Jerarquía de acciones», b/f),
+ * open in a new tab, and carry `noreferrer`: the ministry's page does not need
+ * to know which shoot sent the pilot there.
+ */
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import type { Shoot } from '@/lib/api';
+import type { Locale } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+
+interface Props {
+  shoot: Pick<Shoot, 'connectivity_needs' | 'mobile_coverage_map'>;
+  locale: Locale;
+  /** Whether to repeat the map links here. The record already paints them
+   *  right under this block; the checklist does not, so it asks for them. */
+  withLinks?: boolean;
+  class?: string;
+}
+
+const { shoot, locale, withLinks = false, class: className = '' } = Astro.props;
+const copy = copyFor(locale, 'studioShoot').connectivity;
+const needs = shoot.connectivity_needs.map((need) => copy.needs[need]);
+---
+
+{
+  needs.length > 0 && (
+    <div class={`border-l-2 border-info py-1 pl-3 ${className}`} data-connectivity-reminder>
+      <p class="text-meta text-info">{copy.needsLabel}</p>
+      <p class="mt-1 text-sm text-foreground">{needs.join(' · ')}</p>
+      <p class="mt-1 text-sm text-muted-foreground">{copy.reminder}</p>
+      {withLinks && (
+        <div class="mt-3 flex flex-wrap gap-2">
+          {shoot.mobile_coverage_map.links.map((link) => (
+            <a
+              href={link.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              class={studioButtonVariants({ variant: 'outline' })}
+            >
+              {copy.openMap} {link.technology} <span aria-hidden="true">↗</span>
+            </a>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

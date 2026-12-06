@@ -1,0 +1,262 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import EmptyState from '@/components/EmptyState.astro';
+import AnalysisScreen from '@/components/replay/AnalysisScreen';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import { aircraftFromCatalogue, catalogueRowFor } from '@/lib/aircraft3d/models';
+import {
+  ApiError,
+  api,
+  type EquipmentModel,
+  type Flight,
+  flightLabel,
+  getFlightTelemetry,
+  type Tenant,
+} from '@/lib/api';
+import { planNotice } from '@/lib/capacidades';
+import { formatDate } from '@/lib/dates';
+import { errorMessage } from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+import { addressedForStudio } from '@/lib/replay/addresses';
+import type { ReplayPayload } from '@/lib/replay/types';
+
+/**
+ * ANÁLISIS DEL VUELO — the same black box, big enough to investigate (issue #254).
+ *
+ * The owner's sentence is the brief: «un análisis de un incidente o accidente
+ * ahora mismo es imposible». The replay screen next door is a cockpit — a map
+ * with a column of ~150 px graphs beside it — and this is the other reading of
+ * the same record: the graphs at full width, stacked, one shared cursor, one
+ * shared zoom, the events on the same axis and the numbers in a table.
+ *
+ * ## It is a SECOND PAGE and not a mode of the first
+ *
+ * A toggle inside the replay would have meant one island holding two layouts,
+ * two sets of remembered preferences and a map that is mounted and hidden.
+ * Two addresses cost a link each way and make the analysis view something a
+ * person can bookmark, send in a message and open beside the report they are
+ * writing — which is exactly the situation the issue describes.
+ *
+ * ## The page fetches and the island draws, exactly like `reproducir.astro`
+ *
+ * The browser holds no API token and never talks to the API directly, so the
+ * telemetry is read here with the caller's session. `replay.v1` is 1,6 MB of
+ * JSON, so it does NOT travel as an island property — it would be stringified
+ * and HTML-escaped into an `astro-island` attribute — but as a
+ * `<script type="application/json">` the island parses. Same shape, same
+ * reasons, written down there in full.
+ *
+ * ## What this page DOES read besides the telemetry: the 3D model of the airframe
+ *
+ * Resolved here and not in the island, for the reasons `reproducir.astro`
+ * gives: the catalogue is a list the server already reads, matching the
+ * record's `aircraft_name` against it is a fold of two strings that belongs
+ * where the token is, and a catalogue that cannot be read is no model, never an
+ * error. The owner asked for it here on 2026-09-20 — «hay más detalles y se ve
+ * más grande» — and the large size of `AircraftView` had been written for this
+ * screen and mounted nowhere.
+ *
+ * ## The 3D view is NOT read here (#303)
+ *
+ * The zones and the take-off terrain of the flight's square are asked by the
+ * island itself, through `/studio/api/vuelos/escena`, and only when somebody opens
+ * the 3D view on a computer or a tablet. Reading them here would spend an ENAIRE
+ * and an Open-Meteo call on every open of this page — phones included, which by
+ * the owner's rule never draw 3D.
+ *
+ * ## What this page does NOT read
+ *
+ * The crossing and the paperwork (#244). Those answer «was this flight against
+ * the catalogue», which is the cockpit's question and the report's; this screen
+ * answers «what did the aircraft do, second by second». Reading them here would
+ * be two more calls per open for a panel that is not on this page.
+ *
+ * ## `?fixture=1` does not exist in production
+ *
+ * Behind `import.meta.env.DEV`, which Vite replaces with `false` at build time,
+ * so the branch and the file it reads are dead code the bundler removes. It
+ * reads from disk rather than importing the JSON so that the 1,6 MB cannot end
+ * up in a chunk by accident.
+ */
+
+const token = Astro.locals.session.token;
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'replay');
+const analysisCopy = copyFor(locale, 'flightAnalysis');
+// The 3D view (#303): its own copy, and the shoot view's for what they share.
+const flight3dCopy = copyFor(locale, 'flightScene3d');
+const scene3dCopy = copyFor(locale, 'studioScene3d');
+const mediaCopy = copyFor(locale, 'flightMedia');
+const { id } = Astro.params;
+
+/** DEVELOPMENT ONLY. See the header. */
+const wantsFixture = import.meta.env.DEV && Astro.url.searchParams.get('fixture') === '1';
+
+/** The three statuses that mean «the record exists and cannot be read RIGHT
+ *  NOW». Same set and same argument as `reproducir.astro`. */
+const UNAVAILABLE = new Set([409, 423, 503]);
+
+type State = 'ready' | 'no-telemetry' | 'unavailable' | 'broken';
+
+let payload: ReplayPayload | null = null;
+let state: State = 'ready';
+/** The sentence the API sent with its refusal, when it sent one — already in the
+ *  reader's language, out of the same catalogue as everything else. Ours is the
+ *  fallback for when there is no sentence at all, never a paraphrase of theirs.
+ *  It is NOT read for the 404: «this flight has no telemetry» is a state and not
+ *  a failure, and the API's not-found sentence names a resource. */
+let refusal: string | null = null;
+
+if (wantsFixture) {
+  const { readFile } = await import('node:fs/promises');
+  // From `process.cwd()` and not from `import.meta.url`: Vite gives
+  // `new URL('./x', import.meta.url)` special treatment and would emit the
+  // fixture as a build asset, which is exactly what this branch avoids.
+  const raw = await readFile(`${process.cwd()}/src/fixtures/replay-sample.json`, 'utf-8');
+  payload = JSON.parse(raw) as ReplayPayload;
+} else {
+  try {
+    // The pictures' addresses onto THIS site's doors (`addresses.ts`): the
+    // browser cannot fetch the API's `/v1/…` paths.
+    payload = addressedForStudio(await getFlightTelemetry(String(id), token), String(id));
+  } catch (error) {
+    if (error instanceof ApiError) refusal = errorMessage(error, locale) || null;
+    if (error instanceof ApiError && error.status === 404) {
+      state = 'no-telemetry';
+      refusal = null;
+    } else if (error instanceof ApiError && UNAVAILABLE.has(error.status)) {
+      state = 'unavailable';
+    } else {
+      state = 'broken';
+    }
+  }
+}
+
+/**
+ * THE ROW, for the name a person wrote on this flight.
+ *
+ * There is no `GET /v1/flights/{id}` — the logbook publishes the list, the CSV
+ * and the sheet — so the row is picked out of the list, which is the same call
+ * the index makes. It fails quietly: a heading is not worth a broken screen.
+ * The name lives on `flights` (migration 0106) and NOT in `replay.v1`, which is
+ * what the aircraft measured.
+ */
+let row: Flight | null = null;
+try {
+  const flights = await api.get<Flight[]>('/v1/flights', token);
+  row = flights.find((f) => f.id === id) ?? null;
+} catch {
+  row = null;
+}
+const written = row ? flightLabel(row) : { name: null, color: null };
+
+const flight = payload?.flight ?? null;
+const dash = copy.unknownValue;
+const flownOn = flight?.flown_on ?? row?.flown_on ?? null;
+/** A stored date is a calendar day, so it is parsed at LOCAL midnight: read as
+ *  UTC it prints the day before west of Greenwich. */
+const dateText = flownOn
+  ? formatDate(new Date(`${flownOn}T00:00:00`), 'dayMonthYear', locale)
+  : dash;
+
+const replayHref = `/studio/vuelos/${id}/reproducir`;
+const DATA_ID = 'analysis-data';
+
+const catalogue = token
+  ? await api.get<EquipmentModel[]>('/v1/equipment-models', token).catch(() => [])
+  : [];
+const aircraftRow = payload
+  ? catalogueRowFor(payload.flight?.aircraft_name ?? null, catalogue)
+  : null;
+const aircraft3d = aircraftRow ? aircraftFromCatalogue(aircraftRow) : null;
+
+// The flight in 3D is Piloto's from the end of the beta (`flight_3d`, issue
+// #306). The notice is COMPOSED here, by `capacidades.ts`, and the island only
+// paints it where the view would have opened: `null` while the beta lasts, when
+// the plan opens it, or when the plan could not be read — nobody is accused of a
+// plan we do not know. The API refuses the scene with a 402 on its own; this is
+// the news before that one.
+const tenant = payload ? await api.get<Tenant>('/v1/tenant', token).catch(() => null) : null;
+const flight3dNotice = planNotice(tenant?.plan, 'flight_3d', locale);
+---
+
+<Studio title={analysisCopy.title} section="vuelos" fullBleed>
+  <div class="absolute inset-0 flex flex-col">
+    {/* The heading exists for whoever does not see the screen. On screen the
+        row below already says which flight this is. */}
+    <h1 class="sr-only">{analysisCopy.srHeading}</h1>
+
+    <header class="shrink-0 border-b border-border bg-card px-3 py-2 md:px-4">
+      <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        {/* The only way back out of this screen, and it was an underlined grey
+            word in a row of grey words. DESIGN.md, «Jerarquía de acciones» (b). */}
+        <a href={replayHref} class={studioButtonVariants({ variant: 'row' })}
+          >{analysisCopy.backToReplay}<span aria-hidden="true">&nbsp;→</span></a
+        >
+        <h2 class="min-w-0 font-display text-sm text-foreground">
+          {written.name ?? analysisCopy.unnamedFlight}
+        </h2>
+        <span class="font-mono text-xs text-muted-foreground">{dateText}</span>
+        <span class="font-mono text-xs text-muted-foreground"
+          >{flight?.aircraft_name ?? dash}</span
+        >
+        {wantsFixture && <span class="text-meta text-warn">{copy.fixtureNotice}</span>}
+      </div>
+      <p class="mt-1 max-w-[80ch] text-[11px] text-muted-foreground">{copy.heightNote}</p>
+    </header>
+
+    {
+      state === 'ready' && payload ? (
+        /* `[&>astro-island]:contents` is load-bearing and cost a collapsed map to
+           find on the replay screen: Astro wraps a hydrated component in
+           `<astro-island>`, an unknown element the browser lays out as
+           `display: inline`, so the island's own `flex-1` measures against a
+           parent with no height. */
+        <div class="flex min-h-0 flex-1 flex-col [&>astro-island]:contents">
+          {/* The payload, as data and not as a property. `type="application/json"`
+              is inert: the browser does not execute it, and the CSP does not have
+              to admit it — it is not a script. */}
+          <script id={DATA_ID} type="application/json" is:inline set:html={JSON.stringify(payload)} />
+          <AnalysisScreen
+            client:load
+            copy={copy}
+            analysis={analysisCopy}
+            locale={locale}
+            dataId={DATA_ID}
+            flightId={String(id)}
+            replayHref={replayHref}
+            aircraft3d={aircraft3d}
+            flight3d={flight3dCopy}
+            flight3dNotice={flight3dNotice}
+            scene3d={scene3dCopy}
+            mediaCopy={mediaCopy}
+          />
+        </div>
+      ) : (
+        <div class="flex flex-1 items-center justify-center p-6 md:p-10">
+          <div class="w-full max-w-[60ch]">
+            {state === 'no-telemetry' && (
+              <EmptyState title={copy.noTelemetryTitle} description={copy.noTelemetryBody}>
+                <a
+                  href="/studio/vuelos"
+                  class="rounded-md border border-border px-3 py-1.5 text-sm text-foreground hover:bg-accent"
+                  >{copy.noTelemetryCta}</a
+                >
+              </EmptyState>
+            )}
+            {state === 'unavailable' && (
+              <EmptyState
+                title={copy.unavailableTitle}
+                description={refusal ?? copy.unavailableBody}
+              />
+            )}
+            {state === 'broken' && (
+              <EmptyState title={copy.brokenTitle} description={copy.brokenBody} />
+            )}
+          </div>
+        </div>
+      )
+    }
+  </div>
+</Studio>

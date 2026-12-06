@@ -1,0 +1,145 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { localeFromPath } from '@/lib/i18n';
+import { sharedFor } from '@/lib/i18n/messages';
+import { availableProviders } from '@/lib/providers';
+
+interface Props {
+  /** Where to return after the detour through the provider. Already validated by the caller. */
+  next: string;
+  /** This screen's verb: «Continuar con» or «Crear cuenta con». */
+  verb: string;
+}
+const { next, verb } = Astro.props;
+
+/**
+ * The two sentences this component owns, in the locale of the ADDRESS.
+ *
+ * The verb still arrives as a PROP because it belongs to the screen — «Continue
+ * with» on the sign-in, «Create account with» on the sign-up — and the page is
+ * what knows which one it is. What is read here is only what this file itself
+ * says: the notice when no provider is configured, and the label the button
+ * wears once it has been pressed.
+ *
+ * The provider NAMES never come from here. They are proper nouns and they come
+ * from `lib/providers.ts`, which is the single list Better Auth registers from.
+ */
+const shell = sharedFor(localeFromPath(Astro.url.pathname)).access;
+
+/**
+ * The sign-in buttons, one per CONFIGURED provider (issue #228).
+ *
+ * It was `GoogleButton.astro`. What changes is not that there are three now: it
+ * is that the list **is not written here**. It is decided by `lib/providers.ts`,
+ * which is the same module `lib/auth.ts` takes what it registers from — so a
+ * button that is painted is, by construction, a provider the server knows.
+ *
+ * **With no credentials the button is NOT painted**, and that is the decision
+ * and not a side effect: `DESIGN.md` says that a CTA to a closed door is worse
+ * than saying the door is closed, and here «closed» means that whoever presses
+ * it gets a configuration error of ours told as if their account were not
+ * invited.
+ *
+ * **An empty list** is painted when none is configured, and whoever uses this
+ * has to allow for it: the screen says you cannot get in rather than being left
+ * with a hole.
+ */
+const providers = availableProviders();
+---
+
+{/* POST to our own route, not straight to Better Auth: a <form> sends
+    x-www-form-urlencoded and Better Auth 1.6 only accepts JSON. See
+    src/pages/entrar/[provider].ts. */}
+
+{/* The pending state and the script at the bottom: without them the button
+    gives NO sign of anything. Measured against production, this POST takes
+    between 2.6 and 3.5 s — Better Auth talks to the database and to the
+    provider before it can redirect — so whoever clicks sees a still page,
+    assumes it did not work, and clicks again. Each click sends another POST and
+    starts another OAuth flow.
+
+    It was never a freeze: it was silence. */}
+{/* The «pressed» label travels in an ATTRIBUTE and not inside the script: an
+    Astro `<script>` is bundled and hoisted the same way on every page, so it
+    cannot read a server variable without giving up that hoisting
+    (`define:vars`). The DOM does know it. */}
+<div class="flex flex-col gap-3">
+  {
+    providers.map((provider) => (
+      <form
+        method="POST"
+        action={`/entrar/${provider.id}`}
+        data-access-form
+        data-provider={provider.id}
+        data-signing-in={shell.signingIn}
+      >
+        <input type="hidden" name="next" value={next} />
+        <button type="submit" class="btn-access w-full">
+          <span class="btn-access-ico">
+            {provider.id === 'google' && (
+              <svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M44.5 20H24v8.5h11.8C34.7 33 30 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3 0 5.7 1.1 7.8 2.9l6-6C34.6 5.5 29.6 3.5 24 3.5 12.7 3.5 3.5 12.7 3.5 24S12.7 44.5 24 44.5c11.8 0 19.5-8.3 19.5-20 0-1.5-.2-3-.5-4.5z"
+                />
+              </svg>
+            )}
+            {provider.id === 'apple' && (
+              <svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M33.4 25.3c0-4 3.3-5.9 3.4-6-1.9-2.7-4.8-3.1-5.8-3.2-2.5-.3-4.8 1.4-6.1 1.4-1.2 0-3.2-1.4-5.2-1.3-2.7 0-5.2 1.6-6.5 4-2.8 4.8-.7 12 2 15.9 1.3 1.9 2.9 4.1 5 4 2-.1 2.7-1.3 5.1-1.3s3.1 1.3 5.2 1.2c2.1 0 3.5-1.9 4.8-3.9 1.5-2.2 2.1-4.4 2.2-4.5-.1 0-4.1-1.6-4.1-6.3zM29.5 13.5c1.1-1.3 1.8-3.1 1.6-4.9-1.6.1-3.5 1-4.6 2.3-1 1.2-1.9 3-1.6 4.8 1.7.1 3.5-.9 4.6-2.2z"
+                />
+              </svg>
+            )}
+            {provider.id === 'facebook' && (
+              <svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M44.5 24c0-11.3-9.2-20.5-20.5-20.5S3.5 12.7 3.5 24c0 10.2 7.5 18.7 17.3 20.3V29.9h-5.2V24h5.2v-4.5c0-5.1 3.1-8 7.8-8 2.2 0 4.6.4 4.6.4v5h-2.6c-2.5 0-3.3 1.6-3.3 3.2V24h5.7l-.9 5.9h-4.8v14.4C37 42.7 44.5 34.2 44.5 24z"
+                />
+              </svg>
+            )}
+          </span>
+          <span data-access-label>{verb} {provider.label}</span>
+          <span class="ml-auto font-mono text-sm" data-access-arrow>→</span>
+        </button>
+      </form>
+    ))
+  }
+  {
+    providers.length === 0 && (
+      <p class="border border-destructive px-3.5 py-2.5 font-mono text-[14px] uppercase leading-relaxed tracking-[0.08em] text-destructive">
+        {shell.providersUnavailable}
+      </p>
+    )
+  }
+</div>
+
+<script>
+  // Progressive enhancement: with no JS the form still submits the same, just
+  // without notice. With JS the button says what is happening and refuses a
+  // second submit — which is the real bug, not the slowness.
+  document.querySelectorAll<HTMLFormElement>('form[data-access-form]').forEach((form) => {
+    form.addEventListener('submit', () => {
+      const button = form.querySelector('button[type="submit"]');
+      if (!(button instanceof HTMLButtonElement) || button.disabled) return;
+
+      // `disabled` goes AFTER the browser has picked up the submit: a button
+      // disabled during the event cancels the submission in some browsers, and
+      // then the login would stop working altogether.
+      requestAnimationFrame(() => {
+        button.disabled = true;
+        button.setAttribute('aria-busy', 'true');
+        const label = form.querySelector('[data-access-label]');
+        // From the DOM, because this script is hoisted and shared by every
+        // locale. Falls back to nothing rather than to a Spanish literal: an
+        // empty label on an `aria-busy` button is a missing word; a Spanish one
+        // on an English page is a wrong one.
+        if (label) label.textContent = form.dataset.signingIn ?? '';
+        const arrow = form.querySelector('[data-access-arrow]');
+        if (arrow) arrow.textContent = '···';
+      });
+    });
+  });
+</script>

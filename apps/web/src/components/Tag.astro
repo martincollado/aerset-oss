@@ -1,0 +1,39 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+type Tone = 'default' | 'accent' | 'warn' | 'ok' | 'mute';
+
+interface Props {
+  tone?: Tone;
+  label: string;
+}
+
+const { tone = 'default', label } = Astro.props;
+
+// `whitespace-nowrap`: a pill broken over two lines inside its own border stops
+// reading as a tag. It would rather overflow a narrow column than break in
+// half.
+const BASE =
+  'inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-[3px] text-meta';
+
+// `mute` was `text-muted-foreground/70`, and that is **2,71:1 in light** over
+// `--background` at 10 px (`.text-meta`), when WCAG AA asks for 4,5:1. It is not
+// decorative text: the tags using it say «Desactivada», «Confidencial» or «No se
+// nombra fuera», which is exactly what has to be readable.
+//
+// And it cannot be fixed with a weaker token: `--muted-foreground` IS the floor
+// of the light theme (4,73:1 over white), so **there is no dimmed variant** —
+// the one from `DESIGN.md`, measured and not assumed. `mute` stays as the same
+// pair as `default`, keeping the name because it expresses the writer's
+// intention; what cannot come back is the alpha.
+const tones: Record<Tone, string> = {
+  default: 'border-border text-muted-foreground',
+  accent: 'border-foreground text-foreground',
+  warn: 'border-destructive text-destructive',
+  ok: 'border-ok text-ok',
+  mute: 'border-border text-muted-foreground',
+};
+---
+
+<span class={`${BASE} ${tones[tone]}`}>
+  {label}
+</span>

@@ -1,0 +1,81 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { type CapabilityKey, type PlanKey, planNotice } from '@/lib/capacidades';
+import type { Locale } from '@/lib/i18n';
+
+/**
+ * «Esto no entra en tu plan», said BEFORE touching it.
+ *
+ * A plan limit communicated as a failure reads as a broken product, and that
+ * happens whenever the first news of it is the 402: by then the work has already
+ * been done. This notice is the news before that one, and it sits next to the
+ * closed action — not on a plans screen somebody has to go to.
+ *
+ * ## Three decisions that are not about style
+ *
+ * 1. **It decides for itself whether there is anything to say.** It is passed
+ *    the capability and the plan, and with the plan open —or unknown— it paints
+ *    nothing. If the screen decided on its own when to mount it, there would
+ *    again be a copy of what is paid per screen, the bug `capacidades.ts` fixes.
+ * 2. **It names the plan that opens it, and only if that plan exists.** At the
+ *    very top no upgrade is offered: it sends to Support, just as the 402 does
+ *    when `upgradable` is `false`. The same decision, at the two ends of the
+ *    same path.
+ * 3. **It does not carry the price.** Stripe sets it and it is read on
+ *    `/precios`; an amount in a template is the usual bug with money on top.
+ *
+ * ## And since the studio's phase 2 it does not carry the WORDS either
+ *
+ * The `locale` is the whole of issue #226 here, and it arrives as a prop from
+ * the screen —which got it from the session through `Studio.astro`— because a
+ * component cannot ask a layout anything. What it does NOT do is glue the
+ * sentence: `capacidades.ts::planNotice` hands it the label, the sentence and
+ * the link's label already composed, in one language. That file already owned
+ * «no incluido en tu plan X» for the navigation badge, and this component used
+ * to write its own copy of it — two authors of one sentence, which is #65 in
+ * miniature. Now there is one, and the verb («dibujar los bocetos…») sits next
+ * to the name of the capability it is the verb of.
+ *
+ * ## And the register is the grey
+ *
+ * No `destructive` and no fill: nothing here is broken and nothing stops a
+ * flight — `DESIGN.md` reserves the system's only warm colour for that. Hairline
+ * on the left, mono label and the link as the only ink. It is the same look the
+ * hand-written notice of `/studio/documentos` had, which is where it comes from.
+ */
+interface Props {
+  capacidad: CapabilityKey;
+  /** The studio's plan. `null`/`undefined` = could not be read: no accusation. */
+  plan: PlanKey | null | undefined;
+  /** The account's language, from `Astro.locals.session.locale` in the screen. */
+  locale: Locale;
+  class?: string;
+}
+
+const { capacidad, plan, locale, class: className = '' } = Astro.props;
+
+// `null` is «there is nothing to say»: the capability is open, or the plan
+// could not be read. Both silences are deliberate — see `capacidades.ts`.
+const notice = planNotice(plan, capacidad, locale);
+---
+
+{
+  notice && (
+    <div class={`border-border border-l-2 py-1 pl-3 ${className}`}>
+      <p class="text-meta text-muted-foreground">{notice.label}</p>
+      <p class="text-muted-foreground mt-1.5 text-sm">
+        {notice.sentence}{' '}
+        {/* Astro eats the line break before an inline link whole —it does not
+            collapse it to a space—, so the `{' '}` above is what separates the
+            sentence from the link. See DESIGN.md. */}
+        <a
+          href={notice.link === 'plans' ? '/precios' : '/studio/soporte'}
+          class="text-foreground underline underline-offset-4"
+        >
+          {notice.linkLabel}
+        </a>
+      </p>
+      <slot />
+    </div>
+  )
+}

@@ -1,0 +1,25 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+interface Props {
+  provider: 'YOUTUBE' | 'VIMEO';
+  videoId: string;
+  title: string;
+}
+
+const { provider, videoId, title } = Astro.props;
+
+const src =
+  provider === 'YOUTUBE'
+    ? `https://www.youtube-nocookie.com/embed/${videoId}?rel=0&modestbranding=1`
+    : `https://player.vimeo.com/video/${videoId}?dnt=1`;
+---
+
+<div class="relative w-full border border-border" style="aspect-ratio: 16 / 9;">
+  <iframe
+    class="absolute inset-0 h-full w-full"
+    src={src}
+    title={title}
+    loading="lazy"
+    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+    allowfullscreen></iframe>
+</div>

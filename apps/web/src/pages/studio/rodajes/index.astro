@@ -1,0 +1,410 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ActionButton from '@/components/ActionButton.astro';
+import ActionPanel from '@/components/ActionPanel.astro';
+import EmptyState from '@/components/EmptyState.astro';
+import Flash from '@/components/Flash.astro';
+import ListPanel from '@/components/ListPanel.astro';
+import Notice from '@/components/Notice.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import Tag from '@/components/Tag.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import { api, type Location, type Project, type Shoot } from '@/lib/api';
+import { copyFor } from '@/lib/i18n/messages';
+import {
+  bool,
+  daysUntil,
+  errorMessage,
+  fieldChecked,
+  fieldValue,
+  labelIn,
+  num,
+  optionsIn,
+  optStr,
+  type Submitted,
+  str,
+  submittedValues,
+} from '../../../lib/forms';
+
+const token = Astro.locals.session.token;
+/** In what convention this person writes numbers (issue #226, migration 0096).
+ *  From the SESSION, and it travels to `num()` on the way in — the same locale
+ *  the value would have to be painted back with. See the header of
+ *  `equipo/index.astro`. */
+const locale = Astro.locals.session.locale;
+/** This screen's words, in that same language (issue #226, phase 3). The shoot
+ *  status and the type of operation are NOT here: they mirror `enums.py` and
+ *  their translation sits beside the source list in `lib/forms.ts`. */
+const copy = copyFor(locale, 'studioShoots');
+const operationTypes = optionsIn('operationTypes', locale);
+let error: string | null = null;
+/** What was TYPED in a POST that came back with an error (issue #255, wave 63).
+ *  This screen has ONE form and one intent, so there is nothing to tell apart:
+ *  an error can only be this panel's. */
+let submitted: Submitted | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  try {
+    const created = await api.post<Shoot>(
+      '/v1/shoots',
+      {
+        project_id: str(fd, 'project_id'),
+        location_id: str(fd, 'location_id'),
+        scheduled_date: str(fd, 'scheduled_date'),
+        is_night: bool(fd, 'is_night'),
+        status: 'PLANNED',
+        notes: optStr(fd, 'notes'),
+        start_time: optStr(fd, 'start_time'),
+        end_time: optStr(fd, 'end_time'),
+        max_height_m: num(fd, 'max_height_m', {
+          label: copy.form.maxHeight,
+          integer: true,
+          min: 0,
+          max: 500,
+          locale,
+        }),
+        operation_type: optStr(fd, 'operation_type'),
+      },
+      token,
+    );
+    return Astro.redirect(`/studio/rodajes/${created.id}`);
+  } catch (e) {
+    error = errorMessage(e, locale);
+    submitted = submittedValues(fd);
+  }
+}
+
+const [shoots, projects, locations] = await Promise.all([
+  api.get<Shoot[]>('/v1/shoots', token),
+  api.get<Project[]>('/v1/projects', token),
+  api.get<Location[]>('/v1/locations', token),
+]);
+
+const today = new Date();
+const canCreate = projects.length > 0 && locations.length > 0;
+
+/**
+ * `?proyecto=<id>` arrives from a project's own page. Planning a shoot for the
+ * project you are already looking at used to mean leaving it, coming here, and
+ * finding that project again in a dropdown — the answer to a question the app
+ * already knew. When it is set, the field is preselected and the form says which
+ * project it is filing under, so the choice is visible rather than assumed.
+ */
+const fromProject = projects.find((p) => p.id === Astro.url.searchParams.get('proyecto')) ?? null;
+
+/**
+ * What went wrong before landing here, if anything did.
+ *
+ * The three screens of a shoot write it when they cannot open it (see
+ * `lib/shoots.ts`). Until review #164 this list **read nothing** —neither `ok`
+ * nor `error`— so a failure to open a shoot landed here in silence with an
+ * `?ok=deleted` nobody painted: the lie and its cover-up in the same place. Now
+ * the confirmation of a real deletion is painted by `<Flash />`, which already
+ * knows how to say «Eliminado», and the failure is told in its own words.
+ *
+ * It is text coming from the URL: painted as TEXT —Astro escapes the
+ * interpolation— and never as markup.
+ */
+const loadError = Astro.url.searchParams.get('error');
+
+/**
+ * Whether the planning panel arrives open (issue #255).
+ *
+ * Three reasons, and the second is a CONTRACT with another screen: a project's
+ * card and the project list both link here as `?proyecto=<id>`, and that
+ * address has to keep both halves of its promise — the field preselected AND
+ * the form in front of whoever pressed it. Landing on a folded panel after
+ * asking for it would undo the shortcut, which is the same thing `forceOpen`
+ * bought on the old `FormPanel`.
+ *
+ * The third is the failed POST: the typed values are still in the fields and
+ * closing over them reads as work lost.
+ */
+const panelOpen = Astro.url.searchParams.has('nueva') || fromProject != null || error != null;
+
+/**
+ * A location created from HERE comes back preselected (#310): the owner had to
+ * leave the half-planned shoot, create the place on another screen and start
+ * again. `?localizacion=<id>` is what the locations screen sends back.
+ */
+const cameWithLocation = Astro.url.searchParams.get('localizacion') ?? '';
+const backHere = `/studio/rodajes?nueva=1${fromProject ? `&proyecto=${fromProject.id}` : ''}`;
+const newLocationHref = `/studio/localizaciones?nueva=1&volver=${encodeURIComponent(backHere)}#nueva`;
+
+/** Hoisted: the Astro compiler refuses a `{{` opening an attribute inside an
+ *  expression, and this empty state lives in the list's ternary. */
+const newShootAction = { href: '?nueva=1#nueva', label: copy.form.label, open: panelOpen };
+---
+
+<Studio title={copy.title} section="rodajes">
+  {/* The title was WRITTEN in capitals (`<h1>RODAJES</h1>`), which is what
+      `DESIGN.md` calls an accessibility defect and not a typographic decision: a
+      screen reader decides whether to spell out or pronounce depending on how
+      the word is written, and it stops what is on screen from being copied and
+      pasted into the Ministry's form. The uppercasing is now the CSS's. */}
+  <PageHeader n="01" kicker={copy.kicker} title={copy.title}>
+    <Fragment slot="acciones">
+      <ActionButton panel="nueva" label={copy.form.label} primary open={panelOpen} />
+    </Fragment>
+  </PageHeader>
+  {/* The deletion confirmation, which until review #164 was never painted: the
+      redirect landed here with `?ok=deleted` and this screen did not read it on
+      any line, so deleting a shoot gave no signal at all. */}
+  <Flash locale={locale} />
+
+  {
+    loadError && (
+      <p class="mt-6 max-w-[60ch] rounded-md border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
+        {loadError}
+      </p>
+    )
+  }
+
+  {/* The form under the header and at full width (#255). It was a 360 px
+      column beside the list; here it also means the eleven fields of a shoot
+      fit on one screen instead of a page and a half of scrolling. */}
+  <ActionPanel
+    id="nueva"
+    n="02"
+    title={copy.form.label}
+    open={panelOpen}
+    closeHref="/studio/rodajes"
+  >
+    {/* It was a `border-destructive` box with the text in mono and with no
+        `role="alert"`: whoever uses a screen reader never learned that the
+        form had failed. The kit's notice carries it, and it does not paint the
+        whole box red — `DESIGN.md` reserves the only warm colour for what
+        stops a flight, and this is a form that has to be filled in again. */}
+    {error && <Notice class="mb-6" tone="critical" kicker={copy.form.errorKicker} title={error} />}
+    {
+      fromProject && (
+        <p class="mb-6 border-l-2 border-foreground bg-background py-2 pl-3 text-sm text-muted-foreground">
+          {copy.form.forProjectBefore} <span class="text-foreground">{fromProject.title}</span>
+        </p>
+      )
+    }
+    {
+      !canCreate ? (
+        /* Deliberately NOT a `<form>`: the first two fields are `<select
+           required>` fed from empty lists, so the form could not be completed
+           and would read as broken instead of as «todavía no toca». */
+        <p class="text-muted-foreground font-mono text-sm uppercase">
+          {copy.form.needBefore}{' '}
+          <a href="/studio/proyectos" class="text-foreground">
+            {copy.form.needProject}
+          </a>{' '}
+          {copy.form.needMiddle}{' '}
+          <a href="/studio/localizaciones" class="text-foreground">
+            {copy.form.needLocation}
+          </a>
+        </p>
+      ) : (
+        <form method="POST">
+          <div>
+            <label for="project_id">{copy.form.project}</label>
+            <select id="project_id" name="project_id" required>
+              {projects.map((p) => (
+                <option
+                  value={p.id}
+                  selected={
+                    fieldValue(submitted, null, 'project_id', fromProject?.id ?? '') === p.id
+                  }
+                >
+                  {p.title}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label for="location_id">{copy.form.location}</label>
+            <select id="location_id" name="location_id" required>
+              {locations.map((l) => (
+                <option
+                  value={l.id}
+                  selected={fieldValue(submitted, null, 'location_id', cameWithLocation) === l.id}
+                >
+                  {l.name}
+                </option>
+              ))}
+            </select>
+            <a href={newLocationHref} class="mt-2 inline-block text-sm text-foreground underline decoration-border underline-offset-4 hover:decoration-foreground">
+              {copy.form.newLocation}
+            </a>
+          </div>
+          <div>
+            <label for="scheduled_date">{copy.form.date}</label>
+            <input
+              id="scheduled_date"
+              name="scheduled_date"
+              type="date"
+              required
+              value={fieldValue(submitted, null, 'scheduled_date')}
+            />
+          </div>
+          {/* The four short fields used to sit in two `grid-cols-2` of their
+              own. The panel puts the columns now, and a grid inside a grid was
+              a second answer to how wide a field is. */}
+          <div>
+            <label for="start_time">{copy.form.startTime}</label>
+            <input
+              id="start_time"
+              name="start_time"
+              type="time"
+              value={fieldValue(submitted, null, 'start_time')}
+            />
+          </div>
+          <div>
+            <label for="end_time">{copy.form.endTime}</label>
+            <input
+              id="end_time"
+              name="end_time"
+              type="time"
+              value={fieldValue(submitted, null, 'end_time')}
+            />
+          </div>
+          <div>
+            <label for="max_height_m">{copy.form.maxHeight}</label>
+            <input
+              id="max_height_m"
+              name="max_height_m"
+              type="text"
+              inputmode="numeric"
+              value={fieldValue(submitted, null, 'max_height_m')}
+            />
+          </div>
+          <div>
+            <label for="operation_type">{copy.form.operationType}</label>
+            <select id="operation_type" name="operation_type">
+              <option value="">—</option>
+              {operationTypes.map(([v, l]) => (
+                <option value={v} selected={fieldValue(submitted, null, 'operation_type') === v}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div class="col-span-full flex items-center gap-3">
+            <input
+              id="is_night"
+              name="is_night"
+              type="checkbox"
+              class="h-4 w-4 accent-[var(--ring)]"
+              style="width:auto"
+              checked={fieldChecked(submitted, null, 'is_night')}
+            />
+            <span class="text-sm text-muted-foreground">{copy.form.night}</span>
+          </div>
+          <div class="col-span-full">
+            <label for="notes">{copy.form.notes}</label>
+            <textarea id="notes" name="notes" rows="2"
+              >{fieldValue(submitted, null, 'notes')}</textarea
+            >
+          </div>
+          <div class="col-span-full flex flex-wrap items-center gap-4">
+            <button type="submit" class={studioButtonVariants()}>
+              {copy.form.submit}
+            </button>
+            <p class="text-meta text-muted-foreground">{copy.form.submitNote}</p>
+          </div>
+        </form>
+      )
+    }
+  </ActionPanel>
+
+  <div class="mt-10">
+    <section>
+      {
+        shoots.length === 0 ? (
+          /* It was a SOLID box with a bare `border p-6` —no radius, no
+             `bg-card`, no dashed border—, that is, the gap where something does
+             not exist painted just like a card with something in it. And the way
+             out («planifica el primero») went in `/70`: 2,71:1, the line that
+             says what to do was the one that read worst. */
+          /* The hint under the box («Planifica el primer rodaje») was a
+             SENTENCE where an action belonged, and it pointed at the column
+             that #255 removed. Now the way out IS the button, and it is the
+             same component the header mounts. */
+          <EmptyState
+            title={copy.emptyTitle}
+            description={copy.emptyBody}
+            action={newShootAction}
+          />
+        ) : (
+          <ListPanel>
+            <table class="table-stack table-stack-actions">
+            <thead>
+              <tr>
+                <th>{copy.columns.date}</th>
+                <th>{copy.columns.project}</th>
+                <th>{copy.columns.location}</th>
+                <th>{copy.columns.status}</th>
+                <th>{copy.columns.permits}</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {shoots.map((s) => {
+                const pending = s.permit_requests.filter((p) => p.status === 'PENDING');
+                const overdue = pending.filter(
+                  (p) => p.deadline && daysUntil(p.deadline, today) < 0,
+                ).length;
+                return (
+                  <tr>
+                    <td data-label={copy.columns.date} class="whitespace-nowrap font-mono">
+                      {s.scheduled_date}
+                      {/* No alpha: `/70` is 2,71:1 in light and this marks that
+                          the flight is at NIGHT, half a paperwork decision. */}
+                      {s.is_night && <span class="text-muted-foreground ml-2">{copy.night}</span>}
+                    </td>
+                    <td data-label={copy.columns.project}>{s.project_title}</td>
+                    <td data-label={copy.columns.location} class="text-muted-foreground">{s.location_name}</td>
+                    <td data-label={copy.columns.status}>
+                      <Tag label={labelIn('shootStatuses', s.status, locale)} />
+                    </td>
+                    <td data-label={copy.columns.permits}>
+                      {overdue > 0 ? (
+                        <Tag
+                          tone="warn"
+                          label={`${copy.overdueBefore}${overdue}${
+                            overdue === 1 ? copy.overdueAfterOne : copy.overdueAfter
+                          }`}
+                        />
+                      ) : pending.length > 0 ? (
+                        <Tag
+                          tone="accent"
+                          label={`${copy.pendingBefore}${pending.length}${
+                            pending.length === 1 ? copy.pendingAfterOne : copy.pendingAfter
+                          }`}
+                        />
+                      ) : (
+                        <Tag tone="ok" label={copy.upToDate} />
+                      )}
+                    </td>
+                    <td>
+                      <div class="flex md:justify-end">
+                        {/* No prefetch (#205): the shoot's record calls Open-Meteo AT
+                            RENDER TIME, so hovering here was a call to the provider for a
+                            page nobody may ever open — 60 renders/min measured in the real
+                            peak (#88). Same attribute on ALL the links to the
+                            record/weather/operations; the rest of the studio keeps prefetch. */}
+                        <a
+                          href={`/studio/rodajes/${s.id}`} data-astro-prefetch="false"
+                          class={studioButtonVariants({ variant: 'row' })}
+                        >
+                          {copy.open}
+                        </a>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            </table>
+          </ListPanel>
+        )
+      }
+    </section>
+  </div>
+</Studio>

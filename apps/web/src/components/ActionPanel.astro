@@ -1,0 +1,309 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import { actionPanelCopy } from '@/lib/i18n/messages';
+
+/**
+ * The form a screen's action opens: collapsed by default, and when asked for it
+ * unfolds UNDER the header, across the full width.
+ *
+ * Wave 61, issue #255. What it replaces is a `grid lg:grid-cols-[1fr_360px]`
+ * with an `<aside>` in it, written by hand on **seventeen screens** — five of
+ * them with a `<details>` of their own on top. The owner's report is the
+ * measurement: the 360 px column competes with the list at all times and, with
+ * the list empty, it is the only thing on the screen, so a page you opened to
+ * READ reads as «a form with a gap beside it».
+ *
+ * ## Why underneath and not a drawer
+ *
+ * A side drawer was the obvious alternative and it is the wrong one here: it
+ * covers the list, and the list is what you are looking at while you fill the
+ * form in — the height of a hangar you are copying from the row above, the name
+ * you are not going to repeat. Underneath, both are on screen.
+ *
+ * And across the full width it can be **2–3 columns**, which is the other half
+ * of the fix: `/studio/equipo`'s form is fourteen fields, and in a 360 px column
+ * that is a page and a half of scrolling for something that fits in a screen.
+ *
+ * ## The state is the URL, so there is no state
+ *
+ * `?nueva=1` decides. Which means the panel works with the JavaScript switched
+ * off (the link navigates, the server paints it open, the fragment scrolls to
+ * it), it can be linked to — an empty state hands over a FORM, not a screen plus
+ * instructions — and a failed POST reopens it with the typed values, because the
+ * screen decides `open` and it also knows there was an error.
+ *
+ * The script underneath adds no state of its own: it moves the same parameter
+ * with `history.replaceState` so that reloading, sharing or going back all land
+ * where the screen looks like it is.
+ *
+ * ## What it does NOT do
+ *
+ * It does not own the form. What goes in the slot is the screen's own
+ * `<form method="POST">` posting to itself — the PRG this studio is built on —
+ * and this only lays it out. A panel that submitted for you would be an island,
+ * and an island cannot be in a form (`test_island_inside_a_form.py`).
+ */
+interface Props {
+  /**
+   * The panel's `id`, the URL's parameter and the fragment, all three the same
+   * word: `id="nueva"` is `?nueva=1#nueva`. It is what the button names in its
+   * `aria-controls`.
+   */
+  id: string;
+  /** The kicker's numeral. The screen's column continues, it does not restart. */
+  n?: string;
+  /** What the panel is for, **in plain Spanish**: the caps come from the CSS. */
+  title: string;
+  /**
+   * Open right now. Normally `Astro.url.searchParams.has('nueva')`, and `||
+   * error != null` on a screen whose POST can come back with the values still
+   * in the fields — closing over somebody's half-typed form to show them an
+   * error message is losing their work in front of them.
+   */
+  open?: boolean;
+  /**
+   * Where the close link goes: the same screen without the parameter, i.e.
+   * `Astro.url.pathname`. It is a real navigation with no JavaScript and is
+   * intercepted with it.
+   */
+  closeHref: string;
+  class?: string;
+}
+
+const { id, n, title, open = false, closeHref, class: className = '' } = Astro.props;
+
+/* The studio's language comes from the SESSION and not from the address, which
+   is why this is `Astro.locals` and not `localeFromPath`. This component is
+   studio-only: every screen that mounts it is behind the session gate. */
+const copy = actionPanelCopy(Astro.locals.session.locale);
+const titleId = `${id}-title`;
+---
+
+<section
+  id={id}
+  data-action-panel={id}
+  hidden={!open}
+  aria-labelledby={titleId}
+  class={`border-border bg-card mt-8 rounded-lg border p-6 ${className}`}
+>
+  <div class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
+    {/* A REAL heading and not `Kicker.astro`, which is a `<p>` by contract and
+        documents why. The panel is a landmark with a name, so the name has to be
+        an element `aria-labelledby` can point at and the outline can carry. What
+        it borrows from the kicker is the painting —`.text-meta`, no alpha; the
+        contrast measurement is in `Kicker.astro`— and the numeral goes in an
+        `aria-hidden` span: «barra barra cero dos Nueva localización» is the
+        index read out loud, and the index is a visual habit. */}
+    <h2 id={titleId} class="text-meta text-muted-foreground">
+      {n && <span aria-hidden="true">// {n}&nbsp;&nbsp;</span>}{title}
+    </h2>
+    <a
+      href={closeHref}
+      data-action-close={id}
+      class={studioButtonVariants({ variant: 'quiet' })}>{copy.close}</a
+    >
+  </div>
+  {/* The columns live here and not on each screen's `<form>` for the same reason
+      the panel exists: fourteen screens writing `md:grid-cols-2 xl:grid-cols-3`
+      by hand is fourteen chances to write something else. A field that needs the
+      whole row —a textarea, the notes, a fieldset— says so with `col-span-full`,
+      which is a no-op at one column.
+
+      Hidden inputs are `display:none` in the UA sheet, so a grid does not give
+      them a cell: the `<input type="hidden" name="intent">` every form in this
+      studio opens with leaves no gap. */}
+  {/* `grid-cols-1` ESCRITO, y no es redundante: sin plantilla de columnas la
+      única columna implícita se dimensiona a `max-content`, así que un campo
+      ancho —el buscador del catálogo de `/studio/equipo`— estira la rejilla por
+      encima del ancho del teléfono. Medido a 375 px: la columna salía a 426 px y
+      la página se iba en horizontal. `grid-cols-1` de Tailwind es
+      `repeat(1, minmax(0, 1fr))`, y ese `minmax(0, …)` es lo que deja encoger. */}
+  <div
+    class="mt-6 [&>form]:grid [&>form]:grid-cols-1 [&>form]:gap-x-8 [&>form]:gap-y-5 md:[&>form]:grid-cols-2 xl:[&>form]:grid-cols-3"
+  >
+    <slot />
+  </div>
+</section>
+
+<script>
+  /**
+   * The enhancement, and ONLY the enhancement: everything below already works
+   * without it, because the panel's state is an address the server reads.
+   *
+   * What it buys is that asking for a form does not reload the screen you are
+   * reading, that `Escape` closes, and that the focus goes where the eye goes.
+   *
+   * One listener on the document rather than one per button: the studio's
+   * `<ClientRouter />` swaps the body on every navigation, and a listener bound
+   * to a node that was swapped out is a leak pointing at nothing —
+   * `SelectEnhancer.astro` writes down the same measurement (fifteen of them).
+   */
+  const PANEL = '[data-action-panel]';
+
+  /**
+   * There is ONE way a trigger names its panel, and it is worth saying out loud
+   * because for a few hours in this wave there were two: `EmptyState.astro`
+   * derived the name from the fragment of its own `href` and published it as
+   * `data-opens`, so this script had to know about both. It does not any more —
+   * the empty state mounts `ActionButton` itself, so the header's button and the
+   * one inside the empty screen are literally the same component and cannot
+   * drift apart. A second attribute here would be a second contract to keep.
+   *
+   * A page can therefore hold SEVERAL triggers for one panel. That is the
+   * reason `buttonsOf` returns a list and `close` focuses `[0]`: the header's
+   * button is the one that survives the first row being created.
+   */
+  const OPENER = '[data-action-button]';
+
+  function panelOf(id: string): HTMLElement | null {
+    return document.querySelector<HTMLElement>(`[data-action-panel="${CSS.escape(id)}"]`);
+  }
+
+  function buttonsOf(id: string): HTMLElement[] {
+    return [...document.querySelectorAll<HTMLElement>(`[data-action-button="${CSS.escape(id)}"]`)];
+  }
+
+  /** The parameter travels in the address bar without adding a history entry:
+   *  going back should leave the screen, not undo four opens and closes. */
+  function writeUrl(id: string, open: boolean) {
+    const url = new URL(window.location.href);
+    if (open) {
+      url.searchParams.set(id, '1');
+      url.hash = id;
+    } else {
+      url.searchParams.delete(id);
+      if (url.hash === `#${id}`) url.hash = '';
+    }
+    history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  }
+
+  function close(id: string, focusButton: boolean) {
+    const panel = panelOf(id);
+    if (!panel || panel.hidden) return;
+    panel.hidden = true;
+    for (const b of buttonsOf(id)) b.setAttribute('aria-expanded', 'false');
+    writeUrl(id, false);
+    if (focusButton) buttonsOf(id)[0]?.focus();
+  }
+
+  function open(id: string) {
+    const panel = panelOf(id);
+    if (!panel) return;
+    // Two panels open at once would be two forms stacked over the list the
+    // screen exists to show, and the second one would push the first off screen.
+    for (const other of document.querySelectorAll<HTMLElement>(PANEL)) {
+      const id2 = other.dataset.actionPanel;
+      if (id2 && id2 !== id) close(id2, false);
+    }
+    panel.hidden = false;
+    for (const b of buttonsOf(id)) b.setAttribute('aria-expanded', 'true');
+    writeUrl(id, true);
+    // The caret goes into the form, which is what the click asked for. Without
+    // this the focus stays on a button at the top of a form nobody can type in
+    // — the whole reason the keyboard half of #255 is written down.
+    const first = panel.querySelector<HTMLElement>(
+      'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled])',
+    );
+    if (first) {
+      first.focus({ preventScroll: true });
+    } else {
+      // Four of the panels have no field at all, and they were leaving the
+      // focus on `<body>`: «Borrar» on a client, on a project and on a shoot
+      // (one submit button), «Añadir una lista» (a row of templates, each its
+      // own button) and «Nueva regla propia» on a plan that cannot create them
+      // (a notice and nothing else). Measured on 2026-09-09, wave 61.
+      //
+      // The focus goes to the PANEL and not to its first button on purpose: the
+      // first button of three of those four is the one that deletes, and
+      // opening a panel must not arm `Enter`. The panel is a landmark with a
+      // name (`aria-labelledby`), so it is announced, `Escape` gives the focus
+      // back to the trigger —which it did not, because `close` asks whether the
+      // panel CONTAINS the active element— and the tab order carries on inside.
+      panel.tabIndex = -1;
+      panel.focus({ preventScroll: true });
+    }
+    panel.scrollIntoView({ block: 'nearest' });
+  }
+
+  /**
+   * CAPTURE, and it is not a preference: `<ClientRouter />` listens for clicks on
+   * `document` in the BUBBLE phase and it is mounted in the `<head>`, so it runs
+   * before any listener this module could register there. Measured in the
+   * browser: the router swallowed the click, NAVIGATED to `?nueva=1#nueva` and
+   * swapped the body — the panel came out open and the address correct, so from
+   * the outside everything looked right, and what was lost was the enhancement
+   * itself (a full render per open) and the caret, blurred by `swapBodyElement`.
+   *
+   * The capture phase runs before every bubble listener whatever the order of
+   * registration, so `preventDefault()` here is what the router checks and
+   * honours. `data-astro-reload` would have done the opposite — a whole page
+   * load instead of a transition.
+   */
+  document.addEventListener('click', (e) => {
+    const target = e.target as Element | null;
+    const button = target?.closest<HTMLElement>(OPENER);
+    if (button) {
+      const id = button.dataset.actionButton;
+      if (!id || !panelOf(id)) return;
+      e.preventDefault();
+      if (panelOf(id)?.hidden) open(id);
+      else close(id, true);
+      return;
+    }
+    const closer = target?.closest<HTMLElement>('[data-action-close]');
+    if (closer?.dataset.actionClose) {
+      e.preventDefault();
+      close(closer.dataset.actionClose, true);
+    }
+  }, true);
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const panels = [...document.querySelectorAll<HTMLElement>(PANEL)].filter((p) => !p.hidden);
+    const id = panels[0]?.dataset.actionPanel;
+    if (!id) return;
+    // The focus goes back to the button ONLY if it was inside the panel. Pressing
+    // `Escape` while reading the list further down should not yank the page up.
+    close(id, panels[0].contains(document.activeElement));
+  });
+
+  /**
+   * After a view transition the server has already painted the panel the address
+   * asks for, so there is nothing to open — what can be stale is the BUTTON,
+   * because a screen that reopens the panel after a failed POST does it without
+   * the parameter. This puts the two back in agreement rather than trusting them
+   * to have been written in agreement on fourteen screens.
+   */
+  function reconcile() {
+    for (const panel of document.querySelectorAll<HTMLElement>(PANEL)) {
+      const id = panel.dataset.actionPanel;
+      if (!id) continue;
+      for (const b of buttonsOf(id)) b.setAttribute('aria-expanded', String(!panel.hidden));
+    }
+  }
+
+  document.addEventListener('astro:page-load', reconcile);
+  reconcile();
+</script>
+
+<style>
+  /* The only movement: the panel arrives instead of appearing. It is 120 ms and
+     no displacement of the list, because what is underneath is a table somebody
+     is reading. `no-preference` and not a `reduce` override: whoever asked for
+     less movement gets none at all, not a shorter version of it. */
+  @media (prefers-reduced-motion: no-preference) {
+    [data-action-panel]:not([hidden]) {
+      animation: action-panel-in 120ms ease-out;
+    }
+  }
+
+  @keyframes action-panel-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+</style>

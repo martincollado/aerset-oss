@@ -1,0 +1,11 @@
+node_modules/
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+*.log
+src/api/openapi.json
+
+# Continuous Native Generation: `expo prebuild` / `expo run:*` regenerate these
+/ios
+/android

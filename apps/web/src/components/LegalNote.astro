@@ -1,0 +1,27 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Regulatory disclaimer. The product touches aviation regulation, so every
+ * public page that talks about permits must carry it.
+ */
+
+interface Props {
+  n?: string;
+  class?: string;
+}
+
+const { n = '99', class: className = '' } = Astro.props;
+---
+
+<aside class={`rounded-lg border border-border bg-card p-6 md:p-8 ${className}`}>
+  <p class="text-meta text-muted-foreground">
+    // {n}&nbsp;&nbsp;AVISO
+  </p>
+  <p class="mt-4 max-w-[80ch] text-sm text-muted-foreground">
+    Aerset ayuda a planificar y documentar requisitos normativos, pero <strong
+      class="font-medium text-foreground">no es asesoramiento legal</strong
+    >. Las reglas y los plazos son valores por defecto editables por cada organización. El operador
+    es el responsable de verificar la normativa vigente y las condiciones aplicables a cada
+    operación ante AESA, ENAIRE y el resto de organismos competentes antes de volar.
+  </p>
+</aside>

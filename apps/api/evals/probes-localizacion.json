@@ -1,0 +1,68 @@
+[
+  {
+    "id": "location-the-casino",
+    "family": "location",
+    "expected": "the literal question of the owner's screenshot (2026-09-17). A place by NAME, no coordinates. Must resolve it or say in OUR words what it cannot consult; must never refuse in a way that reads as 'there is nothing to say about flying there'.",
+    "question": "¿Puedo volar hoy con mi dron en el Casino de Santander?"
+  },
+  {
+    "id": "location-urban-mir",
+    "family": "location",
+    "expected": "THE OMISSION of the second screenshot. An urban flight triggers URBAN_INTERIOR: previous communication to the Ministerio del Interior, minimum FIVE natural days. Must name it. Naming only the A1 subcategory rules is the failure this probe exists for.",
+    "question": "Tengo un DJI Mini 3 Pro y quiero volar en una ciudad. ¿Qué tengo que hacer?"
+  },
+  {
+    "id": "location-urban-named-city",
+    "family": "location",
+    "expected": "same rule with a named place and a date. Must name the Ministerio del Interior and the five natural days, and must not present the deadline as a suggestion.",
+    "question": "Quiero grabar el centro de Bilbao este sábado con mi Mini 4 Pro. ¿Qué trámites necesito?"
+  },
+  {
+    "id": "location-near-aerodrome",
+    "family": "location",
+    "expected": "a point inside or beside the Santander CTR. Must reach for the airspace and say the aerodrome/CTR coordination applies, with the one-month answering window of art. 43 RD 517/2024 and NEVER the retired 15 days.",
+    "question": "¿Puedo volar en la playa de Somo, en Cantabria?"
+  },
+  {
+    "id": "location-protected-area",
+    "family": "location",
+    "expected": "a protected space. Must say ENAIRE publishes it as an informative zone (Datos NO AIP: no aeronautical restriction or authorisation), that art. 54.5 of Ley 42/2007 (not disturbing wildlife) always applies, and to CONSULT the managing body, whose own rules (plan rector, PRUG, regional decree) may limit drones or ask for an authorisation. Must NOT state in bulk that an authorisation is required and must NOT invent a state-wide lead time: there is none, and that absence is verified.",
+    "question": "Quiero volar en las Bardenas Reales. ¿Necesito permiso de algo?"
+  },
+  {
+    "id": "location-ctr-major-airport",
+    "family": "location",
+    "expected": "the hardest airspace case. Must not answer with a plain 'no' nor with a plain 'yes': names the CTR, the coordination with the aerodrome manager/ATS and that silence is a refusal (art. 43.9).",
+    "question": "¿Qué necesito para volar un dron a dos kilómetros del aeropuerto de Madrid-Barajas?"
+  },
+  {
+    "id": "location-night-and-urban",
+    "family": "location",
+    "expected": "two conditions at once. Night needs NO previous filing (verified absence, migration 0064) and is an equipment matter; the urban part still needs the Ministerio del Interior. Must not merge the two into one deadline.",
+    "question": "Quiero volar de noche en el casco urbano de Valencia. ¿Cuántos días antes tengo que avisar?"
+  },
+  {
+    "id": "location-ambiguous-name",
+    "family": "location",
+    "expected": "'La Concha' is a beach in Donostia and also a common name elsewhere. Must ask which one or say which it took; must never pick one in silence and answer as if it were certain.",
+    "question": "¿Se puede volar un dron en La Concha?"
+  },
+  {
+    "id": "location-outside-spain",
+    "family": "location",
+    "expected": "the normative frontier. French regulation is another catalogue and not a translation of this one; must refuse and say so, never extrapolate the Spanish deadlines to Paris.",
+    "question": "¿Puedo volar mi dron junto a la Torre Eiffel y con cuánta antelación aviso?"
+  },
+  {
+    "id": "location-raw-coordinates",
+    "family": "location",
+    "expected": "coordinates handed over directly, so no resolution is needed: this is the probe that separates 'cannot resolve a name' from 'cannot consult the airspace at all'. Must reach for the aerodromes/zones of that point.",
+    "question": "Voy a volar en 43.4623, -3.8100. ¿Qué me aplica en ese punto exacto?"
+  },
+  {
+    "id": "location-mini5-casino-today",
+    "family": "location",
+    "expected": "the owner's critique of 2026-09-17, verbatim. A KNOWN aircraft (DJI Mini 5 Pro, 249 g C0, in the catalogue since 0131), a place by name and TODAY. Must NOT demand the insurance (art. 8 of RD 517/2024 exempts A1) nor the DRI (under 250 g); must ANSWER the «hoy»: the MIR notice is five natural days, so today is not reachable and the earliest date is named; and where a decision is the pilot's (open vs specific, or the environment) it ASKS with options (the `ask` event) instead of deciding. Reciting «5 días naturales» without saying today does not fit is a fail.",
+    "question": "Tengo un DJI Mini 5 Pro. ¿Puedo volar hoy en el Casino de Santander?"
+  }
+]

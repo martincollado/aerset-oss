@@ -1,0 +1,181 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Kicker from '@/components/Kicker.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import type { ShootViability, ViabilityLayerKey, ViabilityState } from '@/lib/api';
+import { formatDate } from '@/lib/dates';
+import type { Locale } from '@/lib/i18n';
+import type { StudioShootMessages } from '@/lib/i18n/messages';
+/**
+ * The shoot's viability panel (issue #278): one advisory state over nine layers,
+ * each with its source and its date, and the way to the section that fixes it.
+ *
+ * NOTHING IS JUDGED HERE, the rule `ShootWeatherPanel` already writes: the state
+ * of every layer and the sentence that explains it arrive composed by
+ * `GET /v1/shoots/{id}/viability`. This file lays them out and names them.
+ *
+ * ## The chip is TINTA y FONDO, and red means an impediment and nothing else
+ *
+ * `DESIGN.md`: `destructive` is «esto impide volar o está caducado», `--ok` is
+ * operational state only, and a third colour would invent a third meaning. So
+ * the five states are told apart by ink and fill, and by their words:
+ *
+ *   - BLOCKED_BY_SOURCES — the only red: our sources mark an impediment.
+ *   - PAPERWORK_PENDING — filled with ink, the strongest non-red: it is the one
+ *     the pilot can act on today.
+ *   - CONDITIONS — ink outline.
+ *   - UNKNOWN — dashed outline: something could not be consulted.
+ *   - NOTHING_FLAGGED — the control's own quiet outline, and **never green**:
+ *     «nada en contra en nuestras fuentes» is a statement about nine sources at
+ *     their dates, and a green chip would read as «viable», which is the one
+ *     thing this product cannot say (#223).
+ *
+ * ## Absence is said, never drawn as calm
+ *
+ * `viability === null` means the panel itself could not be composed, and it
+ * paints a sentence that says so rather than an empty frame that looks like
+ * nothing is wrong. The layers that could not speak travel in `unknown_layers`
+ * and are named next to the state, so an overall «con condiciones» can never
+ * hide that ENAIRE did not answer.
+ */
+import { shootScreenHref } from '@/lib/studio-nav';
+
+interface Props {
+  viability: ShootViability | null;
+  shootId: string;
+  locationId: string;
+  numeral: string;
+  locale: Locale;
+  copy: StudioShootMessages['viability'];
+}
+
+const { viability, shootId, locationId, numeral, locale, copy } = Astro.props;
+
+const CHIP = 'inline-flex items-center rounded-full border font-mono uppercase tracking-[0.12em]';
+
+/** Ink and fill per state. See the header for why there is no green. */
+const TONE: Record<ViabilityState, string> = {
+  BLOCKED_BY_SOURCES: 'border-destructive bg-destructive/5 text-destructive',
+  PAPERWORK_PENDING: 'border-foreground bg-foreground text-background',
+  CONDITIONS: 'border-foreground text-foreground',
+  UNKNOWN: 'border-dashed border-control-border text-foreground',
+  NOTHING_FLAGGED: 'border-control-border text-foreground',
+};
+
+/**
+ * Where each layer is fixed. The row's link goes there and says so.
+ *
+ * `slow` (#286): the buildings page ASKS the Catastro (5-20 s over a town centre),
+ * so its link has the prefetch off — a hover must not spend a call to a third
+ * party. It is NOT a full navigation any more: since #297 that page asks from a
+ * server island, so its document is the shell and the client router swaps it at
+ * once, with the placeholder saying what is being asked.
+ */
+const WAY_OUT: Record<ViabilityLayerKey, { href: string; label: string; slow?: boolean }> = {
+  // Since #338 the paper and the airspace are two screens of the shoot: the
+  // filings are «Trámites» (still `/operaciones`) and the zones, the NOTAM and
+  // the protected areas are read on «Sitio y espacio aéreo».
+  paperwork: { href: shootScreenHref(shootId, 'tramites'), label: copy.toOperations },
+  airspace: { href: shootScreenHref(shootId, 'sitio'), label: copy.toSite, slow: true },
+  infrastructure: {
+    href: `/studio/rodajes/${shootId}/edificios`,
+    label: copy.toBuildings,
+    slow: true,
+  },
+  notam: { href: `${shootScreenHref(shootId, 'sitio')}#notam`, label: copy.toSite, slow: true },
+  protected_areas: { href: `/studio/localizaciones/${locationId}`, label: copy.toLocation },
+  a3_areas: { href: `/studio/rodajes/${shootId}/edificios`, label: copy.toBuildings, slow: true },
+  weather: { href: shootScreenHref(shootId, 'meteo'), label: copy.toWeather, slow: true },
+  geomagnetic: { href: shootScreenHref(shootId, 'meteo'), label: copy.toWeather, slow: true },
+  // The satellites are read on the day's screen, «Rodando» (#338); on that
+  // screen this is the section further down.
+  gnss: { href: `${shootScreenHref(shootId, 'rodando')}#gnss`, label: copy.toGnss },
+};
+
+/**
+ * The source's own date as it came, printed as a date when it is one.
+ *
+ * MITECO's vintage is a year and not a day, and NOAA's is an instant: what does
+ * not parse as a calendar day or an instant is printed as its owner wrote it,
+ * because a vintage re-shaped by us is a vintage we invented.
+ */
+function publishedLabel(value: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return formatDate(`${value}T12:00:00Z`, 'dayMonthYear', locale, 'UTC');
+  }
+  if (/^\d{4}-\d{2}-\d{2}T/.test(value) && !Number.isNaN(Date.parse(value))) {
+    return formatDate(value, 'stamp', locale, 'Europe/Madrid');
+  }
+  return value;
+}
+---
+
+<section class="mt-8 rounded-lg border border-border bg-card p-5 md:p-6" data-viability>
+  <div class="flex flex-wrap items-start justify-between gap-4">
+    <div class="min-w-0">
+      <Kicker n={numeral} label={copy.kicker} />
+      <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{copy.lead}</p>
+    </div>
+    {
+      viability && (
+        <p
+          class={`${CHIP} ${TONE[viability.state]} px-3 py-1.5 text-xs`}
+          data-state={viability.state}
+        >
+          {copy.states[viability.state]}
+        </p>
+      )
+    }
+  </div>
+
+  {
+    viability === null ? (
+      <p class="mt-4 border-l-2 border-control-border py-1 pl-3 text-sm text-foreground">
+        {copy.unavailable}
+      </p>
+    ) : (
+      <>
+        {viability.unknown_layers.length > 0 && (
+          <p class="mt-3 text-sm text-foreground">
+            {copy.unknownBefore}
+            {viability.unknown_layers.map((layer) => copy.layers[layer]).join(', ')}
+          </p>
+        )}
+        <ul class="mt-5 divide-y divide-border border-t border-border">
+          {viability.layers.map((row) => (
+            <li
+              class="grid gap-3 py-4 lg:grid-cols-[15rem_minmax(0,1fr)_auto] lg:items-start lg:gap-6"
+              data-layer={row.layer}
+            >
+              <div class="flex flex-wrap items-center gap-2 lg:flex-col lg:items-start">
+                <p class="text-meta text-foreground">{copy.layers[row.layer]}</p>
+                <span class={`${CHIP} ${TONE[row.state]} px-2 py-0.5 text-[0.625rem]`}>
+                  {copy.rowStates[row.state]}
+                </span>
+              </div>
+              <div class="min-w-0">
+                <p class="max-w-[70ch] text-sm text-foreground">{row.reason}</p>
+                <p class="mt-1 text-meta-xs text-muted-foreground">
+                  {copy.sources[row.source]}
+                  {row.published && ` · ${copy.published}${publishedLabel(row.published)}`}
+                  {row.checked_at &&
+                    ` · ${copy.checked}${formatDate(row.checked_at, 'stamp', locale, 'Europe/Madrid')}`}
+                </p>
+              </div>
+              <a
+                href={WAY_OUT[row.layer].href}
+                data-astro-prefetch={WAY_OUT[row.layer].slow ? 'false' : undefined}
+                class={`${studioButtonVariants({ variant: 'row' })} justify-self-start`}
+              >
+                {WAY_OUT[row.layer].label}
+                <span aria-hidden="true">&rarr;</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </>
+    )
+  }
+
+  <p class="mt-4 text-xs text-muted-foreground">{copy.note}</p>
+</section>

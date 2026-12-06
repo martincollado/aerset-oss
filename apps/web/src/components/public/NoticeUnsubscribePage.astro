@@ -1,0 +1,76 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { CONTACT_EMAIL } from '@/lib/constants';
+import { type Locale, localizedPath } from '@/lib/i18n';
+import { copyFor, type UnsubscribeState } from '@/lib/i18n/messages';
+
+/**
+ * The body of `/avisos/baja`, in one locale. Issue #262.
+ *
+ * Same shape as `UnsubscribePage.astro` next door and deliberately NOT the same
+ * component: the three verdicts share their names —`ok`, `ya_estaba`,
+ * `invalido`, the vocabulary a reader of both pages meets— and say different
+ * things, because one of them is about a suppression list and this one is about
+ * a switch that can be turned back on. What is common here is markup; what is
+ * different is every sentence.
+ *
+ * **The way back is painted on every verdict, including the failures.** A page
+ * that says «this link is no longer valid» and stops there leaves whoever
+ * wanted to switch it off with nowhere to go — and they can, because unlike the
+ * waiting list's reader this one has an account. `/studio/cuenta` carries no
+ * locale prefix on purpose: the studio is served in the language of the ACCOUNT
+ * and not of the address (`test_i18n_routing_boundaries.py`).
+ */
+interface Props {
+  locale: Locale;
+  state: string | null;
+  failure: boolean;
+}
+
+const { locale, state, failure } = Astro.props;
+const t = copyFor(locale, 'noticeUnsubscribe');
+const copy = state ? t.states[state as UnsubscribeState] : null;
+---
+
+<section class="section-padding">
+  <div class="container max-w-[46rem]">
+    <p class="text-meta text-muted-foreground">
+      <span>// </span>{t.kicker}
+    </p>
+
+    {
+      copy ? (
+        <>
+          <h1 class="mt-5 font-display text-4xl leading-[0.95] tracking-tight md:text-6xl">
+            {copy.heading}<br /><span class="text-chrome">{copy.accent}</span>
+          </h1>
+          <p class="mt-6 max-w-[58ch] leading-relaxed text-muted-foreground">{copy.body}</p>
+        </>
+      ) : (
+        <>
+          <h1 class="mt-5 font-display text-4xl leading-[0.95] tracking-tight md:text-6xl">
+            {t.failureHeadingA}<br />{t.failureHeadingB}
+          </h1>
+          <p class="mt-6 max-w-[58ch] leading-relaxed text-muted-foreground">
+            {failure ? t.failureOurs : t.failureNoToken}{' '}
+            {t.failureBefore}{' '}
+            <a
+              href={`mailto:${CONTACT_EMAIL}`}
+              class="text-foreground underline underline-offset-4"
+            >
+              {CONTACT_EMAIL}
+            </a>{' '}
+            {t.failureAfter}
+          </p>
+        </>
+      )
+    }
+
+    <p class="text-meta mt-8 text-muted-foreground">
+      {t.backBefore}{' '}
+      <a href={localizedPath('es', '/studio/cuenta')} class="underline underline-offset-4"
+        >{t.backLinkLabel}</a
+      >{t.backAfter}
+    </p>
+  </div>
+</section>

@@ -1,0 +1,2657 @@
+{
+  "contract": "flight_stats.v1",
+  "as_of": "2026-09-09T06:12:41Z",
+  "range": {
+    "from": "2025-09-12",
+    "to": "2026-09-08",
+    "days": 362,
+    "clamped": false,
+    "empty": false
+  },
+  "totals": {
+    "flights": 1000,
+    "minutes": 15105,
+    "photos": 4211,
+    "video_seconds": 39600,
+    "imported": 742,
+    "typed": 258,
+    "travelled_m": 3218400
+  },
+  "maxima": {
+    "altitude_m": 118,
+    "distance_from_home_m": 1842,
+    "speed_kmh": 71.2,
+    "duration_min": 41
+  },
+  "averages": {
+    "distance_from_home_m": 3218,
+    "duration_min": 15.1,
+    "speed_kmh": 21.6
+  },
+  "coverage": {
+    "of_flights": 1000,
+    "altitude_m": 742,
+    "distance_from_home_m": 742,
+    "travelled_m": 604,
+    "speed_kmh": 0,
+    "duration_min": 1000,
+    "hour_of_day": 947,
+    "home_point": 871
+  },
+  "notes": [
+    {
+      "key": "flight_stats.maxima.imported_only",
+      "note": "La altura sobre el punto de despegue y la distancia desde ese punto solo las trae un vuelo importado de un registro. Un vuelo tecleado a mano no las tiene, y aquí no se rellenan con nada."
+    },
+    {
+      "key": "flight_stats.travelled.only_where_context_is_computed",
+      "note": "El recorrido de un vuelo no lo guarda ninguna columna: se calcula al cruzar el vuelo con nuestras fuentes, y ese cruce se pide vuelo a vuelo. Así que esta suma es solo la de los vuelos cuyo contexto ya está calculado, y el bloque de cobertura dice cuántos son de cuántos."
+    },
+    {
+      "key": "flight_stats.speed.not_stored",
+      "note": "La velocidad no la guarda ninguna columna: vive dentro de la telemetría comprimida de cada vuelo, que se abre de uno en uno. Por eso este panel la deja en hueco en vez de poner un número que no ha medido nadie; vuelo a vuelo se ve en la reproducción."
+    },
+    {
+      "key": "flight_stats.duration.zero_is_not_a_short_flight",
+      "note": "Un vuelo con la duración a cero no es un vuelo corto: es un vuelo al que nadie le anotó la duración, que es como empieza la fila. Por eso no entra ni en el reparto por tramos ni en la media."
+    },
+    {
+      "key": "flight_stats.hour.only_with_a_start_time",
+      "note": "El reparto por hora del día cuenta solo los vuelos con hora de inicio anotada, y la hora es la local del vuelo tal cual se anotó."
+    },
+    {
+      "key": "flight_stats.battery.by_serial",
+      "note": "Las baterías se agrupan por el número de serie que dejó el registro del vuelo, que no es lo mismo que una ficha del inventario. Cuando ese número coincide con el de una batería registrada se dice cuál es; cuando no coincide, el grupo existe igual y se queda sin ficha."
+    },
+    {
+      "key": "flight_stats.home.from_the_track_or_the_place",
+      "note": "Los puntos de despegue salen del primer punto del recorrido cuando el contexto del vuelo está calculado, y del lugar anotado en el vuelo cuando no. La traza no sale de aquí: solo la celda de un kilómetro donde empezó cada vuelo."
+    },
+    {
+      "key": "flight_stats.pilot.by_folded_name",
+      "note": "Los minutos por piloto se agrupan por el nombre anotado en cada vuelo, plegado igual que en los papeles de un vuelo: da igual la tilde y la mayúscula, no el orden de los apellidos. Cuando ese nombre coincide con dos fichas de tripulación no se elige ninguna."
+    }
+  ],
+  "activity": {
+    "by_day": [
+      {
+        "date": "2025-09-12",
+        "flights": 2,
+        "minutes": 42
+      },
+      {
+        "date": "2025-09-13",
+        "flights": 5,
+        "minutes": 95
+      },
+      {
+        "date": "2025-09-14",
+        "flights": 6,
+        "minutes": 126
+      },
+      {
+        "date": "2025-09-15",
+        "flights": 2,
+        "minutes": 40
+      },
+      {
+        "date": "2025-09-18",
+        "flights": 2,
+        "minutes": 20
+      },
+      {
+        "date": "2025-09-19",
+        "flights": 1,
+        "minutes": 17
+      },
+      {
+        "date": "2025-09-20",
+        "flights": 5,
+        "minutes": 55
+      },
+      {
+        "date": "2025-09-21",
+        "flights": 4,
+        "minutes": 28
+      },
+      {
+        "date": "2025-09-22",
+        "flights": 2,
+        "minutes": 18
+      },
+      {
+        "date": "2025-09-25",
+        "flights": 1,
+        "minutes": 12
+      },
+      {
+        "date": "2025-09-26",
+        "flights": 2,
+        "minutes": 20
+      },
+      {
+        "date": "2025-09-27",
+        "flights": 3,
+        "minutes": 45
+      },
+      {
+        "date": "2025-09-28",
+        "flights": 5,
+        "minutes": 105
+      },
+      {
+        "date": "2025-09-29",
+        "flights": 2,
+        "minutes": 14
+      },
+      {
+        "date": "2025-10-02",
+        "flights": 3,
+        "minutes": 63
+      },
+      {
+        "date": "2025-10-04",
+        "flights": 7,
+        "minutes": 154
+      },
+      {
+        "date": "2025-10-05",
+        "flights": 2,
+        "minutes": 30
+      },
+      {
+        "date": "2025-10-06",
+        "flights": 2,
+        "minutes": 24
+      },
+      {
+        "date": "2025-10-07",
+        "flights": 2,
+        "minutes": 24
+      },
+      {
+        "date": "2025-10-09",
+        "flights": 1,
+        "minutes": 13
+      },
+      {
+        "date": "2025-10-10",
+        "flights": 1,
+        "minutes": 15
+      },
+      {
+        "date": "2025-10-11",
+        "flights": 2,
+        "minutes": 46
+      },
+      {
+        "date": "2025-10-12",
+        "flights": 2,
+        "minutes": 44
+      },
+      {
+        "date": "2025-10-13",
+        "flights": 1,
+        "minutes": 10
+      },
+      {
+        "date": "2025-10-14",
+        "flights": 1,
+        "minutes": 20
+      },
+      {
+        "date": "2025-10-16",
+        "flights": 1,
+        "minutes": 9
+      },
+      {
+        "date": "2025-10-17",
+        "flights": 2,
+        "minutes": 44
+      },
+      {
+        "date": "2025-10-18",
+        "flights": 1,
+        "minutes": 14
+      },
+      {
+        "date": "2025-10-19",
+        "flights": 4,
+        "minutes": 44
+      },
+      {
+        "date": "2025-10-20",
+        "flights": 3,
+        "minutes": 54
+      },
+      {
+        "date": "2025-10-21",
+        "flights": 2,
+        "minutes": 14
+      },
+      {
+        "date": "2025-10-24",
+        "flights": 2,
+        "minutes": 16
+      },
+      {
+        "date": "2025-10-26",
+        "flights": 2,
+        "minutes": 16
+      },
+      {
+        "date": "2025-10-27",
+        "flights": 2,
+        "minutes": 18
+      },
+      {
+        "date": "2025-10-28",
+        "flights": 2,
+        "minutes": 38
+      },
+      {
+        "date": "2025-10-29",
+        "flights": 4,
+        "minutes": 36
+      },
+      {
+        "date": "2025-10-30",
+        "flights": 2,
+        "minutes": 20
+      },
+      {
+        "date": "2025-10-31",
+        "flights": 2,
+        "minutes": 32
+      },
+      {
+        "date": "2025-11-01",
+        "flights": 6,
+        "minutes": 108
+      },
+      {
+        "date": "2025-11-02",
+        "flights": 2,
+        "minutes": 46
+      },
+      {
+        "date": "2025-11-03",
+        "flights": 1,
+        "minutes": 18
+      },
+      {
+        "date": "2025-11-04",
+        "flights": 2,
+        "minutes": 14
+      },
+      {
+        "date": "2025-11-06",
+        "flights": 3,
+        "minutes": 54
+      },
+      {
+        "date": "2025-11-07",
+        "flights": 2,
+        "minutes": 28
+      },
+      {
+        "date": "2025-11-08",
+        "flights": 6,
+        "minutes": 114
+      },
+      {
+        "date": "2025-11-09",
+        "flights": 3,
+        "minutes": 66
+      },
+      {
+        "date": "2025-11-11",
+        "flights": 2,
+        "minutes": 38
+      },
+      {
+        "date": "2025-11-12",
+        "flights": 2,
+        "minutes": 22
+      },
+      {
+        "date": "2025-11-13",
+        "flights": 1,
+        "minutes": 17
+      },
+      {
+        "date": "2025-11-14",
+        "flights": 3,
+        "minutes": 66
+      },
+      {
+        "date": "2025-11-15",
+        "flights": 5,
+        "minutes": 65
+      },
+      {
+        "date": "2025-11-16",
+        "flights": 6,
+        "minutes": 90
+      },
+      {
+        "date": "2025-11-17",
+        "flights": 3,
+        "minutes": 36
+      },
+      {
+        "date": "2025-11-18",
+        "flights": 1,
+        "minutes": 13
+      },
+      {
+        "date": "2025-11-19",
+        "flights": 2,
+        "minutes": 22
+      },
+      {
+        "date": "2025-11-20",
+        "flights": 2,
+        "minutes": 24
+      },
+      {
+        "date": "2025-11-21",
+        "flights": 4,
+        "minutes": 44
+      },
+      {
+        "date": "2025-11-22",
+        "flights": 2,
+        "minutes": 44
+      },
+      {
+        "date": "2025-11-23",
+        "flights": 2,
+        "minutes": 36
+      },
+      {
+        "date": "2025-11-24",
+        "flights": 3,
+        "minutes": 54
+      },
+      {
+        "date": "2025-11-27",
+        "flights": 1,
+        "minutes": 9
+      },
+      {
+        "date": "2025-11-28",
+        "flights": 1,
+        "minutes": 12
+      },
+      {
+        "date": "2025-11-29",
+        "flights": 5,
+        "minutes": 60
+      },
+      {
+        "date": "2025-11-30",
+        "flights": 6,
+        "minutes": 114
+      },
+      {
+        "date": "2025-12-01",
+        "flights": 3,
+        "minutes": 27
+      },
+      {
+        "date": "2025-12-02",
+        "flights": 1,
+        "minutes": 15
+      },
+      {
+        "date": "2025-12-03",
+        "flights": 6,
+        "minutes": 132
+      },
+      {
+        "date": "2025-12-04",
+        "flights": 3,
+        "minutes": 54
+      },
+      {
+        "date": "2025-12-05",
+        "flights": 4,
+        "minutes": 76
+      },
+      {
+        "date": "2025-12-06",
+        "flights": 7,
+        "minutes": 63
+      },
+      {
+        "date": "2025-12-07",
+        "flights": 5,
+        "minutes": 70
+      },
+      {
+        "date": "2025-12-08",
+        "flights": 1,
+        "minutes": 8
+      },
+      {
+        "date": "2025-12-09",
+        "flights": 2,
+        "minutes": 16
+      },
+      {
+        "date": "2025-12-10",
+        "flights": 2,
+        "minutes": 22
+      },
+      {
+        "date": "2025-12-11",
+        "flights": 3,
+        "minutes": 30
+      },
+      {
+        "date": "2025-12-12",
+        "flights": 2,
+        "minutes": 42
+      },
+      {
+        "date": "2025-12-13",
+        "flights": 4,
+        "minutes": 80
+      },
+      {
+        "date": "2025-12-14",
+        "flights": 7,
+        "minutes": 63
+      },
+      {
+        "date": "2025-12-15",
+        "flights": 3,
+        "minutes": 57
+      },
+      {
+        "date": "2025-12-16",
+        "flights": 2,
+        "minutes": 14
+      },
+      {
+        "date": "2025-12-17",
+        "flights": 1,
+        "minutes": 20
+      },
+      {
+        "date": "2025-12-18",
+        "flights": 2,
+        "minutes": 16
+      },
+      {
+        "date": "2025-12-19",
+        "flights": 1,
+        "minutes": 20
+      },
+      {
+        "date": "2025-12-20",
+        "flights": 2,
+        "minutes": 28
+      },
+      {
+        "date": "2025-12-21",
+        "flights": 4,
+        "minutes": 60
+      },
+      {
+        "date": "2025-12-22",
+        "flights": 1,
+        "minutes": 11
+      },
+      {
+        "date": "2025-12-23",
+        "flights": 3,
+        "minutes": 30
+      },
+      {
+        "date": "2025-12-24",
+        "flights": 3,
+        "minutes": 33
+      },
+      {
+        "date": "2025-12-25",
+        "flights": 3,
+        "minutes": 36
+      },
+      {
+        "date": "2025-12-26",
+        "flights": 1,
+        "minutes": 18
+      },
+      {
+        "date": "2025-12-27",
+        "flights": 4,
+        "minutes": 32
+      },
+      {
+        "date": "2025-12-28",
+        "flights": 8,
+        "minutes": 168
+      },
+      {
+        "date": "2025-12-29",
+        "flights": 2,
+        "minutes": 38
+      },
+      {
+        "date": "2025-12-30",
+        "flights": 2,
+        "minutes": 40
+      },
+      {
+        "date": "2025-12-31",
+        "flights": 2,
+        "minutes": 20
+      },
+      {
+        "date": "2026-01-01",
+        "flights": 3,
+        "minutes": 24
+      },
+      {
+        "date": "2026-01-03",
+        "flights": 1,
+        "minutes": 20
+      },
+      {
+        "date": "2026-01-04",
+        "flights": 10,
+        "minutes": 130
+      },
+      {
+        "date": "2026-01-05",
+        "flights": 2,
+        "minutes": 42
+      },
+      {
+        "date": "2026-01-06",
+        "flights": 3,
+        "minutes": 54
+      },
+      {
+        "date": "2026-01-08",
+        "flights": 3,
+        "minutes": 60
+      },
+      {
+        "date": "2026-01-09",
+        "flights": 1,
+        "minutes": 12
+      },
+      {
+        "date": "2026-01-10",
+        "flights": 5,
+        "minutes": 100
+      },
+      {
+        "date": "2026-01-11",
+        "flights": 10,
+        "minutes": 160
+      },
+      {
+        "date": "2026-01-12",
+        "flights": 3,
+        "minutes": 45
+      },
+      {
+        "date": "2026-01-13",
+        "flights": 7,
+        "minutes": 140
+      },
+      {
+        "date": "2026-01-14",
+        "flights": 1,
+        "minutes": 18
+      },
+      {
+        "date": "2026-01-15",
+        "flights": 1,
+        "minutes": 16
+      },
+      {
+        "date": "2026-01-16",
+        "flights": 3,
+        "minutes": 63
+      },
+      {
+        "date": "2026-01-17",
+        "flights": 6,
+        "minutes": 96
+      },
+      {
+        "date": "2026-01-18",
+        "flights": 6,
+        "minutes": 66
+      },
+      {
+        "date": "2026-01-19",
+        "flights": 3,
+        "minutes": 30
+      },
+      {
+        "date": "2026-01-20",
+        "flights": 4,
+        "minutes": 52
+      },
+      {
+        "date": "2026-01-21",
+        "flights": 4,
+        "minutes": 28
+      },
+      {
+        "date": "2026-01-22",
+        "flights": 3,
+        "minutes": 63
+      },
+      {
+        "date": "2026-01-23",
+        "flights": 1,
+        "minutes": 9
+      },
+      {
+        "date": "2026-01-24",
+        "flights": 6,
+        "minutes": 108
+      },
+      {
+        "date": "2026-01-25",
+        "flights": 5,
+        "minutes": 45
+      },
+      {
+        "date": "2026-01-26",
+        "flights": 4,
+        "minutes": 40
+      },
+      {
+        "date": "2026-01-27",
+        "flights": 4,
+        "minutes": 84
+      },
+      {
+        "date": "2026-01-28",
+        "flights": 4,
+        "minutes": 32
+      },
+      {
+        "date": "2026-01-30",
+        "flights": 2,
+        "minutes": 30
+      },
+      {
+        "date": "2026-01-31",
+        "flights": 6,
+        "minutes": 42
+      },
+      {
+        "date": "2026-02-01",
+        "flights": 7,
+        "minutes": 140
+      },
+      {
+        "date": "2026-02-02",
+        "flights": 1,
+        "minutes": 19
+      },
+      {
+        "date": "2026-02-03",
+        "flights": 3,
+        "minutes": 30
+      },
+      {
+        "date": "2026-02-04",
+        "flights": 3,
+        "minutes": 27
+      },
+      {
+        "date": "2026-02-05",
+        "flights": 3,
+        "minutes": 60
+      },
+      {
+        "date": "2026-02-06",
+        "flights": 4,
+        "minutes": 92
+      },
+      {
+        "date": "2026-02-07",
+        "flights": 5,
+        "minutes": 105
+      },
+      {
+        "date": "2026-02-08",
+        "flights": 4,
+        "minutes": 84
+      },
+      {
+        "date": "2026-02-09",
+        "flights": 3,
+        "minutes": 57
+      },
+      {
+        "date": "2026-02-10",
+        "flights": 1,
+        "minutes": 11
+      },
+      {
+        "date": "2026-02-12",
+        "flights": 2,
+        "minutes": 40
+      },
+      {
+        "date": "2026-02-13",
+        "flights": 4,
+        "minutes": 60
+      },
+      {
+        "date": "2026-02-14",
+        "flights": 5,
+        "minutes": 35
+      },
+      {
+        "date": "2026-02-15",
+        "flights": 5,
+        "minutes": 100
+      },
+      {
+        "date": "2026-02-16",
+        "flights": 1,
+        "minutes": 16
+      },
+      {
+        "date": "2026-02-17",
+        "flights": 2,
+        "minutes": 18
+      },
+      {
+        "date": "2026-02-18",
+        "flights": 1,
+        "minutes": 7
+      },
+      {
+        "date": "2026-02-19",
+        "flights": 2,
+        "minutes": 42
+      },
+      {
+        "date": "2026-02-20",
+        "flights": 3,
+        "minutes": 69
+      },
+      {
+        "date": "2026-02-21",
+        "flights": 4,
+        "minutes": 88
+      },
+      {
+        "date": "2026-02-22",
+        "flights": 3,
+        "minutes": 33
+      },
+      {
+        "date": "2026-02-23",
+        "flights": 3,
+        "minutes": 66
+      },
+      {
+        "date": "2026-02-24",
+        "flights": 2,
+        "minutes": 30
+      },
+      {
+        "date": "2026-02-25",
+        "flights": 3,
+        "minutes": 63
+      },
+      {
+        "date": "2026-02-26",
+        "flights": 4,
+        "minutes": 64
+      },
+      {
+        "date": "2026-02-27",
+        "flights": 4,
+        "minutes": 84
+      },
+      {
+        "date": "2026-02-28",
+        "flights": 9,
+        "minutes": 135
+      },
+      {
+        "date": "2026-03-01",
+        "flights": 4,
+        "minutes": 48
+      },
+      {
+        "date": "2026-03-02",
+        "flights": 3,
+        "minutes": 48
+      },
+      {
+        "date": "2026-03-04",
+        "flights": 2,
+        "minutes": 34
+      },
+      {
+        "date": "2026-03-05",
+        "flights": 5,
+        "minutes": 70
+      },
+      {
+        "date": "2026-03-06",
+        "flights": 3,
+        "minutes": 21
+      },
+      {
+        "date": "2026-03-07",
+        "flights": 1,
+        "minutes": 8
+      },
+      {
+        "date": "2026-03-08",
+        "flights": 4,
+        "minutes": 40
+      },
+      {
+        "date": "2026-03-09",
+        "flights": 2,
+        "minutes": 38
+      },
+      {
+        "date": "2026-03-10",
+        "flights": 2,
+        "minutes": 34
+      },
+      {
+        "date": "2026-03-11",
+        "flights": 1,
+        "minutes": 18
+      },
+      {
+        "date": "2026-03-12",
+        "flights": 2,
+        "minutes": 26
+      },
+      {
+        "date": "2026-03-13",
+        "flights": 2,
+        "minutes": 18
+      },
+      {
+        "date": "2026-03-14",
+        "flights": 3,
+        "minutes": 27
+      },
+      {
+        "date": "2026-03-15",
+        "flights": 5,
+        "minutes": 40
+      },
+      {
+        "date": "2026-03-16",
+        "flights": 6,
+        "minutes": 84
+      },
+      {
+        "date": "2026-03-17",
+        "flights": 3,
+        "minutes": 66
+      },
+      {
+        "date": "2026-03-20",
+        "flights": 1,
+        "minutes": 11
+      },
+      {
+        "date": "2026-03-21",
+        "flights": 3,
+        "minutes": 21
+      },
+      {
+        "date": "2026-03-22",
+        "flights": 6,
+        "minutes": 78
+      },
+      {
+        "date": "2026-03-23",
+        "flights": 3,
+        "minutes": 66
+      },
+      {
+        "date": "2026-03-25",
+        "flights": 3,
+        "minutes": 42
+      },
+      {
+        "date": "2026-03-26",
+        "flights": 2,
+        "minutes": 36
+      },
+      {
+        "date": "2026-03-27",
+        "flights": 2,
+        "minutes": 24
+      },
+      {
+        "date": "2026-03-28",
+        "flights": 3,
+        "minutes": 48
+      },
+      {
+        "date": "2026-03-29",
+        "flights": 3,
+        "minutes": 60
+      },
+      {
+        "date": "2026-03-30",
+        "flights": 3,
+        "minutes": 66
+      },
+      {
+        "date": "2026-03-31",
+        "flights": 1,
+        "minutes": 9
+      },
+      {
+        "date": "2026-04-01",
+        "flights": 1,
+        "minutes": 18
+      },
+      {
+        "date": "2026-04-02",
+        "flights": 1,
+        "minutes": 10
+      },
+      {
+        "date": "2026-04-03",
+        "flights": 2,
+        "minutes": 16
+      },
+      {
+        "date": "2026-04-04",
+        "flights": 2,
+        "minutes": 30
+      },
+      {
+        "date": "2026-04-05",
+        "flights": 3,
+        "minutes": 51
+      },
+      {
+        "date": "2026-04-07",
+        "flights": 2,
+        "minutes": 26
+      },
+      {
+        "date": "2026-04-08",
+        "flights": 2,
+        "minutes": 18
+      },
+      {
+        "date": "2026-04-11",
+        "flights": 3,
+        "minutes": 45
+      },
+      {
+        "date": "2026-04-12",
+        "flights": 4,
+        "minutes": 84
+      },
+      {
+        "date": "2026-04-13",
+        "flights": 1,
+        "minutes": 10
+      },
+      {
+        "date": "2026-04-14",
+        "flights": 1,
+        "minutes": 11
+      },
+      {
+        "date": "2026-04-15",
+        "flights": 1,
+        "minutes": 12
+      },
+      {
+        "date": "2026-04-16",
+        "flights": 5,
+        "minutes": 100
+      },
+      {
+        "date": "2026-04-18",
+        "flights": 3,
+        "minutes": 30
+      },
+      {
+        "date": "2026-04-19",
+        "flights": 2,
+        "minutes": 32
+      },
+      {
+        "date": "2026-04-23",
+        "flights": 1,
+        "minutes": 8
+      },
+      {
+        "date": "2026-04-25",
+        "flights": 2,
+        "minutes": 24
+      },
+      {
+        "date": "2026-04-26",
+        "flights": 6,
+        "minutes": 48
+      },
+      {
+        "date": "2026-04-27",
+        "flights": 2,
+        "minutes": 18
+      },
+      {
+        "date": "2026-04-30",
+        "flights": 2,
+        "minutes": 36
+      },
+      {
+        "date": "2026-05-01",
+        "flights": 1,
+        "minutes": 8
+      },
+      {
+        "date": "2026-05-02",
+        "flights": 5,
+        "minutes": 45
+      },
+      {
+        "date": "2026-05-03",
+        "flights": 5,
+        "minutes": 90
+      },
+      {
+        "date": "2026-05-04",
+        "flights": 3,
+        "minutes": 66
+      },
+      {
+        "date": "2026-05-05",
+        "flights": 2,
+        "minutes": 38
+      },
+      {
+        "date": "2026-05-06",
+        "flights": 1,
+        "minutes": 11
+      },
+      {
+        "date": "2026-05-07",
+        "flights": 3,
+        "minutes": 63
+      },
+      {
+        "date": "2026-05-08",
+        "flights": 1,
+        "minutes": 20
+      },
+      {
+        "date": "2026-05-09",
+        "flights": 4,
+        "minutes": 72
+      },
+      {
+        "date": "2026-05-10",
+        "flights": 1,
+        "minutes": 19
+      },
+      {
+        "date": "2026-05-11",
+        "flights": 4,
+        "minutes": 76
+      },
+      {
+        "date": "2026-05-12",
+        "flights": 1,
+        "minutes": 11
+      },
+      {
+        "date": "2026-05-13",
+        "flights": 2,
+        "minutes": 44
+      },
+      {
+        "date": "2026-05-14",
+        "flights": 2,
+        "minutes": 16
+      },
+      {
+        "date": "2026-05-15",
+        "flights": 2,
+        "minutes": 38
+      },
+      {
+        "date": "2026-05-16",
+        "flights": 3,
+        "minutes": 33
+      },
+      {
+        "date": "2026-05-17",
+        "flights": 3,
+        "minutes": 51
+      },
+      {
+        "date": "2026-05-18",
+        "flights": 2,
+        "minutes": 44
+      },
+      {
+        "date": "2026-05-20",
+        "flights": 1,
+        "minutes": 15
+      },
+      {
+        "date": "2026-05-21",
+        "flights": 2,
+        "minutes": 38
+      },
+      {
+        "date": "2026-05-22",
+        "flights": 3,
+        "minutes": 66
+      },
+      {
+        "date": "2026-05-23",
+        "flights": 2,
+        "minutes": 38
+      },
+      {
+        "date": "2026-05-24",
+        "flights": 3,
+        "minutes": 21
+      },
+      {
+        "date": "2026-05-25",
+        "flights": 2,
+        "minutes": 44
+      },
+      {
+        "date": "2026-05-26",
+        "flights": 1,
+        "minutes": 19
+      },
+      {
+        "date": "2026-05-28",
+        "flights": 2,
+        "minutes": 16
+      },
+      {
+        "date": "2026-05-30",
+        "flights": 2,
+        "minutes": 18
+      },
+      {
+        "date": "2026-05-31",
+        "flights": 6,
+        "minutes": 84
+      },
+      {
+        "date": "2026-06-01",
+        "flights": 1,
+        "minutes": 17
+      },
+      {
+        "date": "2026-06-02",
+        "flights": 2,
+        "minutes": 24
+      },
+      {
+        "date": "2026-06-03",
+        "flights": 3,
+        "minutes": 36
+      },
+      {
+        "date": "2026-06-04",
+        "flights": 3,
+        "minutes": 54
+      },
+      {
+        "date": "2026-06-05",
+        "flights": 2,
+        "minutes": 42
+      },
+      {
+        "date": "2026-06-06",
+        "flights": 3,
+        "minutes": 54
+      },
+      {
+        "date": "2026-06-07",
+        "flights": 7,
+        "minutes": 126
+      },
+      {
+        "date": "2026-06-08",
+        "flights": 3,
+        "minutes": 48
+      },
+      {
+        "date": "2026-06-09",
+        "flights": 2,
+        "minutes": 14
+      },
+      {
+        "date": "2026-06-10",
+        "flights": 2,
+        "minutes": 36
+      },
+      {
+        "date": "2026-06-11",
+        "flights": 6,
+        "minutes": 54
+      },
+      {
+        "date": "2026-06-13",
+        "flights": 5,
+        "minutes": 100
+      },
+      {
+        "date": "2026-06-14",
+        "flights": 5,
+        "minutes": 100
+      },
+      {
+        "date": "2026-06-15",
+        "flights": 3,
+        "minutes": 63
+      },
+      {
+        "date": "2026-06-16",
+        "flights": 2,
+        "minutes": 26
+      },
+      {
+        "date": "2026-06-17",
+        "flights": 5,
+        "minutes": 115
+      },
+      {
+        "date": "2026-06-18",
+        "flights": 6,
+        "minutes": 60
+      },
+      {
+        "date": "2026-06-19",
+        "flights": 2,
+        "minutes": 38
+      },
+      {
+        "date": "2026-06-20",
+        "flights": 5,
+        "minutes": 95
+      },
+      {
+        "date": "2026-06-21",
+        "flights": 6,
+        "minutes": 108
+      },
+      {
+        "date": "2026-06-22",
+        "flights": 2,
+        "minutes": 28
+      },
+      {
+        "date": "2026-06-23",
+        "flights": 2,
+        "minutes": 32
+      },
+      {
+        "date": "2026-06-25",
+        "flights": 2,
+        "minutes": 36
+      },
+      {
+        "date": "2026-06-26",
+        "flights": 2,
+        "minutes": 40
+      },
+      {
+        "date": "2026-06-27",
+        "flights": 6,
+        "minutes": 90
+      },
+      {
+        "date": "2026-06-28",
+        "flights": 5,
+        "minutes": 35
+      },
+      {
+        "date": "2026-06-29",
+        "flights": 4,
+        "minutes": 72
+      },
+      {
+        "date": "2026-06-30",
+        "flights": 5,
+        "minutes": 105
+      },
+      {
+        "date": "2026-07-01",
+        "flights": 2,
+        "minutes": 18
+      },
+      {
+        "date": "2026-07-02",
+        "flights": 1,
+        "minutes": 12
+      },
+      {
+        "date": "2026-07-03",
+        "flights": 1,
+        "minutes": 15
+      },
+      {
+        "date": "2026-07-04",
+        "flights": 3,
+        "minutes": 54
+      },
+      {
+        "date": "2026-07-05",
+        "flights": 5,
+        "minutes": 35
+      },
+      {
+        "date": "2026-07-06",
+        "flights": 6,
+        "minutes": 84
+      },
+      {
+        "date": "2026-07-07",
+        "flights": 4,
+        "minutes": 36
+      },
+      {
+        "date": "2026-07-08",
+        "flights": 2,
+        "minutes": 38
+      },
+      {
+        "date": "2026-07-09",
+        "flights": 4,
+        "minutes": 68
+      },
+      {
+        "date": "2026-07-10",
+        "flights": 2,
+        "minutes": 40
+      },
+      {
+        "date": "2026-07-11",
+        "flights": 5,
+        "minutes": 35
+      },
+      {
+        "date": "2026-07-12",
+        "flights": 6,
+        "minutes": 120
+      },
+      {
+        "date": "2026-07-13",
+        "flights": 4,
+        "minutes": 80
+      },
+      {
+        "date": "2026-07-14",
+        "flights": 8,
+        "minutes": 144
+      },
+      {
+        "date": "2026-07-15",
+        "flights": 2,
+        "minutes": 26
+      },
+      {
+        "date": "2026-07-16",
+        "flights": 3,
+        "minutes": 63
+      },
+      {
+        "date": "2026-07-17",
+        "flights": 2,
+        "minutes": 34
+      },
+      {
+        "date": "2026-07-18",
+        "flights": 7,
+        "minutes": 56
+      },
+      {
+        "date": "2026-07-19",
+        "flights": 10,
+        "minutes": 110
+      },
+      {
+        "date": "2026-07-20",
+        "flights": 4,
+        "minutes": 60
+      },
+      {
+        "date": "2026-07-21",
+        "flights": 2,
+        "minutes": 18
+      },
+      {
+        "date": "2026-07-22",
+        "flights": 2,
+        "minutes": 22
+      },
+      {
+        "date": "2026-07-23",
+        "flights": 5,
+        "minutes": 80
+      },
+      {
+        "date": "2026-07-24",
+        "flights": 3,
+        "minutes": 66
+      },
+      {
+        "date": "2026-07-25",
+        "flights": 6,
+        "minutes": 90
+      },
+      {
+        "date": "2026-07-26",
+        "flights": 7,
+        "minutes": 140
+      },
+      {
+        "date": "2026-07-27",
+        "flights": 3,
+        "minutes": 60
+      },
+      {
+        "date": "2026-07-28",
+        "flights": 5,
+        "minutes": 80
+      },
+      {
+        "date": "2026-07-29",
+        "flights": 2,
+        "minutes": 28
+      },
+      {
+        "date": "2026-07-30",
+        "flights": 1,
+        "minutes": 21
+      },
+      {
+        "date": "2026-07-31",
+        "flights": 2,
+        "minutes": 36
+      },
+      {
+        "date": "2026-08-01",
+        "flights": 9,
+        "minutes": 144
+      },
+      {
+        "date": "2026-08-02",
+        "flights": 4,
+        "minutes": 68
+      },
+      {
+        "date": "2026-08-03",
+        "flights": 1,
+        "minutes": 9
+      },
+      {
+        "date": "2026-08-04",
+        "flights": 4,
+        "minutes": 48
+      },
+      {
+        "date": "2026-08-05",
+        "flights": 1,
+        "minutes": 11
+      },
+      {
+        "date": "2026-08-06",
+        "flights": 2,
+        "minutes": 44
+      },
+      {
+        "date": "2026-08-07",
+        "flights": 5,
+        "minutes": 80
+      },
+      {
+        "date": "2026-08-08",
+        "flights": 10,
+        "minutes": 110
+      },
+      {
+        "date": "2026-08-09",
+        "flights": 5,
+        "minutes": 95
+      },
+      {
+        "date": "2026-08-10",
+        "flights": 1,
+        "minutes": 19
+      },
+      {
+        "date": "2026-08-11",
+        "flights": 2,
+        "minutes": 22
+      },
+      {
+        "date": "2026-08-12",
+        "flights": 4,
+        "minutes": 64
+      },
+      {
+        "date": "2026-08-13",
+        "flights": 3,
+        "minutes": 57
+      },
+      {
+        "date": "2026-08-14",
+        "flights": 2,
+        "minutes": 34
+      },
+      {
+        "date": "2026-08-15",
+        "flights": 3,
+        "minutes": 63
+      },
+      {
+        "date": "2026-08-16",
+        "flights": 7,
+        "minutes": 91
+      },
+      {
+        "date": "2026-08-17",
+        "flights": 4,
+        "minutes": 48
+      },
+      {
+        "date": "2026-08-18",
+        "flights": 2,
+        "minutes": 20
+      },
+      {
+        "date": "2026-08-19",
+        "flights": 3,
+        "minutes": 51
+      },
+      {
+        "date": "2026-08-21",
+        "flights": 3,
+        "minutes": 45
+      },
+      {
+        "date": "2026-08-22",
+        "flights": 5,
+        "minutes": 35
+      },
+      {
+        "date": "2026-08-23",
+        "flights": 3,
+        "minutes": 27
+      },
+      {
+        "date": "2026-08-24",
+        "flights": 1,
+        "minutes": 8
+      },
+      {
+        "date": "2026-08-25",
+        "flights": 3,
+        "minutes": 27
+      },
+      {
+        "date": "2026-08-26",
+        "flights": 2,
+        "minutes": 16
+      },
+      {
+        "date": "2026-08-27",
+        "flights": 4,
+        "minutes": 80
+      },
+      {
+        "date": "2026-08-28",
+        "flights": 2,
+        "minutes": 44
+      },
+      {
+        "date": "2026-08-29",
+        "flights": 2,
+        "minutes": 46
+      },
+      {
+        "date": "2026-08-30",
+        "flights": 7,
+        "minutes": 63
+      },
+      {
+        "date": "2026-08-31",
+        "flights": 1,
+        "minutes": 9
+      },
+      {
+        "date": "2026-09-01",
+        "flights": 2,
+        "minutes": 28
+      },
+      {
+        "date": "2026-09-02",
+        "flights": 4,
+        "minutes": 44
+      },
+      {
+        "date": "2026-09-04",
+        "flights": 2,
+        "minutes": 28
+      },
+      {
+        "date": "2026-09-05",
+        "flights": 1,
+        "minutes": 15
+      },
+      {
+        "date": "2026-09-06",
+        "flights": 3,
+        "minutes": 48
+      },
+      {
+        "date": "2026-09-07",
+        "flights": 2,
+        "minutes": 44
+      },
+      {
+        "date": "2026-09-08",
+        "flights": 1,
+        "minutes": 19
+      }
+    ],
+    "by_month": [
+      {
+        "month": "2025-09-01",
+        "flights": 42,
+        "minutes": 637
+      },
+      {
+        "month": "2025-10-01",
+        "flights": 53,
+        "minutes": 798
+      },
+      {
+        "month": "2025-11-01",
+        "flights": 76,
+        "minutes": 1214
+      },
+      {
+        "month": "2025-12-01",
+        "flights": 94,
+        "minutes": 1339
+      },
+      {
+        "month": "2026-01-01",
+        "flights": 111,
+        "minutes": 1609
+      },
+      {
+        "month": "2026-02-01",
+        "flights": 91,
+        "minutes": 1575
+      },
+      {
+        "month": "2026-03-01",
+        "flights": 78,
+        "minutes": 1081
+      },
+      {
+        "month": "2026-04-01",
+        "flights": 46,
+        "minutes": 627
+      },
+      {
+        "month": "2026-05-01",
+        "flights": 69,
+        "minutes": 1104
+      },
+      {
+        "month": "2026-06-01",
+        "flights": 101,
+        "minutes": 1648
+      },
+      {
+        "month": "2026-07-01",
+        "flights": 119,
+        "minutes": 1769
+      },
+      {
+        "month": "2026-08-01",
+        "flights": 105,
+        "minutes": 1478
+      },
+      {
+        "month": "2026-09-01",
+        "flights": 15,
+        "minutes": 226
+      }
+    ]
+  },
+  "by_aircraft": [
+    {
+      "equipment_id": "00000000-0000-4000-8000-000000000101",
+      "name": "DJI Mini 3 Pro",
+      "serial": "1581F5FKD2350053",
+      "category": "DRONE_STAB",
+      "flights": 512,
+      "minutes": 7553,
+      "last_flown_on": "2026-09-07"
+    },
+    {
+      "equipment_id": "00000000-0000-4000-8000-000000000102",
+      "name": "DJI Air 3",
+      "serial": "1581F5FKD2350054",
+      "category": "DRONE_STAB",
+      "flights": 331,
+      "minutes": 4985,
+      "last_flown_on": "2026-08-30"
+    },
+    {
+      "equipment_id": "00000000-0000-4000-8000-000000000103",
+      "name": "DJI Avata 2",
+      "serial": "1581F5FKD2350055",
+      "category": "DRONE_FPV",
+      "flights": 118,
+      "minutes": 1813,
+      "last_flown_on": "2026-07-14"
+    },
+    {
+      "equipment_id": "00000000-0000-4000-8000-0000000001ff",
+      "name": "Sin emparejar",
+      "serial": null,
+      "category": "DRONE_STAB",
+      "flights": 39,
+      "minutes": 755,
+      "last_flown_on": "2026-06-02"
+    }
+  ],
+  "aircraft_omitted": 0,
+  "by_battery": [
+    {
+      "battery_sn": "4TAA2CE001R7HL",
+      "equipment_id": "00000000-0000-4000-8000-000000000201",
+      "name": "DJI Intelligent Flight Battery",
+      "flights": 238,
+      "minutes": 2980,
+      "last_flown_on": "2026-09-07"
+    },
+    {
+      "battery_sn": "4TAA2CE001R7JM",
+      "equipment_id": "00000000-0000-4000-8000-000000000202",
+      "name": "DJI Intelligent Flight Battery",
+      "flights": 205,
+      "minutes": 2610,
+      "last_flown_on": "2026-09-02"
+    },
+    {
+      "battery_sn": "4TAA2CE001R8QT",
+      "equipment_id": "00000000-0000-4000-8000-000000000203",
+      "name": "DJI Battery Plus",
+      "flights": 181,
+      "minutes": 2455,
+      "last_flown_on": "2026-08-21"
+    },
+    {
+      "battery_sn": "4TAA2CE001R9ZZ",
+      "equipment_id": null,
+      "name": null,
+      "flights": 96,
+      "minutes": 1180,
+      "last_flown_on": "2026-08-04"
+    },
+    {
+      "battery_sn": "5MAB1DF002K4PP",
+      "equipment_id": "00000000-0000-4000-8000-000000000204",
+      "name": "DJI Avata Battery",
+      "flights": 74,
+      "minutes": 640,
+      "last_flown_on": "2026-07-14"
+    }
+  ],
+  "batteries_omitted": 0,
+  "by_duration": [
+    {
+      "band": "UNDER_5",
+      "flights": 121
+    },
+    {
+      "band": "FROM_5_TO_10",
+      "flights": 268
+    },
+    {
+      "band": "FROM_10_TO_20",
+      "flights": 495
+    },
+    {
+      "band": "OVER_20",
+      "flights": 116
+    }
+  ],
+  "by_hour": [
+    {
+      "hour": 0,
+      "flights": 0
+    },
+    {
+      "hour": 1,
+      "flights": 0
+    },
+    {
+      "hour": 2,
+      "flights": 0
+    },
+    {
+      "hour": 3,
+      "flights": 0
+    },
+    {
+      "hour": 4,
+      "flights": 0
+    },
+    {
+      "hour": 5,
+      "flights": 0
+    },
+    {
+      "hour": 6,
+      "flights": 0
+    },
+    {
+      "hour": 7,
+      "flights": 18
+    },
+    {
+      "hour": 8,
+      "flights": 61
+    },
+    {
+      "hour": 9,
+      "flights": 104
+    },
+    {
+      "hour": 10,
+      "flights": 121
+    },
+    {
+      "hour": 11,
+      "flights": 108
+    },
+    {
+      "hour": 12,
+      "flights": 74
+    },
+    {
+      "hour": 13,
+      "flights": 41
+    },
+    {
+      "hour": 14,
+      "flights": 33
+    },
+    {
+      "hour": 15,
+      "flights": 62
+    },
+    {
+      "hour": 16,
+      "flights": 96
+    },
+    {
+      "hour": 17,
+      "flights": 112
+    },
+    {
+      "hour": 18,
+      "flights": 88
+    },
+    {
+      "hour": 19,
+      "flights": 54
+    },
+    {
+      "hour": 20,
+      "flights": 21
+    },
+    {
+      "hour": 21,
+      "flights": 7
+    },
+    {
+      "hour": 22,
+      "flights": 0
+    },
+    {
+      "hour": 23,
+      "flights": 0
+    }
+  ],
+  "home_cells": [
+    {
+      "lat": 43.516,
+      "lon": -3.7058,
+      "flights": 17,
+      "from_track": 0,
+      "from_place": 17
+    },
+    {
+      "lat": 43.48,
+      "lon": -3.7678,
+      "flights": 9,
+      "from_track": 9,
+      "from_place": 0
+    },
+    {
+      "lat": 43.435,
+      "lon": -3.805,
+      "flights": 19,
+      "from_track": 19,
+      "from_place": 0
+    },
+    {
+      "lat": 43.48,
+      "lon": -3.8422,
+      "flights": 3,
+      "from_track": 0,
+      "from_place": 3
+    },
+    {
+      "lat": 43.444,
+      "lon": -3.9042,
+      "flights": 23,
+      "from_track": 23,
+      "from_place": 0
+    },
+    {
+      "lat": 43.489,
+      "lon": -3.8918,
+      "flights": 2,
+      "from_track": 2,
+      "from_place": 0
+    },
+    {
+      "lat": 43.48,
+      "lon": -3.743,
+      "flights": 21,
+      "from_track": 0,
+      "from_place": 21
+    },
+    {
+      "lat": 43.444,
+      "lon": -3.8298,
+      "flights": 9,
+      "from_track": 9,
+      "from_place": 0
+    },
+    {
+      "lat": 43.426,
+      "lon": -3.743,
+      "flights": 9,
+      "from_track": 9,
+      "from_place": 0
+    },
+    {
+      "lat": 43.426,
+      "lon": -3.743,
+      "flights": 18,
+      "from_track": 0,
+      "from_place": 18
+    },
+    {
+      "lat": 43.507,
+      "lon": -3.6934,
+      "flights": 19,
+      "from_track": 19,
+      "from_place": 0
+    },
+    {
+      "lat": 43.399,
+      "lon": -3.7306,
+      "flights": 21,
+      "from_track": 21,
+      "from_place": 0
+    },
+    {
+      "lat": 43.399,
+      "lon": -3.743,
+      "flights": 21,
+      "from_track": 0,
+      "from_place": 21
+    },
+    {
+      "lat": 43.516,
+      "lon": -3.8298,
+      "flights": 11,
+      "from_track": 11,
+      "from_place": 0
+    },
+    {
+      "lat": 43.444,
+      "lon": -3.8422,
+      "flights": 22,
+      "from_track": 22,
+      "from_place": 0
+    },
+    {
+      "lat": 43.399,
+      "lon": -3.8422,
+      "flights": 18,
+      "from_track": 0,
+      "from_place": 18
+    },
+    {
+      "lat": 43.444,
+      "lon": -3.7306,
+      "flights": 22,
+      "from_track": 22,
+      "from_place": 0
+    },
+    {
+      "lat": 43.399,
+      "lon": -3.7554,
+      "flights": 8,
+      "from_track": 8,
+      "from_place": 0
+    },
+    {
+      "lat": 43.381,
+      "lon": -3.7678,
+      "flights": 6,
+      "from_track": 0,
+      "from_place": 6
+    },
+    {
+      "lat": 43.471,
+      "lon": -3.7926,
+      "flights": 1,
+      "from_track": 1,
+      "from_place": 0
+    },
+    {
+      "lat": 43.444,
+      "lon": -3.867,
+      "flights": 15,
+      "from_track": 15,
+      "from_place": 0
+    },
+    {
+      "lat": 43.426,
+      "lon": -3.9166,
+      "flights": 10,
+      "from_track": 0,
+      "from_place": 10
+    },
+    {
+      "lat": 43.426,
+      "lon": -3.805,
+      "flights": 13,
+      "from_track": 13,
+      "from_place": 0
+    },
+    {
+      "lat": 43.516,
+      "lon": -3.7306,
+      "flights": 13,
+      "from_track": 13,
+      "from_place": 0
+    },
+    {
+      "lat": 43.48,
+      "lon": -3.7058,
+      "flights": 9,
+      "from_track": 0,
+      "from_place": 9
+    },
+    {
+      "lat": 43.462,
+      "lon": -3.8422,
+      "flights": 1,
+      "from_track": 1,
+      "from_place": 0
+    },
+    {
+      "lat": 43.392,
+      "lon": -3.5367,
+      "flights": 20,
+      "from_track": 20,
+      "from_place": 0
+    },
+    {
+      "lat": 43.419,
+      "lon": -3.3757,
+      "flights": 12,
+      "from_track": 0,
+      "from_place": 12
+    },
+    {
+      "lat": 43.419,
+      "lon": -3.4624,
+      "flights": 5,
+      "from_track": 5,
+      "from_place": 0
+    },
+    {
+      "lat": 43.392,
+      "lon": -3.3757,
+      "flights": 22,
+      "from_track": 22,
+      "from_place": 0
+    },
+    {
+      "lat": 43.32,
+      "lon": -3.3881,
+      "flights": 9,
+      "from_track": 0,
+      "from_place": 9
+    },
+    {
+      "lat": 43.401,
+      "lon": -3.45,
+      "flights": 8,
+      "from_track": 8,
+      "from_place": 0
+    },
+    {
+      "lat": 43.338,
+      "lon": -3.4252,
+      "flights": 21,
+      "from_track": 21,
+      "from_place": 0
+    },
+    {
+      "lat": 43.41,
+      "lon": -3.4376,
+      "flights": 12,
+      "from_track": 0,
+      "from_place": 12
+    },
+    {
+      "lat": 43.32,
+      "lon": -3.3509,
+      "flights": 3,
+      "from_track": 3,
+      "from_place": 0
+    },
+    {
+      "lat": 43.401,
+      "lon": -3.4872,
+      "flights": 5,
+      "from_track": 5,
+      "from_place": 0
+    },
+    {
+      "lat": 43.374,
+      "lon": -3.4995,
+      "flights": 7,
+      "from_track": 0,
+      "from_place": 7
+    },
+    {
+      "lat": 43.383,
+      "lon": -3.4376,
+      "flights": 8,
+      "from_track": 8,
+      "from_place": 0
+    },
+    {
+      "lat": 43.338,
+      "lon": -3.4252,
+      "flights": 13,
+      "from_track": 13,
+      "from_place": 0
+    },
+    {
+      "lat": 43.311,
+      "lon": -3.5367,
+      "flights": 19,
+      "from_track": 0,
+      "from_place": 19
+    },
+    {
+      "lat": 43.32,
+      "lon": -3.4995,
+      "flights": 9,
+      "from_track": 9,
+      "from_place": 0
+    },
+    {
+      "lat": 43.437,
+      "lon": -3.4995,
+      "flights": 7,
+      "from_track": 7,
+      "from_place": 0
+    },
+    {
+      "lat": 43.275,
+      "lon": -4.1119,
+      "flights": 19,
+      "from_track": 0,
+      "from_place": 19
+    },
+    {
+      "lat": 43.257,
+      "lon": -4.0871,
+      "flights": 15,
+      "from_track": 15,
+      "from_place": 0
+    },
+    {
+      "lat": 43.365,
+      "lon": -3.9387,
+      "flights": 11,
+      "from_track": 11,
+      "from_place": 0
+    },
+    {
+      "lat": 43.356,
+      "lon": -4.1242,
+      "flights": 22,
+      "from_track": 0,
+      "from_place": 22
+    },
+    {
+      "lat": 43.275,
+      "lon": -3.951,
+      "flights": 3,
+      "from_track": 3,
+      "from_place": 0
+    },
+    {
+      "lat": 43.275,
+      "lon": -4.0005,
+      "flights": 11,
+      "from_track": 11,
+      "from_place": 0
+    },
+    {
+      "lat": 43.248,
+      "lon": -4.0129,
+      "flights": 2,
+      "from_track": 0,
+      "from_place": 2
+    },
+    {
+      "lat": 43.257,
+      "lon": -4.0376,
+      "flights": 11,
+      "from_track": 11,
+      "from_place": 0
+    },
+    {
+      "lat": 43.293,
+      "lon": -4.0376,
+      "flights": 22,
+      "from_track": 22,
+      "from_place": 0
+    },
+    {
+      "lat": 43.32,
+      "lon": -4.0129,
+      "flights": 6,
+      "from_track": 0,
+      "from_place": 6
+    },
+    {
+      "lat": 43.257,
+      "lon": -3.9758,
+      "flights": 6,
+      "from_track": 6,
+      "from_place": 0
+    },
+    {
+      "lat": 43.302,
+      "lon": -4.0624,
+      "flights": 12,
+      "from_track": 12,
+      "from_place": 0
+    },
+    {
+      "lat": 40.39,
+      "lon": -3.5966,
+      "flights": 16,
+      "from_track": 0,
+      "from_place": 16
+    },
+    {
+      "lat": 40.372,
+      "lon": -3.7503,
+      "flights": 12,
+      "from_track": 12,
+      "from_place": 0
+    },
+    {
+      "lat": 40.408,
+      "lon": -3.6203,
+      "flights": 16,
+      "from_track": 16,
+      "from_place": 0
+    },
+    {
+      "lat": 40.489,
+      "lon": -3.7976,
+      "flights": 4,
+      "from_track": 0,
+      "from_place": 4
+    },
+    {
+      "lat": 40.462,
+      "lon": -3.7385,
+      "flights": 6,
+      "from_track": 6,
+      "from_place": 0
+    },
+    {
+      "lat": 40.363,
+      "lon": -3.7976,
+      "flights": 7,
+      "from_track": 7,
+      "from_place": 0
+    },
+    {
+      "lat": 40.354,
+      "lon": -3.8094,
+      "flights": 11,
+      "from_track": 0,
+      "from_place": 11
+    },
+    {
+      "lat": 40.399,
+      "lon": -3.6557,
+      "flights": 6,
+      "from_track": 6,
+      "from_place": 0
+    },
+    {
+      "lat": 40.354,
+      "lon": -3.7148,
+      "flights": 7,
+      "from_track": 7,
+      "from_place": 0
+    },
+    {
+      "lat": 40.381,
+      "lon": -3.7857,
+      "flights": 9,
+      "from_track": 0,
+      "from_place": 9
+    },
+    {
+      "lat": 40.381,
+      "lon": -3.6321,
+      "flights": 13,
+      "from_track": 13,
+      "from_place": 0
+    },
+    {
+      "lat": 40.372,
+      "lon": -3.7148,
+      "flights": 13,
+      "from_track": 13,
+      "from_place": 0
+    },
+    {
+      "lat": 42.778,
+      "lon": -2.6309,
+      "flights": 2,
+      "from_track": 0,
+      "from_place": 2
+    },
+    {
+      "lat": 42.877,
+      "lon": -2.7414,
+      "flights": 18,
+      "from_track": 18,
+      "from_place": 0
+    },
+    {
+      "lat": 42.913,
+      "lon": -2.68,
+      "flights": 12,
+      "from_track": 12,
+      "from_place": 0
+    },
+    {
+      "lat": 42.859,
+      "lon": -2.6554,
+      "flights": 13,
+      "from_track": 0,
+      "from_place": 13
+    },
+    {
+      "lat": 42.922,
+      "lon": -2.6186,
+      "flights": 14,
+      "from_track": 14,
+      "from_place": 0
+    },
+    {
+      "lat": 42.778,
+      "lon": -2.6432,
+      "flights": 8,
+      "from_track": 8,
+      "from_place": 0
+    },
+    {
+      "lat": 42.904,
+      "lon": -2.6309,
+      "flights": 6,
+      "from_track": 0,
+      "from_place": 6
+    },
+    {
+      "lat": 42.877,
+      "lon": -2.7168,
+      "flights": 15,
+      "from_track": 15,
+      "from_place": 0
+    },
+    {
+      "lat": 42.769,
+      "lon": -2.5818,
+      "flights": 2,
+      "from_track": 2,
+      "from_place": 0
+    },
+    {
+      "lat": 37.216,
+      "lon": -3.5322,
+      "flights": 2,
+      "from_track": 0,
+      "from_place": 2
+    },
+    {
+      "lat": 37.261,
+      "lon": -3.6904,
+      "flights": 2,
+      "from_track": 2,
+      "from_place": 0
+    },
+    {
+      "lat": 37.198,
+      "lon": -3.5322,
+      "flights": 5,
+      "from_track": 5,
+      "from_place": 0
+    },
+    {
+      "lat": 37.126,
+      "lon": -3.6791,
+      "flights": 5,
+      "from_track": 0,
+      "from_place": 5
+    },
+    {
+      "lat": 37.198,
+      "lon": -3.5548,
+      "flights": 10,
+      "from_track": 10,
+      "from_place": 0
+    },
+    {
+      "lat": 37.153,
+      "lon": -3.6904,
+      "flights": 19,
+      "from_track": 19,
+      "from_place": 0
+    },
+    {
+      "lat": 37.108,
+      "lon": -3.5209,
+      "flights": 1,
+      "from_track": 0,
+      "from_place": 1
+    },
+    {
+      "lat": 37.171,
+      "lon": -3.5548,
+      "flights": 15,
+      "from_track": 15,
+      "from_place": 0
+    },
+    {
+      "lat": 37.252,
+      "lon": -3.5548,
+      "flights": 11,
+      "from_track": 11,
+      "from_place": 0
+    },
+    {
+      "lat": 41.453,
+      "lon": 2.242,
+      "flights": 15,
+      "from_track": 0,
+      "from_place": 15
+    },
+    {
+      "lat": 41.318,
+      "lon": 2.074,
+      "flights": 6,
+      "from_track": 6,
+      "from_place": 0
+    },
+    {
+      "lat": 41.399,
+      "lon": 2.23,
+      "flights": 1,
+      "from_track": 1,
+      "from_place": 0
+    },
+    {
+      "lat": 41.417,
+      "lon": 2.23,
+      "flights": 11,
+      "from_track": 0,
+      "from_place": 11
+    },
+    {
+      "lat": 41.444,
+      "lon": 2.17,
+      "flights": 22,
+      "from_track": 22,
+      "from_place": 0
+    },
+    {
+      "lat": 41.39,
+      "lon": 2.134,
+      "flights": 5,
+      "from_track": 5,
+      "from_place": 0
+    }
+  ],
+  "cells_omitted": 0,
+  "top_longest": [
+    {
+      "id": "00000000-0000-4000-8000-000000000301",
+      "name": "Faro de Cabo Mayor",
+      "flown_on": "2026-06-21",
+      "duration_min": 41,
+      "distance_from_home_m": 1402,
+      "has_telemetry": true
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000302",
+      "name": "2026-05-02",
+      "flown_on": "2026-05-02",
+      "duration_min": 38,
+      "distance_from_home_m": 1188,
+      "has_telemetry": true
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000303",
+      "name": "2026-08-14",
+      "flown_on": "2026-08-14",
+      "duration_min": 36,
+      "distance_from_home_m": 990,
+      "has_telemetry": true
+    }
+  ],
+  "top_farthest": [
+    {
+      "id": "00000000-0000-4000-8000-000000000304",
+      "name": "Dunas de Liencres",
+      "flown_on": "2026-07-09",
+      "duration_min": 22,
+      "distance_from_home_m": 1842,
+      "has_telemetry": true
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000305",
+      "name": "2026-04-27",
+      "flown_on": "2026-04-27",
+      "duration_min": 19,
+      "distance_from_home_m": 1611,
+      "has_telemetry": true
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000306",
+      "name": "2026-09-01",
+      "flown_on": "2026-09-01",
+      "duration_min": 24,
+      "distance_from_home_m": 1544,
+      "has_telemetry": true
+    }
+  ],
+  "by_pilot": [
+    {
+      "pilot_name": "Lucía Ortega",
+      "crew_member_id": "00000000-0000-4000-8000-000000000401",
+      "flights_30": 64,
+      "minutes_30": 968,
+      "flights_90": 196,
+      "minutes_90": 2954,
+      "flights_365": 812,
+      "minutes_365": 12235
+    },
+    {
+      "pilot_name": "Nerea Sanz",
+      "crew_member_id": null,
+      "flights_30": 12,
+      "minutes_30": 181,
+      "flights_90": 41,
+      "minutes_90": 615,
+      "flights_365": 188,
+      "minutes_365": 2870
+    }
+  ],
+  "pilots_omitted": 0
+}

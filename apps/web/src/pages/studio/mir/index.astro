@@ -1,0 +1,685 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Kicker from '@/components/Kicker.astro';
+import Studio from '@/layouts/Studio.astro';
+import { api, type Tenant } from '@/lib/api';
+import { EXTENSION_URL } from '@/lib/config';
+import { formatDate } from '@/lib/dates';
+import { errorMessage, keepCurrentOption, optStr, str } from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+import { type MissingField, mirFieldLabel, missingFields } from '@/lib/mir';
+
+/**
+ * `/studio/mir` — everything needed to communicate a flight to the Ministerio
+ * del Interior, on a single screen.
+ *
+ * ## Why it left Ajustes, and why afterwards it left the menu too
+ *
+ * The operator and pilot data lived as the seventh section of
+ * `/studio/ajustes`, between the billing plan and the custom-domain block
+ * (which is no longer there: it was withdrawn with issue #157). Nobody
+ * looks for the MIR procedure there: Ajustes is «cosas de la organización que se
+ * tocan una vez», and this is a tool that gets opened every time an operation
+ * has to be communicated. That is still true.
+ *
+ * What was half done was the rescue: it moved to the account menu, next to
+ * «Tu cuenta», which is the drawer next door and is still an account drawer.
+ * **Since 2026-08-11 it lives in the row, under Cumplimiento**, between Documentos
+ * and Normativa — with the other papers that get filed, which is where whoever
+ * has a flight to communicate looks for it. The rule that threw it out is written
+ * in `components/layout/AccountMenu.tsx`.
+ *
+ * ## And why the extension is HERE and not on its own page
+ *
+ * They were two halves of the same task: the data without the extension fill
+ * nothing, and the extension without the data fills an empty form. `/studio/extension`
+ * —which is the URL the published extension opens and the one that may be
+ * bookmarked— redirects here preserving the query.
+ */
+const token = Astro.locals.session.token;
+/** In what language this person is being served (issue #226, migration 0096).
+ *  From the SESSION and never from the address: `/studio` carries no prefix. */
+const locale = Astro.locals.session.locale;
+/**
+ * This screen's words, in that same language (issue #226, phase 3).
+ *
+ * TWO things are NOT here and each absence is a decision. The identity
+ * advisories (`operator_warnings`) are composed by `identity.py` and painted as
+ * they arrive. And the «lo que falta» list — every `etiqueta` and every
+ * `porque` — lives in `lib/mir.ts`, which `/studio` also reads: it is a module
+ * two lanes of this wave share, and its labels are the ministry form's own
+ * field names, so a translated one would name a field that is not on the form
+ * the operator has open. It is written down as a remainder rather than moved.
+ */
+const copy = copyFor(locale, 'studioMir');
+
+interface Credencial {
+  id: string;
+  name: string;
+  created_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+  /** The App Review demo link (migration 0148). Optional: an older API omits it. */
+  review_demo?: boolean;
+  /** On a credential a demo gave birth to, that demo's id. */
+  born_from?: string | null;
+}
+
+let issued: string | null = null;
+let error: string | null = null;
+let saved = Astro.url.searchParams.has('saved');
+
+/**
+ * The extension's identifier, taken from its URL in the store.
+ *
+ * Derived and not written down separately so that there are no two places that
+ * can disagree: `chrome.runtime.sendMessage` needs the exact id, and an id that
+ * does not match fails silently —the message simply reaches nowhere at all—.
+ */
+const extensionId = EXTENSION_URL.match(/\/([a-p]{32})(?:[/?#]|$)/)?.[1] ?? null;
+
+/** Reached from the extension (v1.1) when it asks to connect. */
+const fromTheExtension = Astro.url.searchParams.has('conectar');
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const intent = str(fd, 'intent');
+  try {
+    if (intent === 'revocar') {
+      await api.del(`/v1/extension-tokens/${str(fd, 'credencial')}`, token);
+    } else if (intent === 'autorizar') {
+      // The NAME is frozen on the row and shown back on the list afterwards,
+      // so a credential granted earlier keeps the name it was granted with —
+      // which is what a stored value does. What is chosen HERE is the language
+      // of whoever is granting this one.
+      const created = await api.post<{ token: string }>(
+        `/v1/extension-tokens?name=${encodeURIComponent(copy.extensionCredentialName)}`,
+        {},
+        token,
+      );
+      issued = created.token;
+    } else if (intent === 'operator') {
+      const fields = [
+        'op_doc_type',
+        'op_doc_number',
+        'op_legal_name',
+        'op_first_surname',
+        'op_second_surname',
+        'op_address',
+        'op_province',
+        'op_city',
+        'op_postal_code',
+        'op_phone',
+        'op_registration_number',
+        'pil_doc_type',
+        'pil_doc_number',
+        'pil_first_name',
+        'pil_first_surname',
+        'pil_second_surname',
+        'pil_province',
+        'pil_phone',
+        'pil_email',
+        'pil_competency_cert',
+        'pil_training_accreditation',
+        'pil_insurance_policy',
+        'pil_insurer',
+        'pil_insurance_valid_until',
+      ];
+      const body = Object.fromEntries(fields.map((f) => [f, optStr(fd, f)]));
+      await api.put('/v1/tenant/operator', body, token);
+      // PRG, but only for the data form: the extension one has to render the
+      // token it just minted, and a redirect would throw it away.
+      return Astro.redirect('/studio/mir?saved');
+    }
+  } catch (e) {
+    error = errorMessage(e, locale);
+    saved = false;
+  }
+}
+
+const [tenant, lista] = await Promise.all([
+  api.get<Tenant>('/v1/tenant', token),
+  /**
+   * The credentials granted.
+   *
+   * They are listed where they are granted: the screen that issues them is where
+   * one looks for them. Without this list, «puedes revocarla cuando quieras» was a
+   * promise the product did not keep — there was no screen at all to see them on.
+   */
+  api
+    .get<{ items: Credencial[]; idle_days: number }>('/v1/extension-tokens', token)
+    .catch(() => ({ items: [] as Credencial[], idle_days: 0 })),
+]);
+
+const credentials = lista.items;
+const isAdmin = tenant.role === 'owner' || tenant.role === 'admin';
+const op = tenant.operator;
+// What is still to fill in. A pure function over the settings; the same one the
+// studio panel uses, so that the two screens cannot count different things.
+const missing = missingFields(op);
+/**
+ * A field as the two lists paint it: our label, and the Ministry's own wording
+ * beside it for an English reader. See `mirFieldLabel` for why it is composed here
+ * from `lib/mir.ts` and is not a second copy of the Spanish in the catalogue.
+ */
+const shown = (d: MissingField) => mirFieldLabel(d, copy.fields[d.campo], locale);
+const DOC_TYPES = ['DNI', 'NIE', 'NIF', 'PAS', 'OTRO'];
+
+/**
+ * The identity warnings, computed by the API over these very same data.
+ *
+ * **None of them prevents saving.** They come inside the 200 —including the one
+ * that has just written the datum— because a check digit says something does not
+ * add up, not WHAT does not add up: if somebody mistypes a figure of the NIE, the
+ * check points at the letter, and the letter was right. The last word belongs to
+ * whoever has the document in front of them. The algorithm and the texts live in
+ * `aerset_domain/identity.py`, so that the API and this screen cannot disagree
+ * about the same person's document.
+ */
+const notices = tenant.operator_warnings ?? [];
+
+/** A field's warning, or `null`. There is at most one: four at once are zero. */
+const noticeOf = (campo: string) => notices.find((a) => a.campo === campo)?.mensaje ?? null;
+/** The paragraph's `id`, only when it exists, so as not to describe with a gap. */
+const noticeId = (campo: string) => (noticeOf(campo) ? `aviso-${campo}` : undefined);
+
+/**
+ * The same vertical rail the «lo que falta» block above uses, at field size. It
+ * is reused on purpose instead of introducing a new warning colour: the screen
+ * already has a way of saying «mira esto», and two visual languages for the same
+ * thing force you to learn both. The text stays in `muted-foreground` because
+ * this informs, it prevents nothing.
+ */
+const NOTICE_CLASS = 'border-destructive text-muted-foreground mt-2 border-l-2 py-0.5 pl-3 text-xs';
+
+const dateFmt = (iso: string) => formatDate(iso, 'dayMonthYear');
+---
+
+<Studio title={copy.title} section="mir" tenant={tenant}>
+  <Kicker n="01" label={copy.kicker} />
+  <h1 class="mt-4 text-3xl tracking-tight md:text-4xl">{copy.heading}</h1>
+  <p class="mt-4 max-w-[70ch] text-sm text-muted-foreground">
+    {copy.leadBefore}
+    <strong class="text-foreground">{copy.leadStrong}</strong>{copy.leadAfter}
+  </p>
+
+  {/* ─────────────────────────────────────────── what is still missing ──
+
+      The extension's panel already warns about this, but it warns INSIDE the
+      Ministry's form: by the time you get there, with the shoot on top of you, it
+      is too late. Here is where it gets fixed, so here is where it has to be said.
+
+      It blocks nothing: it is a list, not an error. And it separates what stops
+      you signing from what only leaves the procedure half done — a warning that
+      weighs the same for both is a warning nobody looks at after two days. */}
+  {
+    missing.obligatorios.length > 0 && (
+      <div class="border-destructive mt-8 border-l-2 p-5">
+        <p class="text-destructive font-mono text-xs tracking-[0.12em] uppercase">
+          {missing.obligatorios.length === 1
+            ? copy.missingOne
+            : `${copy.missingManyBefore}${missing.obligatorios.length}${copy.missingManyAfter}`}
+        </p>
+        <p class="mt-2 max-w-[70ch] text-sm">{copy.missingBody}</p>
+        <ul class="mt-4 space-y-2">
+          {missing.obligatorios.map((d) => (
+            <li class="text-sm">
+              <a href={`#${d.campo}`} class="text-foreground underline underline-offset-4">
+                {shown(d).label}
+                {shown(d).spanish !== null && (
+                  <>
+                    {' '}
+                    (<span lang="es">{shown(d).spanish}</span>)
+                  </>
+                )}
+              </a>
+              <span class="text-muted-foreground"> — {copy.fields[d.campo].why}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    )
+  }
+
+  {
+    missing.recomendados.length > 0 && (
+      <details class="border-border mt-4 border-l-2 p-5">
+        <summary class="text-muted-foreground cursor-pointer font-mono text-xs tracking-[0.12em] uppercase">
+          {copy.recommendedBefore}{missing.recomendados.length}{copy.recommendedAfter}
+        </summary>
+        <p class="text-muted-foreground mt-2 max-w-[70ch] text-sm">{copy.recommendedBody}</p>
+        <ul class="mt-4 space-y-2">
+          {missing.recomendados.map((d) => (
+            <li class="text-sm">
+              <a href={`#${d.campo}`} class="text-foreground underline underline-offset-4">
+                {shown(d).label}
+                {shown(d).spanish !== null && (
+                  <>
+                    {' '}
+                    (<span lang="es">{shown(d).spanish}</span>)
+                  </>
+                )}
+              </a>
+              <span class="text-muted-foreground"> — {copy.fields[d.campo].why}</span>
+            </li>
+          ))}
+        </ul>
+      </details>
+    )
+  }
+
+  {
+    missing.obligatorios.length === 0 && missing.recomendados.length === 0 && (
+      <p class="border-ok mt-8 border-l-2 p-5 font-mono text-sm uppercase">
+        <span class="text-ok">{copy.completeWord}</span>
+        <span class="text-muted-foreground">{copy.completeTail}</span>
+        {/* «Completo» talks about gaps, not about typos. A DNI with the letter
+            changed is filled in and is wrong, and a green banner up here with the
+            warning eight hundred pixels further down reads as if there were
+            nothing to look at. */}
+        {notices.length > 0 && (
+          <span class="text-muted-foreground normal-case">
+            {' '}
+            ·{' '}
+            {notices.length === 1
+              ? copy.oneAdvisory
+              : `${copy.someAdvisoryBefore}${notices.length}${copy.someAdvisoryAfter}`}
+          </span>
+        )}
+      </p>
+    )
+  }
+
+  {error && <p class="mt-6 border border-destructive p-3 font-mono text-sm text-destructive">{error}</p>}
+  {/* Saving ALWAYS works, so the confirmation is the usual one. What is added is
+      where to look: the warnings go beside their field, and several of those
+      fields sit below the fold. */}
+  {
+    saved && (
+      <p class="mt-6 border border-ok p-3 font-mono text-sm uppercase text-ok">
+        {copy.saved}
+        {notices.length > 0 && (
+          <span class="text-muted-foreground normal-case">
+            {' '}
+            ·{' '}
+            {notices.length === 1
+              ? copy.oneAdvisory
+              : `${copy.someAdvisoryBefore}${notices.length}${copy.someAdvisoryAfter}`}
+          </span>
+        )}
+      </p>
+    )
+  }
+
+  {/* ────────────────────────────────────── the data that fills the form ── */}
+  <section class="mt-12">
+    <Kicker n="02" label={copy.dataLabel} />
+    <p class="mt-3 max-w-[70ch] text-sm text-muted-foreground">{copy.dataLead}</p>
+
+    <form method="POST" class="mt-8 space-y-10">
+      <input type="hidden" name="intent" value="operator" />
+
+      <div>
+        <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">{copy.operatorHeading}</p>
+        <div class="mt-4 grid gap-4 md:grid-cols-3">
+          <div>
+            <label for="op_doc_type">{copy.docType}</label>
+            <select id="op_doc_type" name="op_doc_type" disabled={!isAdmin}>
+              <option value="">—</option>
+              {keepCurrentOption(
+                DOC_TYPES.map((d) => [d, d] as const),
+                op.op_doc_type,
+                op.op_doc_type ?? '',
+              ).map(([d, label]) => (
+                <option value={d} selected={op.op_doc_type === d}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label for="op_doc_number">{copy.operator.docNumber}</label>
+            <input id="op_doc_number" name="op_doc_number" value={op.op_doc_number ?? ''} disabled={!isAdmin} aria-describedby={noticeId('op_doc_number')} />
+            {noticeOf('op_doc_number') && <p id="aviso-op_doc_number" class={NOTICE_CLASS}>{noticeOf('op_doc_number')}</p>}
+          </div>
+          <div>
+            <label for="op_registration_number">{copy.operator.registration}</label>
+            <input id="op_registration_number" name="op_registration_number" value={op.op_registration_number ?? ''} disabled={!isAdmin} />
+          </div>
+          <div class="md:col-span-2">
+            <label for="op_legal_name">{copy.operator.legalName}</label>
+            <input id="op_legal_name" name="op_legal_name" value={op.op_legal_name ?? ''} disabled={!isAdmin} />
+          </div>
+          <div>
+            <label for="op_first_surname">{copy.operator.firstSurname}</label>
+            <input id="op_first_surname" name="op_first_surname" value={op.op_first_surname ?? ''} disabled={!isAdmin} />
+          </div>
+          <div>
+            <label for="op_second_surname">{copy.operator.secondSurname}</label>
+            <input id="op_second_surname" name="op_second_surname" value={op.op_second_surname ?? ''} disabled={!isAdmin} />
+          </div>
+          <div class="md:col-span-2">
+            <label for="op_address">{copy.operator.address}</label>
+            <input id="op_address" name="op_address" value={op.op_address ?? ''} disabled={!isAdmin} />
+          </div>
+          <div>
+            <label for="op_province">{copy.operator.province}</label>
+            <input id="op_province" name="op_province" value={op.op_province ?? ''} disabled={!isAdmin} />
+          </div>
+          <div>
+            <label for="op_city">{copy.operator.city}</label>
+            <input id="op_city" name="op_city" value={op.op_city ?? ''} disabled={!isAdmin} />
+          </div>
+          <div>
+            <label for="op_postal_code">{copy.operator.postalCode}</label>
+            <input id="op_postal_code" name="op_postal_code" value={op.op_postal_code ?? ''} disabled={!isAdmin} aria-describedby={noticeId('op_postal_code')} />
+            {/* The cross-check with the province next door also lands here, the
+                cheapest check of all and the one that finds the most real typos.
+                The warning names both fields and picks no culprit. */}
+            {noticeOf('op_postal_code') && <p id="aviso-op_postal_code" class={NOTICE_CLASS}>{noticeOf('op_postal_code')}</p>}
+          </div>
+          <div>
+            <label for="op_phone">{copy.operator.phone}</label>
+            <input id="op_phone" name="op_phone" value={op.op_phone ?? ''} disabled={!isAdmin} aria-describedby={noticeId('op_phone')} />
+            {noticeOf('op_phone') && <p id="aviso-op_phone" class={NOTICE_CLASS}>{noticeOf('op_phone')}</p>}
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">{copy.pilotHeading}</p>
+        <div class="mt-4 grid gap-4 md:grid-cols-3">
+          <div>
+            <label for="pil_doc_type">{copy.docType}</label>
+            <select id="pil_doc_type" name="pil_doc_type" disabled={!isAdmin}>
+              <option value="">—</option>
+              {keepCurrentOption(
+                DOC_TYPES.map((d) => [d, d] as const),
+                op.pil_doc_type,
+                op.pil_doc_type ?? '',
+              ).map(([d, label]) => (
+                <option value={d} selected={op.pil_doc_type === d}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label for="pil_doc_number">{copy.pilot.docNumber}</label>
+            <input id="pil_doc_number" name="pil_doc_number" value={op.pil_doc_number ?? ''} disabled={!isAdmin} aria-describedby={noticeId('pil_doc_number')} />
+            {noticeOf('pil_doc_number') && <p id="aviso-pil_doc_number" class={NOTICE_CLASS}>{noticeOf('pil_doc_number')}</p>}
+          </div>
+          <div>
+            <label for="pil_email">{copy.pilot.email}</label>
+            {/* **`type="email"` was a block, and one of the worst.** The
+                browser's native validation does not mark the field: it refuses to
+                submit the WHOLE form, so a misplaced at-sign stopped the other
+                twenty-three data from being saved. And its criterion is not ours —
+                `pilot@interior` looks fine to it and so does `a@b.example`, but what
+                it rejects it rejects with no appeal and with a text that is not
+                ours. `inputmode` keeps the only thing it contributed: the keyboard
+                with an at-sign on a phone. The warning comes from the API, below. */}
+            <input id="pil_email" name="pil_email" type="text" inputmode="email" autocomplete="email" value={op.pil_email ?? ''} disabled={!isAdmin} aria-describedby={noticeId('pil_email')} />
+            {noticeOf('pil_email') && <p id="aviso-pil_email" class={NOTICE_CLASS}>{noticeOf('pil_email')}</p>}
+          </div>
+          <div>
+            <label for="pil_first_name">{copy.pilot.firstName}</label>
+            <input id="pil_first_name" name="pil_first_name" value={op.pil_first_name ?? ''} disabled={!isAdmin} />
+          </div>
+          <div>
+            <label for="pil_first_surname">{copy.pilot.firstSurname}</label>
+            <input id="pil_first_surname" name="pil_first_surname" value={op.pil_first_surname ?? ''} disabled={!isAdmin} />
+          </div>
+          <div>
+            <label for="pil_second_surname">{copy.pilot.secondSurname}</label>
+            <input id="pil_second_surname" name="pil_second_surname" value={op.pil_second_surname ?? ''} disabled={!isAdmin} />
+          </div>
+          <div>
+            <label for="pil_province">{copy.pilot.province}</label>
+            <input
+              id="pil_province"
+              name="pil_province"
+              value={op.pil_province ?? ''}
+              disabled={!isAdmin}
+              placeholder="Cantabria"
+            />
+            {/* The pilot's TOWN is deliberately not here: in the MIR it is a
+                cascading dropdown that is not populated until a province is
+                chosen, and forcing it would make PrimeFaces repaint and wipe what
+                was typed. Neither of the two is mandatory there. See migration 0053. */}
+            <p class="text-muted-foreground mt-1 font-mono text-xs">{copy.pilot.provinceHelp}</p>
+          </div>
+          <div>
+            <label for="pil_phone">{copy.pilot.phone}</label>
+            <input id="pil_phone" name="pil_phone" value={op.pil_phone ?? ''} disabled={!isAdmin} aria-describedby={noticeId('pil_phone')} />
+            {noticeOf('pil_phone') && <p id="aviso-pil_phone" class={NOTICE_CLASS}>{noticeOf('pil_phone')}</p>}
+          </div>
+          <div class="md:col-span-2">
+            <label for="pil_competency_cert">{copy.pilot.competency}</label>
+            <input id="pil_competency_cert" name="pil_competency_cert" value={op.pil_competency_cert ?? ''} disabled={!isAdmin} />
+          </div>
+          <div class="md:col-span-3">
+            <label for="pil_training_accreditation">{copy.pilot.training}</label>
+            <input id="pil_training_accreditation" name="pil_training_accreditation" value={op.pil_training_accreditation ?? ''} disabled={!isAdmin} />
+          </div>
+          <div>
+            <label for="pil_insurance_policy">{copy.pilot.policy}</label>
+            <input id="pil_insurance_policy" name="pil_insurance_policy" value={op.pil_insurance_policy ?? ''} disabled={!isAdmin} />
+          </div>
+          <div>
+            <label for="pil_insurer">{copy.pilot.insurer}</label>
+            <input id="pil_insurer" name="pil_insurer" value={op.pil_insurer ?? ''} disabled={!isAdmin} />
+          </div>
+          <div>
+            <label for="pil_insurance_valid_until">{copy.pilot.insuranceUntil}</label>
+            <input id="pil_insurance_valid_until" name="pil_insurance_valid_until" type="date" value={op.pil_insurance_valid_until ?? ''} disabled={!isAdmin} />
+          </div>
+        </div>
+      </div>
+
+      {isAdmin && <button type="submit" class="btn-primary">{copy.save}</button>}
+    </form>
+  </section>
+
+  {/* ────────────────────────────────────────────────── the extension ── */}
+  <section class="rule-top mt-14 pt-10" id="extension">
+    <Kicker n="03" label={copy.extensionLabel} />
+
+    {/* **The width is set by the column, not by the box.**
+
+        All of this lived inside a `max-w-[70ch]`, so the credentials card came
+        out short against the form above, which takes the whole column: two
+        blocks of the same screen with two different widths and no reason. Now
+        the reading cap is carried by the PARAGRAPHS alone —which is what it
+        exists for: a line of 70 characters reads, one of 140 does not— and what
+        is tabular takes up what everything else takes up. */}
+    <p class="mt-3 max-w-[70ch] text-sm text-muted-foreground">{copy.extensionLead}</p>
+
+    {/* Whoever gets here may not have it installed yet, and with no extension
+        this section is good for nothing. The link only appears if there is a
+        store to link to. New tab: the Chrome Web Store is somewhere else and
+        coming back with the back button from the store is worse than closing. */}
+    {
+      EXTENSION_URL && (
+        <p class="mt-4 max-w-[70ch] text-sm text-muted-foreground">
+          {copy.notInstalledBefore}{' '}
+          <a
+            href={EXTENSION_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="text-foreground underline underline-offset-4"
+          >
+            {copy.installLinkLabel} <span aria-hidden="true">↗</span>
+            <span class="sr-only">{copy.newTabNote}</span>
+          </a>
+          {copy.fullStop}
+        </p>
+      )
+    }
+
+    {
+      issued && (
+        <div
+          class="mt-6 max-w-[70ch] rounded-lg border border-border p-5"
+          data-entrega
+          data-token={issued}
+          data-ext={extensionId}
+          data-copy={copy.handover.copy}
+          data-connected={copy.handover.connected}
+        >
+          {/* Two states: the normal one is that the extension receives it on its
+              own and here it is only confirmed. The code in plain sight is plan B
+              for when it is not installed or the browser is not Chrome — it used
+              to be the only way, hence a text that assumed it had to be copied. */}
+          <p
+            data-estado
+            class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground"
+          >
+            {copy.handingOver}
+          </p>
+          <details class="mt-3">
+            <summary class="cursor-pointer font-mono text-xs text-muted-foreground">
+              {copy.showCode}
+            </summary>
+            <code class="mt-2 block break-all font-mono text-sm text-foreground">{issued}</code>
+          </details>
+        </div>
+      )
+    }
+
+    {
+      fromTheExtension && !issued && (
+        <p class="mt-6 max-w-[70ch] rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
+          {copy.waiting}
+        </p>
+      )
+    }
+
+    {
+      !issued && (
+        <form method="POST" class="mt-6">
+          <input type="hidden" name="intent" value="autorizar" />
+          <button type="submit" class="btn-primary">{copy.authorise}</button>
+        </form>
+      )
+    }
+
+    {/* The list empties itself: the worker's sweep removes the revoked ones, so
+        the normal thing in the medium term is one credential or none. That is
+        why the empty state is SAID instead of leaving a gap, and the small print
+        of «al revocarla…» only appears when there is something to revoke — a
+        notice about something that does not exist is noise. */}
+    {
+      credentials.length > 0 ? (
+        <div class="mt-8 overflow-hidden rounded-lg border border-border">
+          <p class="text-meta text-muted-foreground border-b border-border px-5 py-3">
+            {copy.credentialsLabel}
+          </p>
+          <ul class="divide-border divide-y">
+            {credentials.map((c) => (
+              <li class="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-5 py-4">
+                <span class="text-sm text-foreground">{c.name}</span>
+                {c.review_demo && (
+                  <span class="text-meta-xs rounded border border-border px-1.5 py-0.5 text-foreground">
+                    {copy.reviewDemo}
+                  </span>
+                )}
+                {c.born_from && (
+                  <span class="text-meta-xs text-muted-foreground">{copy.bornFromDemo}</span>
+                )}
+                <span class="text-meta-xs text-muted-foreground">
+                  {c.revoked_at
+                    ? `${copy.revokedOn}${dateFmt(c.revoked_at)}`
+                    : c.last_used_at
+                      ? `${copy.lastUsedOn}${dateFmt(c.last_used_at)}`
+                      : `${copy.grantedOnBefore}${dateFmt(c.created_at)}${copy.grantedOnAfter}`}
+                </span>
+                {!c.revoked_at && (
+                  <form method="POST" class="ml-auto">
+                    <input type="hidden" name="intent" value="revocar" />
+                    <input type="hidden" name="credencial" value={c.id} />
+                    <button type="submit" class="btn-line">
+                      {copy.revoke}
+                    </button>
+                  </form>
+                )}
+                {c.review_demo && !c.revoked_at && (
+                  <p class="text-meta-xs w-full text-muted-foreground">{copy.reviewDemoNote}</p>
+                )}
+              </li>
+            ))}
+          </ul>
+          <p class="text-meta-xs text-muted-foreground border-t border-border px-5 py-3">
+            {copy.idleBefore}{lista.idle_days}{copy.idleAfter}
+          </p>
+        </div>
+      ) : (
+        <p class="mt-8 max-w-[70ch] text-sm text-muted-foreground">
+          {copy.noCredentials}
+        </p>
+      )
+    }
+  </section>
+
+  {/* The handover, in the browser: the token is in the HTML and from here it
+      goes to the extension. A loose script and not a React island because it is
+      fifteen lines with no state to manage.
+
+      **About `astro:page-load` and not running it directly.** This web uses
+      View Transitions, so Astro's router INTERCEPTS the form submission and
+      changes the DOM without reloading the page. A page script only runs on the
+      initial load —when the token box does not exist yet—, so written plainly
+      it never ran at all and the screen was left on «Entregando…» for ever.
+      `astro:page-load` fires on the first load AND on every navigation, which
+      is exactly what is needed.
+
+      `chrome.runtime.sendMessage` with a specific id only works if the
+      extension declares this origin in `externally_connectable`; if it is not
+      installed, `chrome.runtime` does not even exist. Both cases end up showing
+      the code to paste by hand. */}
+  <script>
+    const entregar = () => {
+      const box = document.querySelector<HTMLElement>('[data-entrega]');
+      if (!box || box.dataset.hecho) return;
+      box.dataset.hecho = '1';
+
+      const stateEl = box.querySelector<HTMLElement>('[data-estado]');
+      const token = box.dataset.token;
+      const id = box.dataset.ext;
+
+      const decir = (texto: string, ok: boolean) => {
+        if (!stateEl) return;
+        stateEl.textContent = texto;
+        stateEl.className = ok
+          ? 'font-mono text-xs uppercase tracking-[0.12em] text-ok'
+          : 'font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground';
+      };
+
+      // The two sentences travel in `data-` attributes and are never written
+      // here: a page script cannot read the catalogue, and `define:vars` is not
+      // an option — it makes Astro's compiler drop every other attribute of the
+      // tag, the `nonce` included (CLAUDE.md). The fallback is the EMPTY string
+      // and never a Spanish one: a sentence written here would be the second
+      // copy the catalogue exists to prevent.
+      const copyText = box.dataset.copy ?? '';
+      const connectedText = box.dataset.connected ?? '';
+
+      const chrome = (window as unknown as { chrome?: any }).chrome;
+      if (!chrome?.runtime?.sendMessage || !id || !token) {
+        decir(copyText, false);
+        return;
+      }
+
+      chrome.runtime.sendMessage(id, { type: 'll-token', token }, (r: unknown) => {
+        // `lastError` has to be READ even when it is not used: otherwise Chrome
+        // spits it out as an uncaught error in the console. And it is the normal
+        // case when the extension is not installed.
+        const failure = chrome.runtime.lastError;
+        const ok = !failure && (r as { ok?: boolean } | undefined)?.ok === true;
+        decir(ok ? connectedText : copyText, ok);
+      });
+    };
+
+    document.addEventListener('astro:page-load', entregar);
+  </script>
+</Studio>

@@ -1,0 +1,677 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatDecimals } from '@numbers';
+/**
+ * The weather block of a shoot, as a planning panel rather than a verdict.
+ *
+ * It has to answer two questions on one screen: "can I fly my slot", and when
+ * the answer is no, "which hour is the problem". A single line saying "vigila
+ * las condiciones" answers neither — the pilot cannot tell whether it is the
+ * wind, the rain or the light, so they either ignore it or cancel a shoot that
+ * was fine. That is the exact failure `flight_conditions.py` was written to
+ * avoid, and this panel is the half of it that lives in the UI.
+ *
+ * NOTHING IS JUDGED HERE. Every verdict on screen — the window's `worst`, its
+ * `concerns`, each hour's `worst` — arrives already computed by the API running
+ * the same deterministic assessment. This file counts, formats and lays out. A
+ * browser opinion that disagrees with the engine is worse than no opinion.
+ *
+ * Three absences are rendered explicitly and never as an empty, calm-looking
+ * panel:
+ *   - the location has no coordinates,
+ *   - `available: false` or a failed request — we do not know,
+ *   - the date is past the forecast horizon, which is the NORMAL case when a
+ *     shoot is booked weeks out.
+ *
+ * And the ceiling on what this may claim: an empty concern list means nothing
+ * crossed a generic multirotor threshold. It never means the flight is safe,
+ * and the thresholds are not this operator's aircraft.
+ */
+import Kicker from '@/components/Kicker.astro';
+import NowcastBlock from '@/components/NowcastBlock.astro';
+import PlanNotice from '@/components/PlanNotice.astro';
+import WeatherIcon from '@/components/WeatherIcon.astro';
+import WeatherTimeline from '@/components/WeatherTimeline.astro';
+import type { ForecastHour, WeatherForecast } from '@/lib/api';
+import type { PlanKey } from '@/lib/capacidades';
+import type { Locale } from '@/lib/i18n';
+import { copyFor, type WeatherMessages } from '@/lib/i18n/messages';
+
+interface Props {
+  /**
+   * The studio's plan, ONLY for the notice of the extended weather (#306) when
+   * the API served the free half. `null` = not read: no notice, nobody accused.
+   */
+  plan?: PlanKey | null;
+  shootId: string;
+  /** The shoot's scheduled date, YYYY-MM-DD. */
+  date: string;
+  /** Already flagged as a night operation, so the sunset warning is redundant. */
+  isNight: boolean;
+  hasCoords: boolean;
+  weather: WeatherForecast | null;
+  /**
+   * The text of the 429 when the forecast has been asked for too fast
+   * (issue #88), or `null`.
+   *
+   * **It is a FOURTH state and not a variant of the failure**, even though both
+   * arrive as «no hay previsión». This file's header says that a failed request
+   * and `available: false` read alike because both mean «no lo sabemos»; a rate
+   * limit does NOT mean that: it means «espera treinta segundos». Painting it
+   * with the failure's words sends somebody looking for the weather in another
+   * source when all they have to do is wait — and a limit communicated as an
+   * outage reads as a broken product, which in this repository has already cost
+   * four times.
+   *
+   * The text comes from the API instead of being written here because it carries
+   * the remaining seconds inside, and a local copy would age as soon as the
+   * number changed.
+   */
+  ritmo?: string | null;
+  /** Shoot window, HH:MM. Null when the operator has not fixed the slot yet. */
+  start: string | null;
+  end: string | null;
+  /**
+   * The kicker's numeral. Configurable since 2026-08-12 (issue #114) because the
+   * column this panel lives in grew and the number was hard-wired: two sections
+   * ended up labelled «// 07» on the same screen, and the numeral is identity,
+   * not decoration (`DESIGN.md`). It was seen by looking at the screen, not by
+   * compiling.
+   *
+   * It is called `numeral` and not `n` because this file already has an `n`: the
+   * number formatter of the hourly table. With the short name it is nine
+   * compilation errors, which is at least one of the loud failures.
+   */
+  numeral?: string;
+  /**
+   * In what convention the figures are printed (issue #226, migration 0096).
+   *
+   * HANDED DOWN by the screen, never resolved here: the page has already read
+   * the session once and a component that asks again turns one read into as
+   * many as there are panels. Its default is Spanish, which is exactly what
+   * this panel printed before the parameter existed.
+   */
+  locale?: Locale;
+  /**
+   * The weather's words, handed down by the screen (issue #226, phase 2).
+   *
+   * Required and with no default, unlike `locale` above: that one had a Spanish
+   * default because it was exactly what the panel printed before the parameter
+   * existed, and a wording default would instead be a language chosen by a
+   * component that has no session to read.
+   */
+  copy: WeatherMessages;
+  /**
+   * The shoot's planned maximum height, metres, or `null` when none is recorded
+   * (issue #287). Only used to SAY why there is no wind-at-height block: the
+   * figures themselves arrive computed in `weather.aloft` and each hour.
+   */
+  maxHeight?: number | null;
+}
+
+const {
+  plan = null,
+  shootId,
+  date,
+  isNight,
+  hasCoords,
+  weather,
+  ritmo = null,
+  start,
+  end,
+  numeral = '07',
+  locale = 'es',
+  copy,
+  maxHeight = null,
+} = Astro.props;
+
+// A request that failed and `available: false` mean the same thing to the
+// reader: we could not find out. Softening a failed request into "aún no hay
+// previsión" would read as "the date is just far away" on a day the lookup was
+// broken — the one confusion this section cannot afford.
+const unavailable = hasCoords && ritmo == null && (weather == null || !weather.available);
+
+const day = weather?.available ? (weather.days.find((d) => d.date === date) ?? null) : null;
+const verdict = weather?.window ?? null;
+// Naming the last day of the series turns "no data" into "not yet", which is
+// the version the operator can act on.
+const horizon = weather?.available ? (weather.days.at(-1)?.date ?? null) : null;
+const beyondHorizon = weather?.available === true && day == null;
+
+// `hours` is shorter than `days`: hourly detail does not always reach as far as
+// the daily series. A day with no hours is normal and has to say so.
+const dayHours = (weather?.hours ?? []).filter((h) => h.date === date);
+const hasWindow = start != null && end != null;
+// Inclusive on both ends: an operation from 19:00 to 21:00 is flying during the
+// 21:00 hour too, and dropping it would hide the worst moment of the evening.
+// `start`/`end` are checked HERE inside instead of trusting `hasWindow` with a
+// `!` behind it: TypeScript cannot narrow a type through a boolean stored in
+// another variable, so the `!` was not a check, it was a promise. Compared
+// inline, the compiler narrows it for real.
+const inWindow = (h: ForecastHour) =>
+  start != null && end != null && h.hour >= start && h.hour <= end;
+// With no slot recorded there is no window to show, so daylight is the useful
+// default — and the panel says that is what it fell back to.
+const strip = hasWindow ? dayHours.filter(inWindow) : dayHours.filter((h) => h.daylight !== false);
+
+// Counting rows the API already judged is not a second opinion; it is the
+// headline the strip below would otherwise make the reader assemble by eye.
+const stopHours = strip.filter((h) => h.worst === 'STOP').length;
+const cautionHours = strip.filter((h) => h.worst === 'CAUTION').length;
+
+const windowLabel =
+  verdict?.worst === 'STOP'
+    ? copy.window.stop
+    : verdict?.worst === 'CAUTION'
+      ? copy.window.caution
+      : (verdict?.unjudged ?? []).length > 0
+        ? copy.window.partial
+        : copy.window.clear;
+
+// The comma is the decimal separator in Spanish, and this table painted it with
+// a dot (issue #178). `formatDecimals` is the same place that reads the fields.
+const n = (v: number | null, digits = 1) => formatDecimals(v, digits, '—', locale);
+const km = (v: number | null) => formatDecimals(v == null ? null : v / 1000, 1, '—', locale);
+const pct = (v: number | null) => (v == null ? '—' : `${v}`);
+
+const ROW_STATE: Record<string, string> = {
+  STOP: copy.hour.stop,
+  CAUTION: copy.hour.caution,
+  INFO: copy.hour.info,
+};
+
+// Issue #287. The model this panel was judged on — always the default for the
+// shoot, see `trafficLightNote` — and the air at the shoot's height. Nothing
+// here is judged either: the window's `wind_aloft_max_ms`, `shear_max_ms` and
+// `density_altitude_max_m` arrive computed, and the concerns about the first two
+// already sit in `verdict.concerns` with the others.
+const model = weather?.models?.find((m) => m.key === weather.model) ?? null;
+const modelName = model ? (model.key === 'best_match' ? copy.models.blendName : model.name) : null;
+const aloftLevel = weather?.aloft ?? null;
+const unjudged = verdict?.unjudged ?? [];
+const m = (v: number | null) => formatDecimals(v, 0, '—', locale);
+// «Ahora» is about today, so on a shoot's page it is shown on the shoot's day
+// and nowhere else; the weather page shows it always.
+const todayInMadrid = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(
+  new Date(),
+);
+// Issue #306: the free half — no air at height, density or station. Never the
+// verdict, which counted the wind at the shoot's height like on every plan.
+// Always false during the closed beta.
+const advancedWithheld = weather?.advanced_limited_by_plan === true;
+const gates = copyFor(locale, 'planGates');
+const showNowcast =
+  weather?.nowcast != null && weather.nowcast.reason !== 'plan' && date === todayInMadrid;
+
+// The strip's own header, so the reader knows whose hours these are before
+// reading a single number.
+const stripLabel = hasWindow
+  ? `${copy.panel.windowStripBefore}${start}–${end}`
+  : copy.panel.daylightStrip;
+---
+
+<section class="rounded-lg border border-border bg-card p-6">
+  <Kicker n={numeral} label={copy.label} />
+  {
+    modelName && (
+      <p class="mt-2 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground" data-model={weather?.model}>
+        {copy.models.label}: {modelName}
+      </p>
+    )
+  }
+
+  {
+    !hasCoords ? (
+      <p class="mt-3 text-sm text-muted-foreground">{copy.panel.noCoords}</p>
+    ) : ritmo != null ? (
+      /* Rate, not outage: no `destructive` and no sending to another source. */
+      <div class="mt-4 border-l-2 border-input pl-3">
+        <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+          {copy.rateLimitLabel}
+        </p>
+        <p class="mt-2 text-sm text-muted-foreground">{ritmo}</p>
+      </div>
+    ) : unavailable ? (
+      /* Not a quiet empty state: an empty panel here is indistinguishable from
+         a calm day, and that is the one reading that must never happen. */
+      <div class="mt-4 border border-destructive p-4">
+        <p class="font-mono text-sm uppercase tracking-[0.12em] text-destructive">
+          {copy.failedLabel}
+        </p>
+        <p class="mt-2 text-sm text-muted-foreground">{copy.panel.failedBody}</p>
+      </div>
+    ) : beyondHorizon ? (
+      /* Planning three weeks out is the normal case, not an error. */
+      <div class="mt-4 border-l-2 border-input pl-3">
+        <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+          {copy.panel.beyondLabel}
+        </p>
+        <p class="mt-2 text-sm text-muted-foreground">
+          {copy.panel.beyondBodyBefore}{date}
+          {horizon && `${copy.panel.beyondBodyHorizon}${horizon}`}{copy.panel.beyondBodyAfter}
+        </p>
+      </div>
+    ) : (
+      <div class="mt-4">
+        {/* ── The verdict, with its reasons on screen ─────────────────── */}
+        <div class={`border-l-2 pl-3 ${verdict?.worst === 'STOP' ? 'border-destructive' : 'border-input'}`}>
+          <p
+            class={`font-mono text-sm uppercase tracking-[0.12em] ${
+              verdict?.worst === 'STOP' ? 'text-destructive' : 'text-foreground'
+            }`}
+          >
+            {windowLabel}
+          </p>
+          <p class="mt-1 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+            {verdict == null
+              ? `${date} · ${copy.panel.noWindowAssessment}`
+              : verdict.start && verdict.end
+                ? `${date} · ${verdict.start}–${verdict.end}`
+                : `${date} · ${copy.panel.allDay}`}
+          </p>
+        </div>
+
+        {/* ── The picture first (#312): one sentence and the hours drawn ── */}
+        {strip.length > 0 && (
+          <div class="mt-5">
+            <p class="mb-2 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">{stripLabel}</p>
+            <WeatherTimeline
+              hours={strip}
+              copy={copy}
+              locale={locale}
+              sunrise={day?.sunrise ?? null}
+              sunset={day?.sunset ?? null}
+            />
+          </div>
+        )}
+
+        {verdict != null &&
+          (verdict.concerns.length > 0 ? (
+            <ul class="mt-4 space-y-3">
+              {verdict.concerns.map((c) => (
+                <li class="border-l-2 border-border pl-3">
+                  {/* The glyph names the FACTOR, never the severity: it is the
+                      same icon whether the wind is a caution or a stop, and it
+                      inherits the colour the label already carries. What the
+                      concern means stays in the words underneath. */}
+                  <span
+                    class={`flex items-center gap-1.5 font-mono text-xs uppercase tracking-[0.12em] ${
+                      c.severity === 'STOP' ? 'text-destructive' : 'text-muted-foreground'
+                    }`}
+                  >
+                    <WeatherIcon factor={c.factor} size={14} labels={copy.sky} />
+                    {copy.factors[c.factor]}
+                  </span>
+                  <p class="mt-1 text-sm text-muted-foreground">{c.message}</p>
+                </li>
+              ))}
+            </ul>
+          ) : unjudged.length === 0 && strip.length === 0 ? (
+            /* With hours drawn, the timeline's own sentence already says it. */
+            <p class="mt-4 text-sm text-muted-foreground">{copy.panel.noConcerns}</p>
+          ) : null)}
+
+        {/* A column the forecast did not carry is NOT a calm column (#287). */}
+        {unjudged.length > 0 && (
+          <p class="mt-4 border-l-2 border-input pl-3 text-sm text-muted-foreground" data-unjudged>
+            {copy.models.unjudgedBefore}
+            {unjudged.map((f) => copy.factors[f].toLowerCase()).join(', ')}.
+          </p>
+        )}
+
+        {/* ── The air at the shoot's height (#287) ───────────────────── */}
+        {/* Shown on EVERY plan: the wind at 120 m and the shear are safety, not
+            depth (#98). Only the density altitude is withheld by the plan (#306). */}
+        <div class="mt-6" data-air>
+          <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+            {copy.air.label}
+          </p>
+          {aloftLevel == null ? (
+            maxHeight == null && (
+              <p class="mt-2 border-l-2 border-input pl-3 text-sm text-muted-foreground">
+                {copy.air.noHeight}
+              </p>
+            )
+          ) : (
+            <>
+              <div class="mt-2 grid grid-cols-2 gap-4 border-t border-border pt-3">
+                <div>
+                  <span class="block font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                    {copy.air.windAloftBefore}{aloftLevel.height_m}{copy.air.windAloftAfter}
+                  </span>
+                  <span class="mt-1 block font-mono text-sm text-foreground">
+                    {n(verdict?.wind_aloft_max_ms ?? null)}
+                    {verdict?.wind_aloft_max_ms != null && <span class="text-muted-foreground"> m/s</span>}
+                  </span>
+                </div>
+                <div>
+                  <span class="block font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                    {copy.air.shear}
+                  </span>
+                  <span class="mt-1 block font-mono text-sm text-foreground">
+                    {verdict?.shear_max_ms != null && verdict.shear_max_ms > 0 ? '+' : ''}
+                    {n(verdict?.shear_max_ms ?? null)}
+                    {verdict?.shear_max_ms != null && <span class="text-muted-foreground"> m/s</span>}
+                  </span>
+                </div>
+              </div>
+              {aloftLevel.below_ceiling && (
+                <p class="mt-2 text-sm text-muted-foreground">
+                  {copy.air.belowCeilingBefore}{aloftLevel.height_m}{copy.air.belowCeilingAfter}
+                </p>
+              )}
+              <p class="mt-2 text-sm text-muted-foreground">{copy.air.shearNote}</p>
+            </>
+          )}
+          {advancedWithheld ? (
+            <PlanNotice capacidad="advanced_weather" plan={plan} locale={locale} class="mt-3">
+              <p class="text-muted-foreground mt-2 text-sm">{gates.weatherReadingKept}</p>
+            </PlanNotice>
+          ) : (
+          <div class="mt-3 border-t border-border pt-3">
+            <span class="block font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+              {copy.air.density}
+            </span>
+            <span class="mt-1 block font-mono text-sm text-foreground">
+              {m(verdict?.density_altitude_max_m ?? null)}
+              {verdict?.density_altitude_max_m != null && <span class="text-muted-foreground"> m</span>}
+            </span>
+            <p class="mt-2 text-sm text-muted-foreground">
+              {copy.air.densityNote}
+              {weather?.elevation_m != null &&
+                ` ${copy.air.elevationBefore}${m(weather.elevation_m)}${copy.air.elevationAfter}`}
+            </p>
+          </div>
+          )}
+        </div>
+
+        {/* ── Key numbers for the shoot day ──────────────────────────────
+            Straight from the daily series, whole day, no reduction of our own.
+            The strip below is where the window's own worst moment shows up. */}
+        {day != null && (
+          <div class="mt-6">
+            {/* The sky state was the one thing this block never said: six tiles
+                of numbers and no way to tell rain from overcast without adding
+                them up. The glyph carries it at a glance and the Spanish label
+                carries it for everyone else — WeatherIcon renders both, and
+                renders neither when the code is one it does not know. */}
+            <div class="flex items-center justify-between gap-3">
+              <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                {copy.panel.wholeDay}
+              </p>
+              <WeatherIcon
+                code={day.weather_code}
+                label
+                labels={copy.sky}
+                size={18}
+                class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground"
+              />
+            </div>
+            <div class="mt-2 grid grid-cols-3 gap-px border border-border bg-border">
+              <div class="bg-card p-3">
+                <span class="block font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                  {copy.panel.windMax}
+                </span>
+                {/* The unit only appears with a value: "— m/s" reads as a
+                    measurement that happens to be missing, and it is not. */}
+                <span class="mt-1 block font-mono text-sm text-foreground">
+                  {n(day.wind_max_ms)}
+                  {day.wind_max_ms != null && <span class="text-muted-foreground"> m/s</span>}
+                </span>
+              </div>
+              <div class="bg-card p-3">
+                <span class="block font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                  {copy.panel.gustsMax}
+                </span>
+                <span class="mt-1 block font-mono text-sm text-foreground">
+                  {n(day.wind_gusts_ms)}
+                  {day.wind_gusts_ms != null && <span class="text-muted-foreground"> m/s</span>}
+                </span>
+              </div>
+              <div class="bg-card p-3">
+                <span class="block font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                  {copy.panel.rain}
+                </span>
+                <span class="mt-1 block font-mono text-sm text-foreground">
+                  {pct(day.precipitation_probability)}
+                  {day.precipitation_probability != null && (
+                    <span class="text-muted-foreground"> %</span>
+                  )}
+                </span>
+                <span class="mt-1 block font-mono text-xs text-muted-foreground">
+                  {day.precipitation_mm == null ? '—' : `${n(day.precipitation_mm)} mm`}
+                </span>
+              </div>
+              <div class="bg-card p-3">
+                <span class="block font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                  {copy.panel.temp}
+                </span>
+                <span class="mt-1 block font-mono text-sm text-foreground">
+                  {day.temp_min == null && day.temp_max == null ? (
+                    '—'
+                  ) : (
+                    <>
+                      {n(day.temp_min, 0)}–{n(day.temp_max, 0)}
+                      <span class="text-muted-foreground"> °C</span>
+                    </>
+                  )}
+                </span>
+              </div>
+              <div class="bg-card p-3">
+                <span class="block font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                  {copy.panel.sunrise}
+                </span>
+                <span class="mt-1 block font-mono text-sm text-foreground">{day.sunrise ?? '—'}</span>
+              </div>
+              {/* Sunset is not decoration: past it the flight is a night
+                  operation and the permit engine asks for different paperwork. */}
+              <div class="bg-card p-3">
+                <span class="block font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                  {copy.panel.sunset}
+                </span>
+                <span class="mt-1 block font-mono text-sm text-foreground">{day.sunset ?? '—'}</span>
+              </div>
+            </div>
+            {/* Whose sunrise these two tiles print (issue #279): «La luz del día»
+                prints the calculation's, a few centimetres away. They agree
+                to the minute, and each panel says which one it is. */}
+            <p class="mt-2 font-mono text-xs text-muted-foreground">{copy.panel.sunSource}</p>
+          </div>
+        )}
+
+        {/* ── Hour by hour: which hour is the problem ─────────────────── */}
+        <div class="mt-6">
+          <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+              {stripLabel}
+            </p>
+            {strip.length > 0 && (
+              <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                {stopHours === 0 && cautionHours === 0
+                  ? `${strip.length} ${copy.panel.hoursClear}`
+                  : [
+                      stopHours > 0 ? `${stopHours} ${copy.panel.hoursStop}` : null,
+                      cautionHours > 0 ? `${cautionHours} ${copy.panel.hoursCaution}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+              </p>
+            )}
+          </div>
+
+          {strip.length === 0 ? (
+            <p class="mt-2 border-l-2 border-input pl-3 text-sm text-muted-foreground">
+              {dayHours.length === 0
+                ? `${copy.panel.noHoursYetBefore}${date}${copy.panel.noHoursYetAfter}`
+                : copy.panel.noHoursInWindow}
+            </p>
+          ) : (
+            <details class="mt-2 group">
+              <summary class="cursor-pointer font-mono text-xs uppercase tracking-[0.12em] text-foreground underline decoration-border underline-offset-4">
+                {copy.timeline.numbers}
+              </summary>
+              <table class="hour-strip mt-2 w-full">
+                <thead>
+                  <tr>
+                    <th scope="col" class="text-left">{copy.panel.columns.hour}</th>
+                    <th scope="col">
+                      {copy.panel.columns.wind}<span class="unit">m/s</span>
+                    </th>
+                    <th scope="col">
+                      {copy.panel.columns.gusts}<span class="unit">m/s</span>
+                    </th>
+                    <th scope="col">
+                      {copy.panel.columns.rain}<span class="unit">%</span>
+                    </th>
+                    <th scope="col">
+                      {copy.panel.columns.visibility}<span class="unit">km</span>
+                    </th>
+                    {aloftLevel && (
+                      <th scope="col">
+                        {copy.air.columnAloftBefore}{aloftLevel.height_m}{copy.air.columnAloftAfter}
+                        <span class="unit">m/s</span>
+                      </th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {strip.map((h) => (
+                    <tr data-worst={h.worst ?? undefined} data-night={h.daylight === false ? 'true' : undefined}>
+                      <th scope="row" class="text-left">
+                        {h.hour}
+                        {/* The row's state is carried by a border, so it needs a
+                            text equivalent for anyone not reading the border. */}
+                        {h.worst && <span class="sr-only"> — {ROW_STATE[h.worst] ?? h.worst}</span>}
+                        {h.daylight === false && (
+                          <span class="sr-only"> — {copy.panel.night}</span>
+                        )}
+                      </th>
+                      <td>{n(h.wind_ms)}</td>
+                      <td>{n(h.gusts_ms)}</td>
+                      <td>{pct(h.precipitation_probability)}</td>
+                      <td>{km(h.visibility_m)}</td>
+                      {aloftLevel && <td>{n(h.wind_aloft_ms)}</td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p class="mt-2 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                {copy.panel.legend}
+                {!hasWindow && copy.panel.legendNoWindow}
+              </p>
+            </details>
+          )}
+        </div>
+
+        {/* Ending after sunset makes it a night operation, which the permit
+            engine treats differently — worth saying before the day arrives. */}
+        {verdict?.after_sunset && !isNight && (
+          <p class="mt-6 border border-destructive p-3 text-sm text-muted-foreground">
+            <span class="font-mono text-xs uppercase tracking-[0.12em] text-destructive">
+              {copy.panel.endsAtNightLabel}
+            </span>
+            <span class="mt-1 block">{copy.panel.endsAtNightBody}</span>
+          </p>
+        )}
+
+        <p class="mt-6 text-sm text-muted-foreground">{copy.ceiling}</p>
+      </div>
+    )
+  }
+
+  {
+    showNowcast && weather && (
+      <NowcastBlock nowcast={weather.nowcast} copy={copy} locale={locale} class="mt-6 border-t border-border pt-5" />
+    )
+  }
+
+  {
+    hasCoords && (
+      <a href={`/studio/rodajes/${shootId}/meteo`} data-astro-prefetch="false" class="btn-line mt-5 inline-block">
+        {copy.panel.hourlyLink}
+      </a>
+    )
+  }
+
+  {
+    /* Open-Meteo asks for attribution wherever the data is shown. */
+    weather?.attribution && (
+      <p class="mt-4 font-mono text-xs text-muted-foreground">{weather.attribution}</p>
+    )
+  }
+</section>
+
+<style>
+  /* Sized for a 380px sidebar: mono digits with no extra tracking, so five
+     columns fit without a horizontal scroll on a phone. */
+  .hour-strip {
+    border-collapse: collapse;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    table-layout: fixed;
+  }
+
+  .hour-strip th,
+  .hour-strip td {
+    padding: 5px 4px;
+    text-align: right;
+  }
+
+  .hour-strip thead th {
+    border-bottom: 1px solid var(--border);
+    color: var(--muted-foreground);
+    font-weight: 400;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  /* The unit goes in `muted-foreground`, not in an even duller grey: it is
+     data, not decoration, and a unit that cannot be read turns every number of
+     the strip into a figure with no magnitude. (Decided when this used mc-theme's
+     `fg-mute` and `fg-ghost`; the names died, the criterion did not.) */
+  .hour-strip thead .unit {
+    display: block;
+    color: var(--muted-foreground);
+  }
+
+  .hour-strip tbody td {
+    color: var(--muted-foreground);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .hour-strip tbody th {
+    color: var(--foreground);
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .hour-strip tbody tr + tr th,
+  .hour-strip tbody tr + tr td {
+    border-top: 1px solid var(--border);
+  }
+
+  /* Night hours are dimmed, not coloured: they are not a warning, they are a
+     different kind of operation, and the permit engine is what decides what one
+     requires. This only makes them impossible to misread as daylight. */
+  .hour-strip tbody tr[data-night='true'] th,
+  .hour-strip tbody tr[data-night='true'] td {
+    background: var(--card);
+    color: var(--muted-foreground);
+  }
+
+  /* The whole point of the strip: the bad hour is visible without reading a
+     number. An hour with no marker crossed no generic threshold — it is never
+     painted "ok", because nothing here may say the flight is safe. */
+  .hour-strip tbody tr[data-worst] th:first-child {
+    box-shadow: inset 2px 0 0 var(--input);
+  }
+
+  .hour-strip tbody tr[data-worst='STOP'] th:first-child {
+    box-shadow: inset 2px 0 0 var(--destructive);
+  }
+
+  .hour-strip tbody tr[data-worst='STOP'] th,
+  .hour-strip tbody tr[data-worst='STOP'] td {
+    color: var(--destructive);
+  }
+</style>

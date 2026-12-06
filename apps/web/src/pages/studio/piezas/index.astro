@@ -1,0 +1,563 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ActionButton from '@/components/ActionButton.astro';
+import ActionPanel from '@/components/ActionPanel.astro';
+import EmptyState from '@/components/EmptyState.astro';
+import Flash from '@/components/Flash.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import Tag from '@/components/Tag.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import {
+  api,
+  humanWeight,
+  type PortfolioPiece,
+  type Project,
+  pieceThumbnail,
+  type Tenant,
+  type ThumbnailReport,
+} from '@/lib/api';
+import {
+  bool,
+  errorMessage,
+  fieldChecked,
+  fieldValue,
+  num,
+  optStr,
+  type Submitted,
+  str,
+  submittedValues,
+} from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+
+const token = Astro.locals.session.token;
+/** In what convention this person writes numbers (issue #226, migration 0096).
+ *  From the SESSION, and it travels to `num()` on the way in — the same locale
+ *  the value would have to be painted back with. See the header of
+ *  `equipo/index.astro`. */
+const locale = Astro.locals.session.locale;
+/** This screen's words, in that same language (issue #226, phase 3). The two
+ *  platform names are proper nouns and stay where they are. */
+const copy = copyFor(locale, 'studioPortfolio');
+let error: string | null = null;
+/**
+ * What was TYPED in a POST that came back with an error (issue #255, wave 63).
+ *
+ * **Scoped to the intent that failed.** Three of this screen's four intents are
+ * row buttons —`delete`, `weigh`, `publish`— whose submissions carry an `id` and
+ * nothing else; repopulating the piece's form from one of those would be
+ * repopulating it from another form.
+ */
+let submitted: Submitted | null = null;
+
+/** YouTube and Vimeo ids are what the API stores; accept a pasted URL too. */
+function parseVideo(input: string, provider: string): string {
+  const raw = input.trim();
+  if (!raw.includes('/')) return raw;
+  try {
+    const url = new URL(raw);
+    if (provider === 'YOUTUBE') {
+      return url.searchParams.get('v') ?? url.pathname.split('/').filter(Boolean).pop() ?? raw;
+    }
+    return url.pathname.split('/').filter(Boolean).pop() ?? raw;
+  } catch {
+    return raw;
+  }
+}
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const intent = str(fd, 'intent');
+  try {
+    if (intent === 'delete') {
+      await api.del(`/v1/studio/pieces/${str(fd, 'id')}`, token);
+      return Astro.redirect('/studio/piezas?ok=deleted');
+    } else if (intent === 'weigh') {
+      // Weighs the own thumbnails again. It is the only action on this screen
+      // that calls third-party servers, so it is an explicit gesture and not
+      // something that happens on opening the page.
+      await api.post('/v1/studio/thumbnails/weigh', {}, token);
+      return Astro.redirect('/studio/piezas?ok=weighed');
+    } else if (intent === 'publish') {
+      const id = str(fd, 'id');
+      const pieces = await api.get<PortfolioPiece[]>('/v1/studio/pieces', token);
+      const piece = pieces.find((p) => p.id === id);
+      if (piece) {
+        await api.patch(
+          `/v1/studio/pieces/${id}`,
+          { ...piece, published: !piece.published },
+          token,
+        );
+      }
+      return Astro.redirect('/studio/piezas?ok=published');
+    } else {
+      const provider = str(fd, 'video_provider');
+      const body = {
+        title: str(fd, 'title'),
+        summary: optStr(fd, 'summary'),
+        video_provider: provider,
+        video_id: parseVideo(str(fd, 'video_id'), provider),
+        thumbnail_url: optStr(fd, 'thumbnail_url'),
+        credits_md: optStr(fd, 'credits_md'),
+        project_id: optStr(fd, 'project_id'),
+        published: bool(fd, 'published'),
+        sort:
+          num(fd, 'sort', {
+            label: copy.form.sortField,
+            integer: true,
+            min: -100_000,
+            max: 100_000,
+            locale,
+          }) ?? 0,
+      };
+      if (intent === 'update') {
+        await api.patch(`/v1/studio/pieces/${str(fd, 'id')}`, body, token);
+        return Astro.redirect('/studio/piezas?ok=updated');
+      }
+      await api.post('/v1/studio/pieces', body, token);
+    }
+    return Astro.redirect('/studio/piezas?ok=created');
+  } catch (e) {
+    error = errorMessage(e, locale);
+    if (intent !== 'delete' && intent !== 'weigh' && intent !== 'publish') {
+      submitted = submittedValues(fd);
+    }
+  }
+}
+
+const [pieces, projects, tenant, miniaturas] = await Promise.all([
+  api.get<PortfolioPiece[]>('/v1/studio/pieces', token),
+  api.get<Project[]>('/v1/projects', token),
+  api.get<Tenant>('/v1/tenant', token),
+  // Reads columns only: not one request to a third party for opening this screen.
+  api.get<ThumbnailReport>('/v1/studio/thumbnails', token),
+]);
+
+const editing = pieces.find((p) => p.id === Astro.url.searchParams.get('edit')) ?? null;
+
+const quota = tenant.usage.portfolio_pieces;
+const atLimit = quota.limit !== null && quota.used >= quota.limit;
+const publicUrl = `/p/${tenant.slug}`;
+
+/**
+ * Whether the panel arrives open (issue #255): asked for, editing a piece, or
+ * holding what a failed POST came back with.
+ */
+const panelOpen = Astro.url.searchParams.has('nueva') || editing != null || error != null;
+
+/**
+ * Which piece is asking for delete confirmation, read from the URL (wave 66).
+ *
+ * It was a native `confirm()`, and `DESIGN.md` forbids it for a measured
+ * reason: it is crossed with Enter without being read. What it deletes here is
+ * a piece of the tenant's public shop window and there is no way back, so the
+ * confirmation goes in the row itself with the piece's name in front — the same
+ * shape `/studio/documentos` and `/studio/clientes/[id]` already use, and with
+ * no island, because this screen has none.
+ */
+const borrando = Astro.url.searchParams.get('borrar');
+
+/** The way out of the empty screen. Hoisted because the Astro compiler refuses
+ *  a `{{` opening an attribute inside an expression, which is where it goes. */
+/* 61c: the label is the HEADER's, not a second wording. Two `<a>` with
+   `aria-controls` on the same panel and different accessible names is one
+   control announced as two — and the four screens were not even agreeing
+   with each other (`proponer` and `clientes` already used this one). */
+const newPieceAction = { href: '?nueva=1#nueva', label: copy.form.label, open: panelOpen };
+---
+
+<Studio title={copy.title} section="piezas" tenant={tenant}>
+  {/* The header was written by hand here —its own `flex justify-between`, its
+      own `<h1>` with the caps typed into the source— and the `<Flash>` had ended
+      up INSIDE the title column, which is why the confirmation of a save came
+      out squeezed under the headline. `PageHeader` owns all of it now, and the
+      quota and the public page travel in its actions slot next to the button. */}
+  <PageHeader n="01" kicker={copy.kicker} title={copy.title}>
+    <Fragment slot="acciones">
+      <div class="flex flex-wrap items-center justify-end gap-x-6 gap-y-2">
+        <div class="text-right">
+          <p class="font-mono text-sm uppercase text-muted-foreground">
+            {quota.used}/{quota.limit ?? '∞'}{copy.countSuffix}
+          </p>
+          {
+            tenant.public_enabled ? (
+              /* Both of these were mono grey text under a mono grey counter,
+                 i.e. the shape of the owner's verdict: an action that leaves the
+                 studio and one that goes to Settings, neither of them readable
+                 as a control. `row` and not `outline` because they share the
+                 header with the screen's primary action. DESIGN.md (b). */
+              <a
+                href={publicUrl}
+                target="_blank"
+                rel="noopener"
+                class={`mt-1 ${studioButtonVariants({ variant: 'row' })}`}
+              >
+                {copy.publicPage}
+                <span aria-hidden="true">↗</span>
+              </a>
+            ) : (
+              <a href="/studio/ajustes" class={`mt-1 ${studioButtonVariants({ variant: 'row' })}`}>
+                {copy.publicPageOff}
+                <span aria-hidden="true">→</span>
+              </a>
+            )
+          }
+        </div>
+        <ActionButton panel="nueva" label={copy.form.label} primary open={panelOpen} />
+      </div>
+    </Fragment>
+  </PageHeader>
+  <Flash locale={locale} />
+
+  {/* The weight of the shop window, which until issue #140 nobody looked at: a
+      single load of a 20-piece portfolio came to 7,6 MB, and 5,9 of those were a
+      6000×4000 JPEG inside a 333 px card.
+
+      The notice goes HERE and not on the public page, by the same rule as the
+      frame of a missing thumbnail: whoever looks at the public one is the
+      tenant's client, and telling them the page they are looking at is heavy is
+      noise about something they cannot fix. The frame is drawn where it fails;
+      the alarm is raised where the one who can fix it is.
+
+      It counts the OWN thumbnails only. The ones deduced from the video are not
+      stored on any row and are the good case — 82 KB on average measured over
+      12 real videos. */}
+  {
+    miniaturas.own > 0 && (
+      <section class="mt-6 border border-border p-5">
+        <div class="flex flex-wrap items-start justify-between gap-4">
+          <div class="min-w-0">
+            <p class="text-meta text-muted-foreground">// {copy.thumbsLabel}</p>
+            <p class="mt-2 text-sm text-muted-foreground">
+              {miniaturas.measured > 0 ? (
+                <>
+                  {copy.thumbsBefore}{miniaturas.own}{copy.thumbsMiddle}{' '}
+                  <span class="font-mono text-foreground">
+                    {humanWeight(miniaturas.total_bytes)}
+                  </span>
+                  {miniaturas.unmeasured > 0 && <>{copy.thumbsAtLeast}</>}{copy.thumbsCapBefore}{' '}
+                  <span class="font-mono">{humanWeight(miniaturas.max_bytes)}</span>{copy.thumbsCapAfter}
+                </>
+              ) : (
+                <>
+                  {copy.thumbsNoneBefore}{miniaturas.own}{copy.thumbsNoneMiddle}{' '}
+                  <span class="font-mono">{humanWeight(miniaturas.max_bytes)}</span>{copy.thumbsCapAfter}
+                </>
+              )}
+            </p>
+            {miniaturas.unmeasured > 0 && (
+              /* «Sin medir» is not «están bien»: it is that nobody asked, or
+                 that the image's server does not say. */
+              <p class="mt-1 text-sm text-muted-foreground">
+                {copy.unmeasuredBefore}{miniaturas.unmeasured}{copy.unmeasuredAfter}
+              </p>
+            )}
+            {miniaturas.over_cap > 0 && (
+              <p class="mt-2 text-sm text-destructive">
+                {copy.overCapBefore}{miniaturas.over_cap}{copy.overCapAfter}
+              </p>
+            )}
+          </div>
+          {/* The only action on this screen that calls other people's servers,
+              so it is asked for by hand and does not happen on page open. */}
+          <form method="POST">
+            <input type="hidden" name="intent" value="weigh" />
+            <button type="submit" class="btn-line">{copy.weighAgain}</button>
+          </form>
+        </div>
+      </section>
+    )
+  }
+
+  <ActionPanel
+    id="nueva"
+    n="02"
+    title={editing ? copy.form.editingLabel : copy.form.label}
+    open={panelOpen}
+    closeHref="/studio/piezas"
+  >
+      {/* The error goes INSIDE the panel it came from (issue #255): the panel
+          reopens holding what was typed, and an error printed above the header
+          is a sentence about a form nobody can see from where the sentence is. */}
+      {error && <p class="mb-6 border border-destructive p-3 font-mono text-sm text-destructive">{error}</p>}
+      {
+        /* The quota caps how many pieces exist, not whether an existing one can
+           be corrected — so a tenant at the limit can still edit. */
+        atLimit && !editing ? (
+          <p class="border border-foreground p-4 text-sm text-muted-foreground">
+            {copy.form.atLimitBefore}{' '}
+            <a href="/precios" class="text-foreground">
+              {copy.form.atLimitLinkLabel}
+            </a>
+          </p>
+        ) : (
+          <form method="POST">
+            <input type="hidden" name="intent" value={editing ? 'update' : 'create'} />
+            {editing && <input type="hidden" name="id" value={editing.id} />}
+            <div>
+              <label for="title">{copy.form.title}</label>
+              {/* The caps are the columns' and the API validates them (see
+                  `routes/portfolio.py`); this is only the courtesy of a text
+                  that is too long not travelling at all. Same rule as the
+                  catalogue's upload area: the warning up front is not the check. */}
+              <input
+                id="title"
+                name="title"
+                required
+                maxlength="200"
+                value={fieldValue(submitted, editing, 'title')}
+              />
+            </div>
+            <div class="col-span-full">
+              <label for="summary">{copy.form.summary}</label>
+              <textarea id="summary" name="summary" rows="2"
+                >{fieldValue(submitted, editing, 'summary')}</textarea
+              >
+            </div>
+            <div>
+              <label for="video_provider">{copy.form.provider}</label>
+              <select id="video_provider" name="video_provider">
+                <option
+                  value="YOUTUBE"
+                  selected={fieldValue(submitted, editing, 'video_provider') === 'YOUTUBE'}
+                >
+                  YouTube
+                </option>
+                <option
+                  value="VIMEO"
+                  selected={fieldValue(submitted, editing, 'video_provider') === 'VIMEO'}
+                >
+                  Vimeo
+                </option>
+              </select>
+            </div>
+            <div>
+              <label for="video_id">{copy.form.videoId}</label>
+              {/* No `maxlength` on purpose, unlike the title: this field takes
+                  a pasted URL and `parseVideo` trims it on the way out, so a cap
+                  of 50 here would cut the paste half way through the address and
+                  leave an invented identifier. The cap belongs to the id, not to
+                  what gets typed. */}
+              <input
+                id="video_id"
+                name="video_id"
+                required
+                placeholder="dQw4w9WgXcQ"
+                value={fieldValue(submitted, editing, 'video_id')}
+              />
+            </div>
+            <div class="col-span-full">
+              <label for="thumbnail_url">{copy.form.thumbnail}</label>
+              <input
+                id="thumbnail_url"
+                name="thumbnail_url"
+                placeholder="https://…"
+                value={fieldValue(submitted, editing, 'thumbnail_url')}
+              />
+              {/* It asks the server for the cap, it never carries it written:
+                  a number here can drift from the one that really rejects.
+                  Same rule as the catalogue's upload area. */}
+              <p class="mt-2 text-sm text-muted-foreground">
+                {copy.form.thumbnailHelpBefore}<code class="font-mono">https://</code>
+                {copy.form.thumbnailHelpMiddle}
+                <span class="font-mono">{humanWeight(miniaturas.max_bytes)}</span>
+                {copy.form.thumbnailHelpAfter}
+              </p>
+            </div>
+            <div>
+              <label for="project_id">{copy.form.project}</label>
+              <select id="project_id" name="project_id">
+                <option value="">{copy.form.projectNone}</option>
+                {projects.map((p) => (
+                  <option
+                    value={p.id}
+                    selected={fieldValue(submitted, editing, 'project_id') === p.id}
+                  >
+                    {p.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label for="sort">{copy.form.sortField}</label>
+              {/* `text` + `inputmode`, never `type="number"`: a native
+                  `min`/`max` blocks the WHOLE form and says nothing about which
+                  field failed (`packages/numbers`, #178). The range travels in
+                  the `num()` spec above, where it can be said in words.
+
+                  It is the field this form has been READING since the sort
+                  column existed and never painting, so every piece was saved
+                  with a zero (wave 66). */}
+              <input
+                id="sort"
+                name="sort"
+                type="text"
+                inputmode="numeric"
+                placeholder="0"
+                value={fieldValue(submitted, editing, 'sort')}
+              />
+              <p class="mt-2 text-sm text-muted-foreground">{copy.form.sortHelp}</p>
+            </div>
+            <div class="col-span-full">
+              <label for="credits_md">{copy.form.credits}</label>
+              <textarea id="credits_md" name="credits_md" rows="4"
+                >{fieldValue(submitted, editing, 'credits_md')}</textarea
+              >
+            </div>
+            <div class="col-span-full flex items-center gap-3">
+              <input
+                id="published"
+                name="published"
+                type="checkbox"
+                class="accent-[var(--ring)]"
+                style="width:auto"
+                checked={fieldChecked(submitted, editing, 'published')}
+              />
+              <span class="text-sm text-muted-foreground">
+                {editing ? copy.form.published : copy.form.publishNow}
+              </span>
+            </div>
+            <div class="col-span-full flex flex-wrap items-center gap-4">
+              <button type="submit" class="btn-primary">
+                {editing ? copy.form.save : copy.form.create}
+              </button>
+              {editing && (
+                <a href="/studio/piezas" class={studioButtonVariants({ variant: 'quiet' })}>
+                  {copy.form.cancel}
+                </a>
+              )}
+            </div>
+          </form>
+        )
+      }
+  </ActionPanel>
+
+  <div class="mt-10">
+    <section>
+      {
+        pieces.length === 0 ? (
+          /* The solid `border p-6` box painted the gap of what does not exist
+             like a card with something in it, and its last line was an
+             instruction rather than something to press. The kit's empty state
+             carries the dashed border and the action itself. */
+          <EmptyState
+            title={copy.emptyTitle}
+            description={copy.emptyBody}
+            action={newPieceAction}
+          />
+        ) : (
+          <div class="space-y-px bg-border">
+            {pieces.map((piece) => (
+              <div id={`pieza-${piece.id}`} class="flex flex-wrap items-start justify-between gap-4 bg-background p-5">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-3">
+                    <Tag
+                      tone={piece.published ? 'ok' : 'mute'}
+                      label={piece.published ? copy.published : copy.draft}
+                    />
+                    <span class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                      {piece.video_provider} · {piece.video_id}
+                    </span>
+                  </div>
+                  <h2 class="mt-2 text-lg">{piece.title}</h2>
+                  {piece.summary && <p class="mt-1 text-sm text-muted-foreground">{piece.summary}</p>}
+                  {/* The notice goes HERE and not on the public page. Vimeo
+                      publishes no deducible thumbnail, so one of its pieces with
+                      no `thumbnail_url` comes out as an empty frame in the grid
+                      the client sees. Whoever can fix it is the one looking at
+                      this screen, and has the field one click away. */}
+                  {pieceThumbnail(piece) === null && (
+                    <p class="mt-2 text-sm text-destructive">
+                      {copy.noThumbBefore}{' '}
+                      <a href={`/studio/piezas?edit=${piece.id}#thumbnail_url`} class="underline">
+                        {copy.noThumbLinkLabel}
+                      </a>
+                    </p>
+                  )}
+                  {/* And its weight, in the row, next to the field that fixes
+                      it. For the OWN thumbnail only: the provider's belongs to
+                      nobody here and cannot be changed from this form. */}
+                  {piece.thumbnail_url &&
+                    (piece.thumbnail_bytes === null ? (
+                      <p class="mt-2 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                        {copy.ownThumbUnmeasured}
+                      </p>
+                    ) : piece.thumbnail_bytes > miniaturas.max_bytes ? (
+                      <p class="mt-2 text-sm text-destructive">
+                        {copy.overCapRowBefore}{humanWeight(piece.thumbnail_bytes)}
+                        {copy.overCapRowAfter}{' '}
+                        <a href={`/studio/piezas?edit=${piece.id}#thumbnail_url`} class="underline">
+                          {copy.overCapRowLinkLabel}
+                        </a>
+                      </p>
+                    ) : (
+                      <p class="mt-2 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                        {copy.ownThumbPrefix}{humanWeight(piece.thumbnail_bytes)}
+                      </p>
+                    ))}
+                </div>
+                {/* Three actions per row, so they wrap instead of squeezing the
+                    title column on a narrow screen. */}
+                {borrando === piece.id ? (
+                  /* The confirmation goes IN THE ROW and not in a browser
+                     `confirm()`, which `DESIGN.md` forbids because it is walked
+                     through with Enter without being read — and what this takes
+                     down is a piece of a public shop window, with no way back.
+                     The sentence names the piece, because in a list of twelve
+                     the question has to be about the row somebody meant.
+
+                     No JavaScript and no island: a link with
+                     `?borrar=<id>#pieza-<id>`, the same shape
+                     `/studio/documentos` already uses. The anchor brings the
+                     scroll back to the row, which in a long list is the
+                     difference between confirming what you thought and
+                     confirming something else. */
+                  <form method="POST" class="w-full border-t border-border pt-4">
+                    <input type="hidden" name="intent" value="delete" />
+                    <input type="hidden" name="id" value={piece.id} />
+                    <p class="text-sm text-muted-foreground">
+                      {copy.removeBefore}<span class="text-foreground">{piece.title}</span>
+                      {copy.removeAfter}
+                    </p>
+                    <div class="mt-3 flex flex-wrap gap-2">
+                      {/* The destructive one FIRST, because the slot on the
+                          right is where «Borrar» was: `Cancelar` goes there, so
+                          the second click of somebody in a hurry cancels. */}
+                      <button type="submit" class="btn-row btn-row-danger">
+                        {copy.removeCta}
+                      </button>
+                      <a href={`/studio/piezas#pieza-${piece.id}`} class="btn-row">
+                        {copy.removeCancel}
+                      </a>
+                    </div>
+                  </form>
+                ) : (
+                  <div class="flex flex-wrap gap-2">
+                    <a href={`/studio/piezas?edit=${piece.id}#nueva`} class="btn-row">{copy.edit}</a>
+                    <form method="POST">
+                      <input type="hidden" name="intent" value="publish" />
+                      <input type="hidden" name="id" value={piece.id} />
+                      <button type="submit" class="btn-row">
+                        {piece.published ? copy.unpublish : copy.publish}
+                      </button>
+                    </form>
+                    {/* A GET that deletes nothing: the same asymmetry as the
+                        spot withdrawal, so a mailbox link scanner cannot take
+                        down somebody's portfolio. What deletes is the POST. */}
+                    <a
+                      href={`/studio/piezas?borrar=${piece.id}#pieza-${piece.id}`}
+                      class="btn-row btn-row-danger"
+                    >
+                      {copy.remove}
+                    </a>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )
+      }
+    </section>
+
+  </div>
+</Studio>

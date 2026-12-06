@@ -1,0 +1,53 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import HomePage from '@/components/marketing/HomePage.astro';
+import Marketing from '@/layouts/Marketing.astro';
+import { localizedPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+import { marketingGraph } from '@/lib/page-graph';
+
+/**
+ * `/` — the front page, at its usual address: Spanish carries no prefix.
+ *
+ * ## What changed and what did NOT
+ *
+ * The copy went wholesale to `lib/i18n/{es,en}.ts` **without editing a word**
+ * and the markup to `components/marketing/HomePage.astro`. Not one figure has
+ * moved: the bulletin's are still published by `/v1/public/stats` on every
+ * visit and the amounts on the wall of tickets are still set by Stripe.
+ *
+ * The verification is that of the previous phases: the build served before and
+ * after, and the VISIBLE TEXT of the Spanish page identical. The markup does
+ * change inside the islands —the hero mockup, the notices, the comparison and
+ * the map now receive their copy as a property—, which is exactly what changed
+ * in `/precios`.
+ */
+const t = copyFor('es', 'home');
+const here = '/';
+
+/**
+ * The structured data of this page (wave 83). Composed by `lib/page-graph.ts` so
+ * the Spanish and the English route cannot publish two different graphs for the
+ * same document — every translated page in this tree is two files.
+ */
+const nodes = marketingGraph({
+  origin: Astro.url.origin,
+  locale: 'es',
+  url: new URL(localizedPath('es', here), Astro.url.origin).href,
+});
+---
+
+<Marketing
+  title={t.title}
+  alternates={[
+    {
+      locale: 'es',
+      href: new URL(localizedPath('es', here), Astro.site ?? Astro.url).href,
+      isDefault: true,
+    },
+    { locale: 'en', href: new URL(localizedPath('en', here), Astro.site ?? Astro.url).href },
+  ]}
+  jsonLd={nodes}
+>
+  <HomePage locale="es" />
+</Marketing>

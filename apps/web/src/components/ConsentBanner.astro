@@ -1,0 +1,166 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * The cookie decision, asked once.
+ *
+ * ## Both buttons look the same, and that is the point
+ *
+ * The AEPD's guidance is that refusing must be as easy as accepting — same
+ * level, same number of clicks, no dark pattern. So neither button is
+ * `.btn-primary`. That deviates from the house rule of one primary action per
+ * screen, deliberately: this screen does not exist to obtain a yes, it exists
+ * to obtain a decision. Making "accept" the lime one would be nudging, and a
+ * nudged consent is not consent.
+ *
+ * ## Rendered only when there is something on THIS page to consent to
+ *
+ * No `ANALYTICS_ID` means nothing writes a cookie, and a banner asking
+ * permission for something that does not happen is noise that trains people to
+ * click without reading. The one other thing the answer gates is Google's
+ * one-tap sign-in prompt, so the sign-in screen (and only it, through
+ * `askForOneTap`) renders the banner when the prompt is offered even without an
+ * analytics id (owner decision 2026-11-15, option 2). Everywhere else the rule is
+ * unchanged: analytics id or nothing.
+ *
+ * ## And it only says what is true on this page
+ *
+ * The sentence is composed (`lib/consent-copy.ts`): Google Analytics is named only
+ * with an analytics id, the sign-in prompt only when `oneTap` is set. Buttons and
+ * stored values are the same in every variant, and the gtag `update` below is
+ * guarded, so accepting on a page with no analytics is harmless.
+ *
+ * The decision lives in `localStorage` under `ae-consent`, read back by
+ * `Analytics.astro` before gtag.js loads and by `OneTap.astro` before Google's
+ * sign-in prompt loads (`lib/consent.ts` holds the key and what counts as yes). Not a cookie: storing the record of a
+ * refusal in the very mechanism being refused is the joke that writes itself.
+ */
+import { ANALYTICS_ID } from '@/lib/config';
+import { CONSENT_EVENT, CONSENT_KEY } from '@/lib/consent';
+import { consentSentence } from '@/lib/consent-copy';
+import { DEFAULT_LOCALE, isLocale } from '@/lib/i18n';
+import { chromeFor } from '@/lib/i18n/messages';
+
+interface Props {
+  /**
+   * The language the banner is written in: the one of the surface it sits on
+   * (the marketing chrome's, the studio account's). A `string` because it is
+   * what the layouts hold; anything we do not serve falls back to the default.
+   */
+  locale?: string;
+  /**
+   * Is the Google one-tap prompt part of what accepting enables? Only the
+   * wording depends on it, unless `askForOneTap` is also set.
+   */
+  oneTap?: boolean;
+  /**
+   * Render even without an analytics id when `oneTap` is set. Only the sign-in
+   * screen passes it: marketing pages keep rendering on `ANALYTICS_ID` alone.
+   */
+  askForOneTap?: boolean;
+}
+
+const locale =
+  Astro.props.locale && isLocale(Astro.props.locale) ? Astro.props.locale : DEFAULT_LOCALE;
+const copy = chromeFor(locale).consent;
+const analytics = Boolean(ANALYTICS_ID);
+const oneTap = Boolean(Astro.props.oneTap);
+const show = analytics || (Boolean(Astro.props.askForOneTap) && oneTap);
+const before = consentSentence(copy, { analytics, oneTap });
+---
+
+{
+  show && (
+    <div
+      id="ae-consent"
+      hidden
+      class="border-border bg-card fixed inset-x-0 bottom-0 z-50 border-t p-5"
+      role="dialog"
+      aria-live="polite"
+      aria-label={copy.label}
+    >
+      <div class="mx-auto flex max-w-5xl flex-col gap-4 md:flex-row md:items-center md:justify-between">
+        <p class="text-muted-foreground max-w-[62ch] text-sm">
+          {before}<a href="/legal/cookies" class="text-foreground underline underline-offset-4"
+            >{copy.linkLabel}</a
+          >{copy.after}
+        </p>
+        <div class="flex shrink-0 gap-3">
+          {/* Refusing comes FIRST in the DOM: it is the first thing reached by
+              whoever navigates with the keyboard or with a screen reader. */}
+          <button type="button" data-consent="denied" class="border-border text-foreground hover:bg-accent inline-flex h-9 cursor-pointer items-center rounded-md border px-4 text-sm font-medium transition-colors">
+            {copy.reject}
+          </button>
+          <button type="button" data-consent="granted" class="border-border text-foreground hover:bg-accent inline-flex h-9 cursor-pointer items-center rounded-md border px-4 text-sm font-medium transition-colors">
+            {copy.accept}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+{
+  show && (
+    <script is:inline define:vars={{ CONSENT_KEY, CONSENT_EVENT }}>
+      (function () {
+        var box = document.getElementById(CONSENT_KEY);
+        if (!box) return;
+
+        function decidido() {
+          try {
+            return localStorage.getItem(CONSENT_KEY);
+          } catch (e) {
+            // Safari in private mode throws on reading. Unable to remember the
+            // answer, asking on every load would be worse than not measuring:
+            // nothing is shown and everything stays denied.
+            return 'denied';
+          }
+        }
+
+        if (!decidido()) box.hidden = false;
+
+        // Withdrawing consent has to be as easy as giving it, and without this
+        // there was no way at all: once decided, the banner never came back.
+        // Any link with `data-abrir-cookies` brings it back — today the footer's,
+        // tomorrow whichever is needed, without touching this file.
+        document.addEventListener('click', function (event) {
+          if (!event.target.closest('[data-abrir-cookies]')) return;
+          event.preventDefault();
+          box.hidden = false;
+        });
+
+        box.addEventListener('click', function (event) {
+          var boton = event.target.closest('[data-consent]');
+          if (!boton) return;
+          var value = boton.getAttribute('data-consent');
+          try {
+            localStorage.setItem(CONSENT_KEY, value);
+          } catch (e) {
+            /* with no persistence it applies to this tab only */
+          }
+          box.hidden = true;
+          // Tells whoever else gates something on the answer (Google sign-in
+          // prompt on /login) so it does not need a reload. Fired after the
+          // write, so a listener that reads the storage sees the new value.
+          document.dispatchEvent(new CustomEvent(CONSENT_EVENT, { detail: value }));
+          if (typeof window.gtag !== 'function') return;
+          // `update` and not `default`: the tag already started out denied, and
+          // this is what lets it write the cookie from now on. On granting, the
+          // current page's view is sent, which the Analytics listener already
+          // missed while there was no permission.
+          window.gtag('consent', 'update', {
+            analytics_storage: value,
+            functionality_storage: value,
+            personalization_storage: value,
+          });
+          if (value === 'granted') {
+            window.gtag('event', 'page_view', {
+              page_location: location.href,
+              page_title: document.title,
+            });
+          }
+        });
+      })();
+    </script>
+  )
+}

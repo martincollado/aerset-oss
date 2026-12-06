@@ -1,0 +1,169 @@
+# Paths that never reach the public core (scripts/oss_cut.py). One per line, '#' comments.
+# A trailing '/' means a whole directory; otherwise an exact file or a glob (fnmatch on the
+# repo-relative path). Directories that hold a file called CLOUD are excluded too, by marker.
+# Values that must never appear anywhere (names, hosts, ids) live in the PRIVATE denylist and
+# marker map (see docs/open-core/F3-corte.md), never in this file.
+
+# Decisions, owner's board, drafts and design sources
+docs/decisiones/
+docs/PENDIENTE-DUENO.md
+PENDIENTE-DUENO.md
+docs/blog-drafts/
+design/
+PLAN-UI-STUDIO.md
+
+# Agent instructions of the private workspace (the public repo gets its own, from the overlay)
+CLAUDE.md
+AGENTS.md
+.claude/
+.mcp.json
+.codex/
+
+# Private infrastructure and the deployment workflows (they live in the private deploy repo)
+infra/
+# ...except what the local stack and the CI need to start Postgres (image + app role); no instance values
+!infra/db/
+.github/workflows/ci.yaml
+.github/workflows/release*.yaml
+.github/workflows/sync-gitops.yaml
+.github/workflows/network-tests.yaml
+
+# The private dev stack lists services that are not in the cut (agent-admin, the back office) and fixed
+# development passwords; the public tree gets a Postgres-only docker-compose.yml from the overlay, and
+# hosting Aerset is deploy/compose.yml (overlay too).
+docker-compose.yml
+docker-compose.override.yml
+
+# Cloud edition (also marked by a CLOUD file in each)
+apps/agent-admin/
+packages/aerset-cloud/
+
+# The owner's diary README (changelog-style, instance values); the public README comes from the overlay
+README.md
+
+# Backups of the AI gateway configuration (GCP project and instance values)
+.litellm-backup/
+
+# Private operation of the owner's runners and releases (hosts, accounts, internal addresses)
+scripts/RUNNER-VM.md
+scripts/setup_runner.sh
+scripts/runner_janitor.sh
+scripts/runner-watchdog-linux.sh
+scripts/runner-watchdog-macos.sh
+scripts/systemd/
+scripts/launchd/
+scripts/release_batch.sh
+scripts/build_push.sh
+scripts/aerset_copy_secrets.sh
+scripts/aerset_db_phase_a.sh
+scripts/aerset_db_fingerprint.sh
+scripts/aerset_db_rename.sql
+scripts/local_db_rename.sh
+scripts/mobile_release.sh
+docs/RELEASES.md
+
+# One-off rename of the private codebase (names the legacy project, hosts and addresses) and its guard
+scripts/rename_aerset.py
+packages/shared-domain/tests/test_no_lowlevel.py
+
+# Guard of the Dockerfile overlay: compares it with the private Dockerfiles, which the cut replaces
+packages/shared-domain/tests/test_oss_dockerfiles.py
+
+# Guard of the private runner janitor
+packages/shared-domain/tests/test_runner_janitor.py
+
+# Store submission runbook and diary of the mobile app (accounts, project numbers, owner paths) + screenshots
+docs/MOBILE.md
+docs/mobile/
+
+# Runbook of the cut itself (private paths and owner tasks)
+docs/open-core/
+
+# Tests que leen ficheros excluidos del corte (backoffice, cloud, infra, release): solo tienen sentido en el repo privado.
+apps/api/tests/test_live_voice_route.py
+packages/shared-domain/tests/test_account_language_web.py
+packages/shared-domain/tests/test_activity_twins.py
+packages/shared-domain/tests/test_agent_surfaces.py
+packages/shared-domain/tests/test_blog_drafts.py
+packages/shared-domain/tests/test_ci_local.py
+packages/shared-domain/tests/test_cloud_markers.py
+packages/shared-domain/tests/test_code_is_english.py
+packages/shared-domain/tests/test_copilot_chrome_twins.py
+packages/shared-domain/tests/test_copiloto_wire.py
+packages/shared-domain/tests/test_core_does_not_import_cloud.py
+packages/shared-domain/tests/test_dependency_licences.py
+packages/shared-domain/tests/test_dev_auth_bypass_web.py
+packages/shared-domain/tests/test_error_codes.py
+packages/shared-domain/tests/test_error_reporting.py
+packages/shared-domain/tests/test_gemini_sdk.py
+packages/shared-domain/tests/test_internal_redirect.py
+packages/shared-domain/tests/test_job_board_ui_flag.py
+packages/shared-domain/tests/test_live_announcer.py
+packages/shared-domain/tests/test_loading_motion.py
+packages/shared-domain/tests/test_maplibre_twins.py
+packages/shared-domain/tests/test_media_library_switch.py
+packages/shared-domain/tests/test_members_web.py
+packages/shared-domain/tests/test_money_authority.py
+packages/shared-domain/tests/test_network_tests_alert.py
+packages/shared-domain/tests/test_not_found_nouns.py
+packages/shared-domain/tests/test_notice_kinds_are_named.py
+packages/shared-domain/tests/test_notice_mail.py
+packages/shared-domain/tests/test_observability.py
+packages/shared-domain/tests/test_one_http_client.py
+packages/shared-domain/tests/test_panel_and_phone_never_paint_a_raw_422.py
+packages/shared-domain/tests/test_panel_environment.py
+packages/shared-domain/tests/test_plan_gates_switch.py
+packages/shared-domain/tests/test_platform_hosts.py
+packages/shared-domain/tests/test_prose_citations.py
+packages/shared-domain/tests/test_proven_verdict.py
+packages/shared-domain/tests/test_rate_limits.py
+packages/shared-domain/tests/test_refusal_catalogue.py
+packages/shared-domain/tests/test_release_images_input.py
+packages/shared-domain/tests/test_release_one_gitops_commit.py
+packages/shared-domain/tests/test_release_paths.py
+packages/shared-domain/tests/test_security_headers.py
+packages/shared-domain/tests/test_services_catalog.py
+packages/shared-domain/tests/test_sidebar_current_page.py
+packages/shared-domain/tests/test_sidebar_icons.py
+packages/shared-domain/tests/test_sidebar_tooltip_provider.py
+packages/shared-domain/tests/test_spot_maps_cluster.py
+packages/shared-domain/tests/test_spots_without_refresh.py
+packages/shared-domain/tests/test_storage_delete_is_idempotent.py
+packages/shared-domain/tests/test_storage_identities.py
+packages/shared-domain/tests/test_studio_notice_retention.py
+packages/shared-domain/tests/test_text_contrast.py
+packages/shared-domain/tests/test_the_proposal_wiring_matches.py
+packages/shared-domain/tests/test_type_check_baseline.py
+packages/shared-domain/tests/test_wire_field_names.py
+apps/api/tests/test_agent_cable.py
+apps/api/tests/test_app_attest_app_id.py
+apps/api/tests/test_gates_by_role.py
+apps/worker/tests/test_corpus_sync.py
+apps/worker/tests/test_healthz.py
+# Dependen de aerset_backoffice / aerset_agent_admin / aerset_cloud (no van en el corte)
+packages/shared-domain/tests/test_mail_builders.py
+packages/shared-domain/tests/test_route_params_bind.py
+scripts/probe_copiloto.py
+# Informe de licencias: datos de ENAIRE (autorización pendiente) y notas internas
+apps/api/tests/fixtures/enaire_infraestructuras/
+apps/api/tests/test_buildings_route.py
+packages/shared-domain/tests/test_infrastructure.py
+scripts/record_cadastre_fixtures.py
+docs/DEPENDENCIAS-EXTERNAS.md
+
+# Enterprise (ADR-066): licencia comercial, no va al repo AGPL
+ee/aerset_ee/
+ee/
+
+# The operator's own inventory of external services (who pays, which account, which Secret holds
+# each key): the public core ships `services_inventory.py` empty, from the overlay. The generator
+# of its prose table goes with it (the table itself, docs/DEPENDENCIAS-EXTERNAS.md, is above).
+packages/shared-domain/src/aerset_domain/services_inventory.py
+scripts/gen_services_doc.py
+
+# Notes that only make sense on the owner's own infrastructure (clusters, contexts, the shared
+# gateway of the lending foundation)
+docs/adr/ADR-055-la-api-en-su-dominio.md
+docs/blog/README.md
+scripts/db_psql.sh
+scripts/graphify_rebuild.py

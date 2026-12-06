@@ -1,0 +1,142 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import PublicReplay from '@/components/replay/PublicReplay';
+import ThemeToggle from '@/components/ThemeToggle.astro';
+import Base from '@/layouts/Base.astro';
+import { getSharedReplay } from '@/lib/api';
+import { localeFromPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+import { addressedForShare } from '@/lib/replay/addresses';
+import { REPLAY_CONTRACT, type ReplayPayload } from '@/lib/replay/types';
+
+/**
+ * A FLIGHT SOMEBODY SHARED (issue #248), at the other end of a caducable link.
+ *
+ * ## It is PUBLIC, and it belongs to nobody visible
+ *
+ * No session, no studio, no name. The address carries an unguessable token and
+ * `GET /v1/public/replay/{token}` answers a REDUCED `replay.v1` — the track, its
+ * figures and its events, with the pilot's own trace and the photographs in it
+ * only when the person who made the link ticked them. **What is not here was
+ * never fetched**: this page cannot hide a pilot's name it does not hold, which
+ * is the difference between a decision and a CSS rule.
+ *
+ * ## «Ya no está disponible», and never «existió y caducó»
+ *
+ * A 404 and an expired link get the SAME answer, deliberately. «This link
+ * expired» tells a stranger that a studio once shared a flight at that address,
+ * which is a fact about somebody else's work that a wrong guess should not buy.
+ * The sentence says what is true for the reader — there is nothing here — and
+ * points them at whoever sent it.
+ *
+ * ## It is not indexed, and it is said in a HEADER
+ *
+ * `X-Robots-Tag` and not a `<meta>`: `Base.astro` owns the `<head>` and a page
+ * cannot inject into it, and a response header is what a crawler obeys either
+ * way. The token is unguessable, so nothing should ever reach a crawler; this is
+ * the belt for the day somebody pastes a link into a public thread.
+ *
+ * ## The words are the studio's own catalogue, in Spanish
+ *
+ * A public address carries its language inside it (#226) and this one has no
+ * locale prefix, so it is served in the source language like the twenty-odd
+ * pages that have not been ported. The block it reads is `flightShare.public`,
+ * beside the dialog that makes the link: the two halves of one feature.
+ */
+
+const { token } = Astro.params;
+const locale = localeFromPath(Astro.url.pathname);
+const copy = copyFor(locale, 'replay');
+const share = copyFor(locale, 'flightShare');
+
+/** See the header. It is a header and not a `<meta>` because the layout owns the
+ *  `<head>`, and a crawler obeys either. */
+Astro.response.headers.set('X-Robots-Tag', 'noindex, follow');
+
+type State = 'ready' | 'gone' | 'broken';
+
+let payload: ReplayPayload | null = null;
+let state: State = 'ready';
+
+try {
+  const answer = (await getSharedReplay(String(token))) as ReplayPayload | null;
+  // The contract is CHECKED and not assumed, exactly as the studio's screen
+  // checks it: this page is the only reader of that shape, and one that moved
+  // underneath has to fail where somebody can see it rather than paint an empty
+  // map.
+  if (!answer || answer.contract !== REPLAY_CONTRACT) {
+    state = 'broken';
+  } else {
+    // The pictures onto this site's doors under the same token (`addresses.ts`).
+    payload = addressedForShare(answer, String(token));
+  }
+} catch {
+  /* Every refusal is the SAME answer. A 404, a 410 and a 403 all mean «there is
+     nothing here for you», and telling them apart would tell a stranger which
+     one it was. A failure of ours lands here too, and that is the price: this
+     page would rather say «no está» than describe somebody's link. */
+  state = 'gone';
+}
+
+if (state !== 'ready') Astro.response.status = state === 'gone' ? 404 : 502;
+
+const DATA_ID = 'shared-replay-data';
+---
+
+<Base title={share.public.title} description={share.public.scopeNote} ogImage={null} lang={locale}>
+  <div class="flex min-h-screen flex-col">
+    <header class="shrink-0 border-b border-border bg-card">
+      <div class="flex items-center justify-between gap-4 px-3 py-3 md:px-4">
+        {/* The wordmark is NOT a link back to the marketing site here: whoever
+            opens this was sent a flight, not an advert. The credit in the footer
+            is where Aerset is named, once. */}
+        <h1 class="font-display text-sm tracking-tight text-foreground">
+          {share.public.title}
+        </h1>
+        <ThemeToggle />
+      </div>
+      {
+        state === 'ready' && (
+          <p class="max-w-[90ch] px-3 pb-3 text-[11px] text-muted-foreground md:px-4">
+            {share.public.scopeNote} {copy.heightNote}
+          </p>
+        )
+      }
+    </header>
+
+    {
+      state === 'ready' && payload ? (
+        /* `[&>astro-island]:contents` is load-bearing: Astro wraps a hydrated
+           component in `<astro-island>`, an unknown element the browser lays out
+           as `display: inline`, and inside a column flex box that leaves the
+           island's own `flex-1` measuring against a parent with no height. The
+           studio's screen paid a collapsed map to find this. */
+        <main class="flex min-h-0 flex-1 flex-col [&>astro-island]:contents">
+          {/* The payload as DATA and not as an island property: `replay.v1` is
+              hundreds of kilobytes and an `astro-island` attribute would carry it
+              stringified and HTML-escaped. `type="application/json"` is inert —
+              the browser does not execute it and the CSP has nothing to admit. */}
+          <script id={DATA_ID} type="application/json" is:inline set:html={JSON.stringify(payload)} />
+          <PublicReplay client:load copy={copy} share={share} locale={locale} dataId={DATA_ID} />
+        </main>
+      ) : (
+        <main class="flex flex-1 items-center justify-center p-6 md:p-10">
+          <div class="w-full max-w-[52ch] rounded-lg border border-dashed border-border p-6">
+            <h2 class="font-display text-lg text-foreground">
+              {state === 'gone' ? share.public.goneTitle : share.public.brokenTitle}
+            </h2>
+            <p class="mt-2 text-sm text-muted-foreground">
+              {state === 'gone' ? share.public.goneBody : share.public.brokenBody}
+            </p>
+          </div>
+        </main>
+      )
+    }
+
+    <footer class="shrink-0 border-t border-border">
+      <div class="px-3 py-4 md:px-4">
+        <p class="text-meta text-muted-foreground">{share.public.credit}</p>
+      </div>
+    </footer>
+  </div>
+</Base>

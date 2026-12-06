@@ -1,0 +1,638 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import BorrarCuenta from '@/components/layout/BorrarCuenta';
+import PageHeader from '@/components/PageHeader.astro';
+import SectionHeader from '@/components/SectionHeader.astro';
+import { avatarDataUri } from '@/components/spots/avatar';
+import Studio from '@/layouts/Studio.astro';
+import { cleanAccountName, InvalidName, providerLabel } from '@/lib/account';
+import { rememberLocale } from '@/lib/account-language';
+import { noticesByEmail, setNoticesByEmail } from '@/lib/account-notices';
+import { ApiError, api, type Block } from '@/lib/api';
+import { devAuthBypassActive } from '@/lib/config';
+import { formatDate } from '@/lib/dates';
+import { errorMessage } from '@/lib/forms';
+import { DRAFT_LOCALES, isLocale, LOCALE_NAMES, LOCALES, type Locale } from '@/lib/i18n';
+import { copyFor, deleteAccountCopy } from '@/lib/i18n/messages';
+import { internalPath } from '@/lib/internal-path';
+
+/**
+ * Your account: what is YOURS and not your organisation's.
+ *
+ * ## Why one more page was needed
+ *
+ * There were two places and neither was this one. `/studio/ajustes` belongs to
+ * the tenant —billing, public portfolio, operator data— and `/studio/spots` is
+ * your identity in the community. What is truly personal —what you are called,
+ * which account you sign in with— lived nowhere, and the header's email was
+ * dead text.
+ *
+ * That is why the third section is not filler: the confusion this area drags
+ * along is «¿esto es mío o de mi empresa?», and answering it with two cards
+ * costs less than going on explaining it every time.
+ *
+ * ## There is no password, and it is said
+ *
+ * `emailAndPassword` is off: you get in with Google and only with Google. An
+ * account screen with no «cambiar contraseña» makes you doubt whether something
+ * is missing, so the absence is explained instead of being left to be noticed.
+ *
+ * ## The development detour
+ *
+ * With `DEV_AUTH_BYPASS` there is no Better Auth user to read or to write —the
+ * session is synthetic—, so the page is shown read-only. Without this,
+ * `auth.api.getSession` returns null in local and the page would look broken
+ * exactly where most of the work happens.
+ */
+interface AccountUser {
+  id: string;
+  name: string;
+  email: string;
+  emailVerified: boolean;
+  createdAt: Date | string | null;
+}
+
+interface AccountProvider {
+  provider: string;
+  createdAt: Date | string | null;
+}
+
+/**
+ * The account's language, and the words of this screen in it (issue #226).
+ *
+ * Read from the SESSION and not with a query of its own: `getSession` already
+ * resolves it once per request (`lib/session.ts`), and asking again here would
+ * be two reads of the same row that could answer different things within the
+ * same page. After the PRG the session is resolved again, so BOTH the dropdown's
+ * selected option and the words around it are what was just saved — one value
+ * for the two, which is what stops the screen saying English and reading
+ * Spanish for one render.
+ *
+ * **This screen has to stay legible in the language somebody is trying to
+ * LEAVE**, which is why `LOCALE_NAMES` are endonyms and are not in the
+ * catalogue: whoever is looking for their language is by definition whoever
+ * cannot read the current one.
+ */
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioAccount');
+
+let user: AccountUser | null = null;
+let providers: AccountProvider[] = [];
+let error: string | null = null;
+/**
+ * The failure of saving the language goes apart from that of saving the name.
+ *
+ * They are two forms in two different sections, so a single variable would
+ * paint the notice above the form that did not fail — which is worse than not
+ * warning at all: it sends you to correct a field that was fine.
+ */
+let errorIdioma: string | null = null;
+/**
+ * And the notice switch keeps a third one, for the same reason: three forms in
+ * three sections, so one variable would paint the notice above whichever of
+ * them did not fail.
+ */
+let noticesError: string | null = null;
+const ok = Astro.url.searchParams.get('ok');
+const saved = ok === 'cuenta';
+const savedIdioma = ok === 'idioma';
+const savedNotices = ok === 'avisos';
+/*
+ * `?ok=unblocked` had NOBODY reading it (`borrado-dossier.md` §6.4).
+ *
+ * This screen paints its three confirmations by hand — it mounts no
+ * `<Flash>` — and the fourth key was written by the handler and read by no
+ * one, so unblocking made the row disappear and said nothing. Read here and
+ * not by adding `<Flash>`: the other three already live this way and one
+ * confirmation floating at the top of a six-section page would name none of
+ * them.
+ */
+const unblocked = ok === 'unblocked';
+
+/**
+ * Who this person has blocked (App Review guideline 1.2, migration 0121).
+ *
+ * On THIS page and not in `/studio/spots`, by the same split the language and
+ * the notice sections argue two blocks above: a block is a decision of a PERSON
+ * about another person, so it travels with the account and not with the studio
+ * — somebody who belongs to two studios (#185) does not start seeing a blocked
+ * author again by switching between them.
+ *
+ * It is read from the API and NOT from the database, because the list is only
+ * readable by its own author and the definer behind it keys off the session
+ * (`app_community_blocks`). `null` means we could not ask: the section says so
+ * rather than painting an empty list, which would read as «you have blocked
+ * nobody» — the wrong half of `capacidades.ts`'s rule.
+ */
+let blocked: Block[] | null = null;
+let blockedError: string | null = null;
+
+/**
+ * WHERE A LANGUAGE WRITE COMES BACK TO (wave 81).
+ *
+ * This handler stopped being reached only from this page's own form. The offer
+ * band of `Studio.astro` and the switch in the account menu post here from
+ * whatever screen somebody happens to be on — because this is the ONE caller of
+ * `rememberLocale`, and a second writer is what `test_account_language_web.py`
+ * exists to forbid — so they say where to come back to. Walking somebody to the
+ * account screen for dismissing a band would be answering a question with a
+ * detour, and the visible confirmation is not a flash anyway: it is the whole page
+ * arriving in the other language, or the band being gone.
+ *
+ * **`/studio` and nothing else.** A redirect target that comes from a form is a
+ * redirector unless it is checked: it must start with `/studio`, which also rules
+ * out `//evil.com`, and anything else falls back to this page with its own
+ * `?ok=idioma`. Same rule as `idioma/[locale].ts`, narrower because the only
+ * senders are three screens of the session area.
+ */
+const backTo = (asked: FormDataEntryValue | null): string => {
+  const fallback = '/studio/cuenta?ok=idioma';
+  // `internalPath` FIRST — there is one validator for this and validating by hand
+  // is what review #160 measured going wrong (`/\\evil.com` and a tab both read as
+  // an authority by a browser) — and the `/studio` fence SECOND, because the only
+  // senders are three surfaces of the session area and a language write has no
+  // business landing anywhere else.
+  const safe = internalPath(typeof asked === 'string' ? asked : null, fallback);
+  return safe.startsWith('/studio') ? safe : fallback;
+};
+
+if (Astro.request.method === 'POST' && !devAuthBypassActive) {
+  const fd = await Astro.request.formData();
+  // `nombre` by default: the name form predates there being any intents, so a
+  // submission with no `intent` still means what it used to mean. An unknown
+  // value does NOT fall here — it falls through below and writes nothing.
+  const intent = String(fd.get('intent') ?? 'nombre');
+  const { auth } = await import('@/lib/auth');
+  if (intent === 'idioma') {
+    const elegido = String(fd.get('locale') ?? '');
+    if (!isLocale(elegido)) {
+      // The dropdown only offers the ones we serve, so getting here means the
+      // form was sent by hand. It is said, not swallowed.
+      errorIdioma = copy.language.notALocale;
+    } else {
+      const session = await auth.api.getSession({ headers: Astro.request.headers });
+      const guardado = session?.user?.id ? await rememberLocale(session.user.id, elegido) : false;
+      if (guardado) return Astro.redirect(backTo(fd.get('next')), 302);
+      errorIdioma = copy.language.saveFailed;
+    }
+  } else if (intent === 'avisos') {
+    // The checkbox is the whole payload: present means on, absent means off.
+    // Read that way round on purpose — a browser sends nothing at all for an
+    // unticked box, so anything that required a value would read «off» as «the
+    // form did not say», which is the one reading that cannot switch it off.
+    const wanted = fd.get('notices') !== null;
+    const session = await auth.api.getSession({ headers: Astro.request.headers });
+    const guardado = session?.user?.id ? await setNoticesByEmail(session.user.id, wanted) : false;
+    if (guardado) return Astro.redirect('/studio/cuenta?ok=avisos', 302);
+    noticesError = copy.notices.saveFailed;
+  } else if (intent === 'desbloquear') {
+    // Unblocking is a DELETE, and it is idempotent server-side: pressing twice
+    // is the state the caller asked for. The id is the row's and never a user
+    // id — this API publishes none, which is what lets somebody with no public
+    // profile be let back in.
+    const id = String(fd.get('block') ?? '');
+    try {
+      await api.del(`/v1/spots/blocks/${id}`, Astro.locals.session.token);
+      return Astro.redirect('/studio/cuenta?ok=unblocked', 302);
+    } catch (e) {
+      blockedError = errorMessage(e, locale, copy.saveError);
+    }
+  } else if (intent === 'nombre') {
+    try {
+      const name = cleanAccountName(String(fd.get('name') ?? ''), locale);
+      await auth.api.updateUser({ body: { name }, headers: Astro.request.headers });
+      return Astro.redirect('/studio/cuenta?ok=cuenta', 302);
+    } catch (e) {
+      // `InvalidName` is composed by `lib/account.ts`, which the mail path and
+      // the community signature share: it arrives written and is printed as it
+      // arrives. What this screen composes itself is the generic beside it.
+      error = e instanceof InvalidName ? e.message : copy.saveError;
+    }
+  }
+}
+
+if (devAuthBypassActive) {
+  user = {
+    id: 'dev',
+    name: Astro.locals.session.name,
+    email: Astro.locals.session.email,
+    emailVerified: true,
+    createdAt: null,
+  };
+} else {
+  const { auth } = await import('@/lib/auth');
+  const session = await auth.api.getSession({ headers: Astro.request.headers });
+  if (session?.user) {
+    user = {
+      id: session.user.id,
+      name: session.user.name,
+      email: session.user.email,
+      emailVerified: session.user.emailVerified,
+      createdAt: session.user.createdAt,
+    };
+    try {
+      const cuentas = await auth.api.listUserAccounts({ headers: Astro.request.headers });
+      providers = (cuentas ?? []).map((c) => ({
+        provider: c.providerId,
+        createdAt: c.createdAt ?? null,
+      }));
+    } catch {
+      /* knowing HOW you get in is context: without it the page still serves */
+    }
+  }
+}
+
+/**
+ * Whether the notice mail is on for this account.
+ *
+ * Read AFTER the POST branch above, so the screen paints what was just saved
+ * rather than what it was a moment ago — the PRG redirect re-renders this file
+ * from the top, so there is no second render to reconcile.
+ *
+ * `true` under the development bypass because there is no Better Auth row to
+ * ask, and the column's own default is `true` (migration 0117): showing it
+ * ticked and disabled says what a real account would look like, which is what
+ * that mode is for.
+ */
+const noticesOn = user && !devAuthBypassActive ? await noticesByEmail(user.id) : true;
+
+try {
+  const page = await api.get<{ items: Block[] }>('/v1/spots/blocks', Astro.locals.session.token);
+  blocked = page.items;
+} catch {
+  // Left at `null` on purpose. See the interface above: an empty list and «we
+  // could not ask» are two different sentences and only one of them is true.
+  blocked = null;
+}
+
+const dateFmt = (v: Date | string | null) => (v ? formatDate(v, 'dayMonthYearLong', locale) : null);
+---
+
+<Studio title={copy.title} section="cuenta">
+  <PageHeader n="01" kicker={copy.kicker} title={copy.title} />
+
+  {
+    user && (
+      <>
+        <section class="mt-10">
+          <SectionHeader n="02" label={copy.identity.label} />
+
+          <div class="mt-4 rounded-lg border border-border bg-card p-5 md:p-6">
+            <div class="flex flex-wrap items-start gap-5">
+              <img
+                src={avatarDataUri(user.email, user.name)}
+                alt=""
+                width="72"
+                height="72"
+                class="size-[72px] shrink-0 rounded-full"
+              />
+              <div class="min-w-0 flex-1">
+                <p class="font-display text-2xl tracking-tight">{user.name}</p>
+                <p class="mt-1 text-sm text-muted-foreground">{user.email}</p>
+                <p class="text-meta mt-3 flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+                  {user.emailVerified && <span>{copy.identity.emailVerified}</span>}
+                  {dateFmt(user.createdAt) && (
+                    <span>
+                      {copy.identity.createdOnBefore}
+                      {dateFmt(user.createdAt)}
+                    </span>
+                  )}
+                </p>
+              </div>
+            </div>
+
+            {saved && (
+              <p
+                class="text-meta mt-5 rounded-md border border-ok/40 bg-ok/5 px-3 py-2 text-ok"
+                role="status"
+              >
+                {copy.savedNotice}
+              </p>
+            )}
+            {error && (
+              <p
+                class="text-meta mt-5 rounded-md border border-destructive/40 px-3 py-2 text-destructive"
+                role="alert"
+              >
+                {error}
+              </p>
+            )}
+
+            <form method="POST" class="mt-6 space-y-5 border-t border-border pt-6">
+              {/* Explicit since this screen has two forms (#226). The server
+                  still treats the absence as this very value, so an old
+                  submission does not change meaning. */}
+              <input type="hidden" name="intent" value="nombre" />
+              <div class="grid gap-5 md:grid-cols-2">
+                <div>
+                  <label for="name">{copy.identity.nameLabel}</label>
+                  <input
+                    id="name"
+                    name="name"
+                    value={user.name}
+                    maxlength="80"
+                    autocomplete="name"
+                    disabled={devAuthBypassActive}
+                  />
+                  {/* Said here because the consequence is not obvious: this
+                      name signs your spots until you choose another. */}
+                  <p class="text-meta-xs mt-2 text-muted-foreground">
+                    {copy.identity.nameHintBefore}{' '}
+                    <a href="/studio/perfil" class="underline underline-offset-4"
+                      >{copy.identity.nameHintLinkLabel}</a
+                    >{copy.identity.nameHintAfter}
+                  </p>
+                </div>
+                <div>
+                  <label for="email">{copy.identity.emailLabel}</label>
+                  <input id="email" name="email" value={user.email} disabled />
+                  <p class="text-meta-xs mt-2 text-muted-foreground">
+                    {copy.identity.emailHint}
+                  </p>
+                </div>
+              </div>
+              <button type="submit" class="btn-primary" disabled={devAuthBypassActive}>
+                {copy.identity.save}
+              </button>
+              {devAuthBypassActive && (
+                <p class="text-meta-xs text-muted-foreground">{copy.identity.bypassNotice}</p>
+              )}
+            </form>
+          </div>
+        </section>
+
+        <section class="mt-12">
+          <SectionHeader n="03" label={copy.access.label} />
+          <div class="mt-4 rounded-lg border border-border bg-card p-5 md:p-6">
+            {providers.length > 0 ? (
+              <ul class="space-y-3">
+                {providers.map((p) => (
+                  <li class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                    <span class="text-foreground">
+                      {providerLabel(p.provider, locale)}
+                    </span>
+                    {dateFmt(p.createdAt) && (
+                      <span class="text-meta text-muted-foreground">
+                        {copy.access.linkedOn}
+                        {dateFmt(p.createdAt)}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              /* The list could not be read (or there is none: the development
+                 bypass has no `account` rows). It used to say «Google», which
+                 states as a fact the very thing this branch failed to find out
+                 — and since issue #228 it can simply be false. */
+              <p class="text-muted-foreground">{copy.access.unknownProvider}</p>
+            )}
+            {/* An account screen with no «cambiar contraseña» makes you think
+                something is missing. It is not: it does not exist. */}
+            <p class="mt-4 max-w-[70ch] text-sm text-muted-foreground">
+              {copy.access.noPassword}
+            </p>
+          </div>
+        </section>
+
+        {/* ────────────────────────────── what language we speak to you in ── */}
+        <section class="mt-12">
+          <SectionHeader n="04" label={copy.language.label} />
+          <div class="mt-4 rounded-lg border border-border bg-card p-5 md:p-6">
+            {/* Why it is on THIS page and not in Ajustes: Ajustes belongs to the
+                organisation —plan, portfolio, members— and this belongs to the
+                person. A studio with two people (#60) may want two languages,
+                and whoever belongs to two studios (#185) does not change
+                language on changing studio. Same split the section «Dónde está
+                cada cosa» already explains, just below. */}
+            <p class="max-w-[70ch] text-sm text-muted-foreground">{copy.language.lead}</p>
+
+            {savedIdioma && (
+              <p
+                class="text-meta mt-5 rounded-md border border-ok/40 bg-ok/5 px-3 py-2 text-ok"
+                role="status"
+              >
+                {copy.savedNotice}
+              </p>
+            )}
+            {errorIdioma && (
+              <p
+                class="text-meta mt-5 rounded-md border border-destructive/40 px-3 py-2 text-destructive"
+                role="alert"
+              >
+                {errorIdioma}
+              </p>
+            )}
+
+            {/* `data-astro-reload`: without it the ClientRouter eats the PRG
+                redirect and asks for the previous URL again, so the «Guardado»
+                notice never arrives. It is the trap of #101. */}
+            <form method="POST" data-astro-reload class="mt-6 space-y-5">
+              <input type="hidden" name="intent" value="idioma" />
+              <div class="max-w-sm">
+                <label for="locale">{copy.language.fieldLabel}</label>
+                <select id="locale" name="locale" disabled={devAuthBypassActive}>
+                  {LOCALES.map((code: Locale) => (
+                    <option value={code} selected={code === locale}>
+                      {LOCALE_NAMES[code]}
+                      {DRAFT_LOCALES.includes(code) ? copy.language.draftSuffix : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button type="submit" class="btn-primary" disabled={devAuthBypassActive}>
+                {copy.language.save}
+              </button>
+              {devAuthBypassActive && (
+                <p class="text-meta-xs text-muted-foreground">{copy.language.bypassNotice}</p>
+              )}
+            </form>
+
+            {/* What there is today, said whole. A dropdown that changes nothing
+                visible and does not explain it reads as a broken product;
+                DESIGN.md: saying the door is closed is better than a button
+                towards it. */}
+            <p class="mt-6 max-w-[70ch] border-t border-border pt-5 text-sm text-muted-foreground">
+              {copy.language.stateOfPlay}
+            </p>
+          </div>
+        </section>
+
+        {/* ──────────────────────────────── the bell, by mail as well ── */}
+        <section class="mt-12">
+          <SectionHeader n="05" label={copy.notices.label} />
+          <div class="mt-4 rounded-lg border border-border bg-card p-5 md:p-6">
+            {/* Why it is on THIS page and not in Ajustes: Ajustes belongs to the
+                organisation and this belongs to the person. A studio with two
+                people (#60) can want two answers, and an organisation that could
+                switch a member's mail on would be an organisation deciding what
+                reaches a personal inbox — the same split the language section
+                above already argues, and the one migration 0117 wrote down. */}
+            <p class="max-w-[70ch] text-sm text-muted-foreground">{copy.notices.lead}</p>
+
+            {savedNotices && (
+              <p
+                class="text-meta mt-5 rounded-md border border-ok/40 bg-ok/5 px-3 py-2 text-ok"
+                role="status"
+              >
+                {copy.savedNotice}
+              </p>
+            )}
+            {noticesError && (
+              <p
+                class="text-meta mt-5 rounded-md border border-destructive/40 px-3 py-2 text-destructive"
+                role="alert"
+              >
+                {noticesError}
+              </p>
+            )}
+
+            {/* `data-astro-reload` for the same reason as the language form: the
+                ClientRouter eats the PRG redirect otherwise and the «Guardado»
+                notice never arrives. The trap of #101. */}
+            <form method="POST" data-astro-reload class="mt-6 space-y-5">
+              <input type="hidden" name="intent" value="avisos" />
+              <label class="flex max-w-[70ch] items-start gap-3">
+                <input
+                  type="checkbox"
+                  id="notices"
+                  name="notices"
+                  class="mt-1 size-4 shrink-0"
+                  checked={noticesOn}
+                  disabled={devAuthBypassActive}
+                />
+                <span>
+                  <span class="text-foreground">{copy.notices.fieldLabel}</span>
+                  <span class="text-meta-xs mt-2 block text-muted-foreground">
+                    {copy.notices.hint}
+                  </span>
+                </span>
+              </label>
+              <button type="submit" class="btn-primary" disabled={devAuthBypassActive}>
+                {copy.notices.save}
+              </button>
+              {devAuthBypassActive && (
+                <p class="text-meta-xs text-muted-foreground">{copy.notices.bypassNotice}</p>
+              )}
+            </form>
+          </div>
+        </section>
+
+        {/* ─────────────────────────────────────── who you have blocked ── */}
+        <section class="mt-12">
+          <SectionHeader n="06" label={copy.blocked.label} />
+          <div class="mt-4 rounded-lg border border-border bg-card p-5 md:p-6">
+            <p class="max-w-[70ch] text-sm text-muted-foreground">{copy.blocked.lead}</p>
+
+            {unblocked && (
+              <p
+                class="text-meta mt-5 rounded-md border border-ok/40 bg-ok/5 px-3 py-2 text-ok"
+                role="status"
+              >
+                {copy.blocked.undone}
+              </p>
+            )}
+
+            {blockedError && (
+              <p
+                class="text-meta mt-5 rounded-md border border-destructive/40 px-3 py-2 text-destructive"
+                role="alert"
+              >
+                {blockedError}
+              </p>
+            )}
+
+            {blocked === null ? (
+              <p class="text-meta-xs mt-6 text-muted-foreground">{copy.blocked.couldNotAsk}</p>
+            ) : blocked.length === 0 ? (
+              <p class="text-meta-xs mt-6 text-muted-foreground">{copy.blocked.none}</p>
+            ) : (
+              <ul class="mt-6 divide-y divide-border">
+                {blocked.map((person) => (
+                  <li class="flex flex-wrap items-center justify-between gap-4 py-3">
+                    <span>
+                      {/* The account name is the fallback, exactly as the sheet
+                          signs a spot: it is what this person SAW when they
+                          pressed the button. */}
+                      <span class="text-foreground">{person.name ?? copy.blocked.someone}</span>
+                      {person.handle && (
+                        <span class="text-meta-xs ml-2 text-muted-foreground">
+                          /u/{person.handle}
+                        </span>
+                      )}
+                      <span class="text-meta-xs mt-1 block text-muted-foreground">
+                        {copy.blocked.since}
+                        {dateFmt(person.created_at)}
+                      </span>
+                    </span>
+                    {/* `btn-line` and not `btn-danger`: undoing a block is the
+                        safe direction, and the destructive weight belongs to the
+                        gesture that hides somebody, not to the one that stops. */}
+                    <form method="POST" data-astro-reload>
+                      <input type="hidden" name="intent" value="desbloquear" />
+                      <input type="hidden" name="block" value={person.id} />
+                      <button type="submit" class="btn-line" disabled={devAuthBypassActive}>
+                        {copy.blocked.undo}
+                      </button>
+                    </form>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+
+        {/* ───────────────────────────── yours and your organisation's ── */}
+        <section class="mt-12">
+          <SectionHeader n="07" label={copy.whereThingsAre.label} />
+          <div class="mt-4 grid gap-px overflow-hidden rounded-lg border border-border bg-border md:grid-cols-3">
+            <a href="/studio/perfil" class="group bg-card p-5 transition-colors hover:bg-accent">
+              <p class="text-meta text-muted-foreground">{copy.whereThingsAre.yours}</p>
+              <p class="font-display mt-2 text-xl tracking-tight group-hover:underline">
+                {copy.whereThingsAre.profileTitle}
+              </p>
+              <p class="mt-2 text-sm text-muted-foreground">{copy.whereThingsAre.profileBody}</p>
+            </a>
+            <a href="/studio/mir" class="group bg-card p-5 transition-colors hover:bg-accent">
+              <p class="text-meta text-muted-foreground">{copy.whereThingsAre.yourOrganisations}</p>
+              {/* «Mir» + `uppercase`, and NOT `MIR` written here. It paints the
+                  same —the caps come from the CSS— and what changes is what is
+                  heard: a screen reader decides whether it spells out or
+                  pronounces a word by how it is written, so in literal caps this
+                  card is heard as «eme-i-erre». It is the example `DESIGN.md`
+                  uses to explain the rule, and it was right here. */}
+              <p
+                class="font-display mt-2 text-xl tracking-tight uppercase group-hover:underline"
+              >
+                Mir
+              </p>
+              <p class="mt-2 text-sm text-muted-foreground">{copy.whereThingsAre.mirBody}</p>
+            </a>
+            <a href="/studio/ajustes" class="group bg-card p-5 transition-colors hover:bg-accent">
+              <p class="text-meta text-muted-foreground">{copy.whereThingsAre.yourOrganisations}</p>
+              <p class="font-display mt-2 text-xl tracking-tight group-hover:underline">
+                {copy.whereThingsAre.settingsTitle}
+              </p>
+              <p class="mt-2 text-sm text-muted-foreground">{copy.whereThingsAre.settingsBody}</p>
+            </a>
+          </div>
+        </section>
+
+        {/* ──────────────────────────────────────────── the danger zone ── */}
+        <section class="mt-12">
+          <SectionHeader n="08" label={copy.leaving.label} />
+          <div class="mt-4">
+            {/* `client:visible`: it is at the end of the page and there is no
+                rush at all to hydrate the delete button. */}
+            <BorrarCuenta
+              client:visible
+              email={user.email}
+              disabled={devAuthBypassActive}
+              copy={deleteAccountCopy(locale)}
+            />
+          </div>
+        </section>
+      </>
+    )
+  }
+</Studio>

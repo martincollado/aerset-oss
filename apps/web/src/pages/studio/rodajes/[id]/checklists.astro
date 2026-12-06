@@ -1,0 +1,524 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ActionButton from '@/components/ActionButton.astro';
+import ActionPanel from '@/components/ActionPanel.astro';
+import EmptyState from '@/components/EmptyState.astro';
+/**
+ * Operational checklists for one shoot — the three moments the pilot runs, in
+ * the field.
+ *
+ * Deliberately a page of its own, next to the shoot rather than inside it: the
+ * regulatory checklist on /studio/rodajes/[id] is DERIVED (which paperwork this
+ * flight needs, recomputed on every evaluation and not editable), while this one
+ * is a template the operator instantiates, ticks and personalises. They are
+ * complementary; mixing them in one list is what makes both useless.
+ *
+ * The API keeps them apart with `checklist_items.origin`, which is also what
+ * stops a re-evaluation from wiping what is ticked here.
+ *
+ * ## What this page STOPPED doing, issue #229
+ *
+ * It used to create and delete the tenant's own templates, from a sidebar,
+ * inside one shoot. That is where it was wrong and not merely crowded: a
+ * template is TENANT-wide, so editing it from a screen that names one shoot
+ * changed every other shoot silently. The catalogue —the house lines, the switch
+ * that turns one of them off, and the tenant's own templates— lives on
+ * `/studio/normativa`, which is the only screen in the studio whose whole shape
+ * is already "what the house maintains · what you switch off · what you add".
+ * What is left here is the only gesture that belongs to THIS shoot: adding a
+ * list to it, and ticking it.
+ *
+ * ## And since #338 the PRODUCTION checklist too
+ *
+ * «Checklists» is one screen of the shoot in the rail, so the record's
+ * production checklist (what to pack, what to check before taking off — the
+ * GEAR and PREFLIGHT points the engine derives) moved here as `// 01`, above
+ * the operational lists of `// 02`. They are still two lists and still apart:
+ * the first is derived and not editable, the second is instantiated and yours.
+ * The normative one (PERMITS) stays with the filings, on «Trámites».
+ *
+ * ## The sentence at the bottom is SERVED, not written here
+ *
+ * `GET .../operational-checklist/summary` returns it. Ticking is not asserting
+ * anything (issue #223), and that promise gets one home — a copy in this file
+ * would be a second one, and the two drift the day somebody improves one.
+ */
+import Kicker from '@/components/Kicker.astro';
+import ConnectivityReminder from '@/components/shoot/ConnectivityReminder.astro';
+import ShootHeader from '@/components/shoot/ShootHeader.astro';
+import Tag from '@/components/Tag.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import { errorMessage, fieldValue, type Submitted, str, submittedValues } from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+import { shootName } from '@/lib/shoots';
+import {
+  api,
+  type ChecklistKind,
+  type ChecklistTemplate,
+  type OperationalChecklistItem,
+  type Shoot,
+} from '../../../../lib/api';
+
+interface ChecklistSummary {
+  total: number;
+  ticked: number;
+  pending: number;
+  percent: number;
+  moments: string[];
+  sentence: string;
+  sourced: number;
+  operational: number;
+}
+
+const token = Astro.locals.session.token;
+/** In what language this person is being served (issue #226, migration 0096).
+ *  From the SESSION and never from the address: `/studio` carries no prefix. */
+const locale = Astro.locals.session.locale;
+/**
+ * This screen's words, in that same language (issue #226, phase 3).
+ *
+ * What is NOT here and must not be: the LABEL of a checklist point, a
+ * template's title and its description, and the sentence at the bottom. The
+ * first three are the tenant's or the house's own text, arriving from the API;
+ * the last one is SERVED by `.../summary` precisely so the #223 promise has one
+ * home. A copy of any of them here would be a second author.
+ */
+const copy = copyFor(locale, 'studioChecklists');
+
+// The three moments, keyed by the enum's own names, which never move.
+const KIND_LABELS: Record<ChecklistKind, string> = copy.moments;
+const { id } = Astro.params;
+const base = `/v1/shoots/${id}/operational-checklist`;
+let error: string | null = null;
+/** WHICH form failed, so only ITS panel comes back open (issue #255). */
+let failed: string | null = null;
+/** What was TYPED in the point somebody was adding (issue #255, wave 63). */
+let submitted: Submitted | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const intent = str(fd, 'intent');
+  try {
+    if (intent === 'production') {
+      // The record's production checklist (#338): the shoot's own endpoint.
+      await api.patch(
+        `/v1/shoots/${id}/checklist/${str(fd, 'item_id')}?state=${str(fd, 'state')}`,
+        {},
+        token,
+      );
+      return Astro.redirect(`/studio/rodajes/${id}/checklists?ok=checklist#produccion`);
+    }
+    if (intent === 'instantiate') {
+      await api.post(base, { template_id: str(fd, 'template_id') }, token);
+      return Astro.redirect(`/studio/rodajes/${id}/checklists?ok=checklist`);
+    }
+    if (intent === 'toggle') {
+      await api.patch(`${base}/items/${str(fd, 'item_id')}?state=${str(fd, 'state')}`, {}, token);
+      return Astro.redirect(`/studio/rodajes/${id}/checklists?ok=checklist`);
+    }
+    if (intent === 'add') {
+      await api.post(
+        `${base}/items`,
+        { section: str(fd, 'section') || 'General', label: str(fd, 'label') },
+        token,
+      );
+      return Astro.redirect(`/studio/rodajes/${id}/checklists?ok=created`);
+    }
+    if (intent === 'delete') {
+      await api.del(`${base}/items/${str(fd, 'item_id')}`, token);
+      return Astro.redirect(`/studio/rodajes/${id}/checklists?ok=deleted`);
+    }
+  } catch (e) {
+    error = errorMessage(e, locale);
+    failed = intent;
+    /* Only the `add` panel has fields to put back: `instantiate` submits a
+     * template id chosen with a button, and `toggle`/`delete` an item id. */
+    if (intent === 'add') submitted = submittedValues(fd);
+  }
+}
+
+const [shoot, templates, items, summary] = await Promise.all([
+  api.get<Shoot>(`/v1/shoots/${id}`, token),
+  api.get<ChecklistTemplate[]>('/v1/checklist-templates', token),
+  api.get<OperationalChecklistItem[]>(base, token),
+  api.get<ChecklistSummary>(`${base}/summary`, token),
+]);
+
+// Blocks in the order the pilot runs them, which is the order they were added.
+const blocks: { section: string; items: OperationalChecklistItem[] }[] = [];
+for (const item of [...items].sort((a, b) => a.sort - b.sort)) {
+  const last = blocks.at(-1);
+  if (last && last.section === item.section) last.items.push(item);
+  else blocks.push({ section: item.section, items: [item] });
+}
+
+/**
+ * The postflight list POINTS AT the logbook; it never writes it.
+ *
+ * Derived from the namespaced key rather than hard-coded per line, so a
+ * re-worded house list keeps the pointer and a tenant's own list never grows
+ * one by accident.
+ */
+const hasPostflight = items.some((i) => i.item_key?.startsWith('postflight.'));
+
+const availableTemplates = templates.filter((t) => !t.items.every((i) => i.disabled_by_tenant));
+
+const listOpen = Astro.url.searchParams.has('lista') || failed === 'instantiate';
+const itemOpen = Astro.url.searchParams.has('punto') || failed === 'add';
+const here = `/studio/rodajes/${id}/checklists`;
+const shootCopy = copyFor(locale, 'studioShoot');
+const name = shootName(shoot);
+
+// The production checklist (#338): what the engine derived, PERMITS excepted
+// (that one is the filings', on «Trámites»).
+const PRODUCTION = [
+  { key: 'GEAR', label: shootCopy.checklist.sections.GEAR },
+  { key: 'PREFLIGHT', label: shootCopy.checklist.sections.PREFLIGHT },
+] as const;
+const production = shoot.checklist_items.filter((c) => c.section !== 'PERMITS');
+const productionDone = production.filter((c) => c.state === 'DONE').length;
+---
+
+<Studio title={`${name} · ${copy.title}`} section="rodajes" shoot={{ id: shoot.id, name, screen: 'checklists' }}>
+  <ShootHeader shoot={shoot} screen="checklists" />
+
+  {/* The one thing the field routine needs from the shoot's record (issue
+      #305): the crew said it needs a mobile network here, so the pre-flight
+      check includes looking for it on site — with the ministry's map one tap
+      away. Nothing is painted when nobody said so. */}
+  <ConnectivityReminder shoot={shoot} locale={locale} withLinks class="mt-6" />
+  {/* Only what has no panel is printed here (issue #255): `toggle` and
+      `delete` post from the lists themselves. What `instantiate` and `add`
+      came back with is printed inside the panel that reopens holding it. */}
+  {error && failed !== 'instantiate' && failed !== 'add' && (
+    <p class="mt-6 border border-destructive p-3 font-mono text-sm text-destructive">{error}</p>
+  )}
+
+  {/* // 01 · The production checklist (#338, from the record): DERIVED from
+      evaluating the shoot, so with no items the sentence says where they come
+      from and points at the filings, where «recalcular» lives. */}
+  <section id="produccion" class="border-border bg-card mt-8 scroll-mt-24 rounded-lg border p-5 md:p-6">
+    <div class="flex items-end justify-between gap-4">
+      <Kicker n="01" label={shootCopy.checklist.kicker} />
+      <span class="font-mono text-sm text-muted-foreground">{productionDone}/{production.length}</span>
+    </div>
+    <div class="mt-3 h-[2px] w-full bg-border" role="progressbar" aria-valuenow={productionDone} aria-valuemin="0" aria-valuemax={production.length}>
+      <div
+        class={productionDone === production.length ? 'h-full bg-ok' : 'h-full bg-foreground'}
+        style={`width:${production.length ? Math.round((productionDone / production.length) * 100) : 0}%`}
+      />
+    </div>
+    {production.length === 0 && (
+      <EmptyState class="mt-6" title={shootCopy.checklist.emptyTitle} description={shootCopy.checklist.emptyBody}>
+        <a href={`/studio/rodajes/${shoot.id}/operaciones`} class={studioButtonVariants({ variant: 'outline' })}>
+          {shootCopy.checklist.emptyCta} <span aria-hidden="true">→</span>
+        </a>
+      </EmptyState>
+    )}
+    <div class="mt-6 grid gap-8 lg:grid-cols-2">
+      {PRODUCTION.map((section) => {
+        const items = production.filter((c) => c.section === section.key);
+        if (items.length === 0) return null;
+        return (
+          <div>
+            <p class="text-meta text-muted-foreground">{section.label}</p>
+            <ul class="mt-3 divide-y divide-border border-y border-border">
+              {items.map((item) => (
+                <li class="flex items-center justify-between gap-4 py-3">
+                  <span
+                    class={
+                      item.state === 'DONE'
+                        ? 'text-muted-foreground line-through'
+                        : item.state === 'N_A'
+                          ? 'text-muted-foreground'
+                          : 'text-foreground'
+                    }
+                  >
+                    {item.label}
+                  </span>
+                  <form method="POST" class="flex shrink-0 gap-2">
+                    <input type="hidden" name="intent" value="production" />
+                    <input type="hidden" name="item_id" value={item.id} />
+                    <input type="hidden" name="state" value={item.state === 'DONE' ? 'TODO' : 'DONE'} />
+                    <button type="submit" class={studioButtonVariants({ variant: 'row' })}>
+                      {item.state === 'DONE' ? shootCopy.checklist.done : shootCopy.checklist.mark}
+                    </button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+    </div>
+  </section>
+
+  {/* // 02 · The field checklists: the three moments the pilot runs, lists
+      instantiated from the house's templates and ticked here. Its two actions
+      belong to THIS section, so they sit on its heading. */}
+  <section class="mt-12" id="campo">
+    <div class="flex flex-wrap items-end justify-between gap-4">
+      <Kicker n="02" label={shootCopy.fieldChecklist.kicker} />
+      <div class="flex flex-wrap items-center gap-3">
+        <ActionButton panel="punto" label={copy.ownItemLabel} open={itemOpen} />
+        <ActionButton panel="lista" label={copy.addListLabel} open={listOpen} primary />
+      </div>
+    </div>
+  {/* The catalogue of lists. It was a 360 px column beside a checklist nobody
+      was reading while they picked one; at full width the templates are cards
+      and the three moments fit on one line. */}
+  <ActionPanel id="lista" title={copy.addListLabel} open={listOpen} closeHref={here}>
+    {error && failed === 'instantiate' && <p class="mb-6 border border-destructive p-3 font-mono text-sm text-destructive">{error}</p>}
+    <p class="max-w-[70ch] text-sm text-muted-foreground">{copy.addListBody}</p>
+    <div class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {
+        availableTemplates.map((template) => {
+          const enabled = template.items.filter((i) => !i.disabled_by_tenant).length;
+          return (
+            <div class="border border-border bg-background p-5">
+              <div class="flex items-baseline justify-between gap-3">
+                <p class="font-mono text-sm uppercase">{template.title}</p>
+                <Tag
+                  tone={template.is_global ? 'mute' : 'default'}
+                  label={template.is_global ? copy.houseTag : copy.ownTag}
+                />
+              </div>
+              <p class="mt-1 font-mono text-xs uppercase text-muted-foreground">
+                {KIND_LABELS[template.kind]} · {enabled}{copy.itemsBefore}{template.items.length}
+                {copy.itemsAfter}
+              </p>
+              {template.description && (
+                <p class="mt-2 text-sm text-muted-foreground">{template.description}</p>
+              )}
+              <form method="POST" class="mt-4">
+                <input type="hidden" name="intent" value="instantiate" />
+                <input type="hidden" name="template_id" value={template.id} />
+                <button type="submit" class={studioButtonVariants({ variant: 'outline' })}>
+                  {copy.addToShoot}
+                </button>
+              </form>
+            </div>
+          );
+        })
+      }
+    </div>
+    <p class="mt-6 border-t border-border pt-5 text-sm text-muted-foreground">
+      {copy.editedBefore}
+      <a href="/studio/normativa" class="text-foreground"> {copy.editedLinkLabel}</a>{copy.editedAfter}
+    </p>
+  </ActionPanel>
+
+  <ActionPanel id="punto" title={copy.ownItemLabel} open={itemOpen} closeHref={here}>
+    {error && failed === 'add' && <p class="mb-6 border border-destructive p-3 font-mono text-sm text-destructive">{error}</p>}
+    <p class="max-w-[70ch] text-sm text-muted-foreground">{copy.ownItemBody}</p>
+    {/* No grid of its own: the panel lays its forms out. */}
+    <form method="POST">
+      <input type="hidden" name="intent" value="add" />
+      <div>
+        <label for="section">{copy.section}</label>
+        <input
+          id="section"
+          name="section"
+          list="known-sections"
+          placeholder={copy.sectionPlaceholder}
+          value={fieldValue(submitted, null, 'section')}
+        />
+        <datalist id="known-sections">
+          {[...new Set(blocks.map((b) => b.section))].map((s) => (
+            <option value={s} />
+          ))}
+        </datalist>
+      </div>
+      <div>
+        <label for="label">{copy.item}</label>
+        <input
+          id="label"
+          name="label"
+          required
+          maxlength="300"
+          value={fieldValue(submitted, null, 'label')}
+        />
+      </div>
+      <button type="submit" class="btn-line col-span-full justify-self-start">{copy.add}</button>
+    </form>
+  </ActionPanel>
+
+  <p class="mt-6 max-w-[72ch] text-sm text-muted-foreground">
+    {copy.leadBefore}
+    <strong class="text-foreground">{copy.leadStrong}</strong>{copy.leadAfter}
+    {
+      summary.sourced === 0 && summary.total > 0 ? (
+        <span>
+          {' '}
+          {copy.noneSourced}
+        </span>
+      ) : summary.sourced > 0 ? (
+        <span>
+          {' '}
+          {copy.someSourcedBefore}{summary.sourced}{copy.someSourcedMiddle}{summary.total}
+          {copy.someSourcedAfter}
+        </span>
+      ) : null
+    }
+  </p>
+
+  {/* The checklist itself. A measured column and not the page's whole width:
+      a line is «punto … MARCAR · BORRAR», and stretched to 1.400 px what you
+      read is the gap between the two. */}
+  <section class="mt-10 max-w-4xl">
+    {
+      summary.total === 0 ? (
+        /* With no list on, the box used to be a bordered rectangle with one
+           sentence and no way out. The gap is DASHED and the first action —
+           adding a list — is the button, which is the same one the header
+           carries: an empty state that names an action nobody can find is
+           the sentence «en el formulario de al lado» all over again. */
+        <EmptyState
+          class="mt-4"
+          title={copy.empty}
+          action={{ href: '?lista=1#lista', label: copy.addListLabel, open: listOpen }}
+        />
+      ) : (
+        <>
+          <div class="flex items-end justify-between">
+            <p class="font-mono text-sm uppercase text-muted-foreground">
+              {copy.progressBefore}{summary.ticked}/{summary.total}{copy.progressMiddle}
+              {summary.pending}{copy.progressAfter}
+            </p>
+            <span class="font-mono text-sm text-muted-foreground">{summary.percent}%</span>
+          </div>
+          {/* Progress belongs in the periphery of vision: in the field it is
+              glanced at, not read. */}
+          <div
+            class="mt-3 h-[2px] w-full bg-border"
+            role="progressbar"
+            aria-valuenow={summary.ticked}
+            aria-valuemin="0"
+            aria-valuemax={summary.total}
+          >
+            <div
+              class={summary.pending === 0 ? 'h-full bg-ok' : 'h-full bg-foreground'}
+              style={`width:${summary.percent}%`}
+            />
+          </div>
+
+          <div class="mt-8 space-y-8">
+            {blocks.map((block) => (
+              <div>
+                <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                  {block.section}
+                </p>
+                <ul class="mt-3 space-y-px bg-border">
+                  {block.items.map((item) => (
+                    <li class="flex items-start justify-between gap-4 bg-background px-4 py-3">
+                      <div class="min-w-0">
+                        <span class={item.state === 'DONE' ? 'text-muted-foreground line-through' : ''}>
+                          {item.label}
+                        </span>
+                        {/*
+                          The accent is reserved for what DOES have a source,
+                          which is #35's discipline applied here: a point backed
+                          by a published text and one that is our own criterion
+                          cannot be painted the same. Since today everything of
+                          the house's is criterion, the label only shows up where
+                          there is something to cite — and what holds for the
+                          rest is said by the sentence above, once.
+                        */}
+                        {item.backing === 'SOURCED' && item.source_url && (
+                          <span class="mt-1 flex flex-wrap items-center gap-2">
+                            <Tag tone="accent" label={copy.sourcedTag} />
+                            {/* Framed, and `row` because it belongs to a row of
+                                the checklist. DESIGN.md, «Jerarquía de
+                                acciones» (b): the ↗ says it leaves us. */}
+                            <a
+                              href={item.source_url}
+                              target="_blank"
+                              rel="noopener"
+                              class={studioButtonVariants({ variant: 'row' })}
+                            >
+                              {copy.sourceLink}
+                              <span aria-hidden="true">↗</span>
+                            </a>
+                            {item.reviewed_at && (
+                              <span class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                                {copy.reviewed} {item.reviewed_at}
+                              </span>
+                            )}
+                          </span>
+                        )}
+                      </div>
+                      <div class="flex shrink-0 items-center gap-4">
+                        <form method="POST">
+                          <input type="hidden" name="intent" value="toggle" />
+                          <input type="hidden" name="item_id" value={item.id} />
+                          <input
+                            type="hidden"
+                            name="state"
+                            value={item.state === 'DONE' ? 'TODO' : 'DONE'}
+                          />
+                          <button type="submit" class={studioButtonVariants({ variant: 'row' })}>
+                            {item.state === 'DONE' ? copy.done : copy.tick}
+                          </button>
+                        </form>
+                        {/* Two steps, and this row is why the rule exists: the
+                            tick and the deletion sit four pixels apart in a list
+                            the pilot runs down with one thumb in the field, so
+                            the press that misses «Hecho» used to delete the
+                            point instead — with no way back, because a point
+                            that came from a template is not retyped, it is
+                            re-instantiated. It fired on the first press until
+                            wave 80 (`borrado-dossier.md` §6.3). The
+                            confirmation is in the row and `Cancelar` takes the
+                            slot right under the summary (DESIGN.md). */}
+                        <details>
+                          <summary
+                            class={`inline-block cursor-pointer list-none ${studioButtonVariants({ variant: 'rowDanger' })}`}
+                          >
+                            {copy.remove}
+                          </summary>
+                          <div class="mt-2 border-l-2 border-destructive py-1 pl-3 text-left">
+                            <p class="text-sm text-muted-foreground">{copy.removeBody}</p>
+                            <form method="POST" class="mt-2 flex flex-wrap gap-2">
+                              <input type="hidden" name="intent" value="delete" />
+                              <input type="hidden" name="item_id" value={item.id} />
+                              <a
+                                href={`/studio/rodajes/${id}/checklists`}
+                                class={studioButtonVariants({ variant: 'row' })}
+                              >
+                                {copy.cancel}
+                              </a>
+                              <button
+                                type="submit"
+                                class={studioButtonVariants({ variant: 'danger' })}
+                              >
+                                {copy.removeConfirm}
+                              </button>
+                            </form>
+                          </div>
+                        </details>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+
+          {/* What a ticked list says, and nothing more. The API writes it. */}
+          <p class="mt-8 border-l-2 border-border pl-4 text-sm text-muted-foreground">
+            {summary.sentence}
+          </p>
+          {hasPostflight && (
+            <p class="mt-3 border-l-2 border-border pl-4 text-sm text-muted-foreground">
+              {copy.logbookBefore}
+              <a href="/studio/vuelos" class="text-foreground"> {copy.logbookLinkLabel}</a>{copy.logbookAfter}
+            </p>
+          )}
+        </>
+      )
+    }
+
+  </section>
+  </section>
+</Studio>

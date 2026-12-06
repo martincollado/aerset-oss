@@ -1,0 +1,103 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import type { PaginationMessages } from '@/lib/i18n/messages';
+import { hrefForPage, pageWindow } from '@/lib/pagination';
+
+/**
+ * The PAGER of a studio list (issue #298): links, never a script.
+ *
+ * Every control is an `<a>` to an address `lib/pagination.ts` composes, so the
+ * pager works before hydration, a page can be shared, and the back button walks
+ * it. It paints nothing when there is one page: a pager with a single «1» is a
+ * control that controls nothing.
+ *
+ * ## Accessibility, which is most of this file
+ *
+ * - A `<nav>` with its own name (`navLabel`), so it is a landmark a screen reader
+ *   can jump to and not one more anonymous row of links.
+ * - The current page is a LINK with `aria-current="page"` and the filled chip of
+ *   the shelves (ink on ink, `DESIGN.md`) — the state reads without colour.
+ * - Each number's accessible name is «Página 3»: a bare «3» read out of context
+ *   is a number, not a destination.
+ * - «Anterior» and «Siguiente» carry `rel` and their glyph in an `aria-hidden`
+ *   span, never inside the catalogue string (DESIGN.md, rule f). On the first
+ *   and the last page they are NOT painted: a control that does nothing is a dead
+ *   one, and the numbers already say where you are.
+ * - The gap is «…» for the eye and «páginas omitidas» for the ear.
+ *
+ * ## Why prev/next are framed actions and the numbers are chips
+ *
+ * Going to another page is going somewhere, so the two ends are the secondary
+ * framed action of `DESIGN.md` (rule b) with their arrow. The numbers are the
+ * same register as the shelf chips right above the grid: a row of positions,
+ * one of them filled.
+ */
+interface Props {
+  /** The current page, 1-based. The screen has already clamped it to `pages`. */
+  page: number;
+  pages: number;
+  /** The screen's path, e.g. `/studio/catalogo`. */
+  path: string;
+  /** The screen's current query (`Astro.url.search`): every filter is kept. */
+  search: string;
+  copy: PaginationMessages;
+}
+
+const { page, pages, path, search, copy } = Astro.props;
+const links = pageWindow(page, pages);
+const chip =
+  'inline-flex min-h-9 min-w-9 items-center justify-center rounded-md border px-2 font-mono text-xs tabular-nums transition-colors pointer-coarse:min-h-11 pointer-coarse:min-w-11';
+---
+
+{
+  pages > 1 && (
+    <nav aria-label={copy.navLabel} class="mt-8 flex flex-wrap items-center gap-2">
+      {page > 1 && (
+        <a
+          href={hrefForPage(path, search, page - 1)}
+          rel="prev"
+          class={studioButtonVariants({ variant: 'outline' })}
+        >
+          <span aria-hidden="true">←</span>
+          {copy.previous}
+        </a>
+      )}
+      <ul class="flex flex-wrap items-center gap-2">
+        {links.map((link) =>
+          link === 'gap' ? (
+            <li class="px-1 font-mono text-xs text-muted-foreground">
+              <span aria-hidden="true">…</span>
+              <span class="sr-only">{copy.gap}</span>
+            </li>
+          ) : (
+            <li>
+              <a
+                href={hrefForPage(path, search, link)}
+                aria-current={link === page ? 'page' : undefined}
+                aria-label={`${copy.goToPageBefore}${link}`}
+                class={`${chip} ${
+                  link === page
+                    ? 'border-foreground bg-foreground text-background'
+                    : 'border-control-border bg-control text-foreground hover:border-foreground/60'
+                }`}
+              >
+                {link}
+              </a>
+            </li>
+          ),
+        )}
+      </ul>
+      {page < pages && (
+        <a
+          href={hrefForPage(path, search, page + 1)}
+          rel="next"
+          class={studioButtonVariants({ variant: 'outline' })}
+        >
+          {copy.next}
+          <span aria-hidden="true">→</span>
+        </a>
+      )}
+    </nav>
+  )
+}

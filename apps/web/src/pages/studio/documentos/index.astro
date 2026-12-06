@@ -1,0 +1,1036 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ActionButton from '@/components/ActionButton.astro';
+import ActionPanel from '@/components/ActionPanel.astro';
+import EmptyState from '@/components/EmptyState.astro';
+import Flash from '@/components/Flash.astro';
+import Notice from '@/components/Notice.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import PlanNotice from '@/components/PlanNotice.astro';
+import SectionHeader from '@/components/SectionHeader.astro';
+import Tag from '@/components/Tag.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import { cerrada } from '@/lib/capacidades';
+import {
+  DOCUMENT_CATEGORIES,
+  DOCUMENT_KIND_AUTO,
+  documentKindsOf,
+  errorMessage,
+  fieldChecked,
+  fieldValue,
+  keepCurrentOption,
+  kindOptions,
+  type LabelledPairs,
+  labelIn,
+  labelOf,
+  optionsIn,
+  optStr,
+  type Submitted,
+  str,
+  submittedValues,
+} from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+import {
+  ApiError,
+  api,
+  type CrewMember,
+  type Equipment,
+  type ExpiringDocument,
+  type OperatorDocument,
+  type Tenant,
+  upload,
+} from '../../../lib/api';
+
+const token = Astro.locals.session.token;
+/**
+ * The account's language and this screen's words in it (issue #226, phase 2).
+ *
+ * From the SESSION and resolved once. The KINDS and the FOLDERS are not in the
+ * catalogue: they mirror an `enums.py` vocabulary and their translation lives
+ * beside the source lists in `lib/forms.ts`, behind `labelIn`/`optionsIn` —
+ * because four tests read that file with a regex and a locale nested inside
+ * those lists is a guard that stops seeing.
+ */
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioDocuments');
+
+/** A folder's kinds, already in the reader's language. The only door here. */
+const kindsOf = (category: string): LabelledPairs =>
+  documentKindsOf(category).map(([value]) => [value, labelIn('documentKinds', value, locale)]);
+
+let error: string | null = null;
+/**
+ * WHICH form failed and what was TYPED in it (issue #255, wave 63).
+ *
+ * Three forms post to this screen and two of them are per ROW, so the
+ * submission has to be matched to the row as well as to the intent —
+ * `submittedFor` below is what does it. Without that, an error saving one
+ * document's dates would repopulate the other twelve.
+ */
+let failedIntent: string | null = null;
+let submitted: Submitted | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const intent = str(fd, 'intent');
+  try {
+    if (intent === 'delete') {
+      await api.del(`/v1/documents/${str(fd, 'id')}`, token);
+      return Astro.redirect('/studio/documentos?ok=deleted');
+    }
+    if (intent === 'update') {
+      // This PATCH is partial (the API ignores what is not sent), but the form
+      // always posts every field, so an empty box does mean "clear it".
+      await api.patch(
+        `/v1/documents/${str(fd, 'id')}`,
+        {
+          title: str(fd, 'title'),
+          kind: str(fd, 'kind'),
+          // Whose the paper is (issue #114). Empty = `null`, i.e. «del
+          // operador o sin asignar», which is right for a company policy and
+          // is what everything uploaded before is worth.
+          crew_member_id: optStr(fd, 'crew_member_id'),
+          holder: optStr(fd, 'holder'),
+          issuer: optStr(fd, 'issuer'),
+          doc_number: optStr(fd, 'doc_number'),
+          issued_on: optStr(fd, 'issued_on'),
+          expires_on: optStr(fd, 'expires_on'),
+          notes: optStr(fd, 'notes'),
+          // Typed by a person, so it is a confirmation — but an explicit one:
+          // correcting a title must not silently vouch for a date nobody read.
+          confirmed: fd.get('confirmed') != null,
+        },
+        token,
+      );
+      return Astro.redirect('/studio/documentos?ok=updated');
+    }
+    if (intent === 'coverage') {
+      // Which pieces of kit this POLICY names (issue #281). The WHOLE set: the
+      // form posts every box it paints, ticked or not, so unticking and ticking
+      // are one request and nothing is half applied. The API refuses it on any
+      // paper that is not an insurance, in the reader's language.
+      await api.put(
+        `/v1/documents/${str(fd, 'id')}/equipment`,
+        { equipment_ids: fd.getAll('equipment_ids').map(String) },
+        token,
+      );
+      return Astro.redirect(`/studio/documentos?ok=updated#doc-${str(fd, 'id')}`);
+    }
+    if (intent === 'confirm') {
+      // Accepting the machine's reading is an explicit act, and it can be
+      // corrected in the same gesture. Since #82 what is accepted can be the
+      // KIND as well as the date: the dropdown always travels and already has
+      // the proposal selected, so accepting and correcting are the same gesture
+      // and not two screens.
+      await api.patch(
+        `/v1/documents/${str(fd, 'id')}`,
+        { kind: str(fd, 'kind'), expires_on: optStr(fd, 'expires_on'), confirmed: true },
+        token,
+      );
+      return Astro.redirect('/studio/documentos?ok=saved');
+    }
+    const file = fd.get('file');
+    if (!(file instanceof File) || file.size === 0) throw new ApiError(400, copy.errors.noFile);
+    const out = new FormData();
+    out.set('file', file);
+    out.set('category', str(fd, 'category'));
+    out.set('kind', str(fd, 'kind'));
+    out.set('title', str(fd, 'title'));
+    await upload('/v1/documents', out, token);
+    return Astro.redirect('/studio/documentos?ok=created');
+  } catch (e) {
+    // What the API answers is printed as it arrives: a page that re-words a
+    // server sentence is a second authority on what happened.
+    error = errorMessage(e, locale);
+    failedIntent = intent;
+    // The FILE is not in here and cannot be: no server can repopulate a file
+    // input, so the upload comes back with the folder, the kind and the title
+    // still filled in and the document to be picked again. See `lib/submitted.ts`.
+    submitted = submittedValues(fd);
+  }
+}
+
+const [documents, expiring, tenant, padron, inventory] = await Promise.all([
+  api.get<OperatorDocument[]>('/v1/documents', token),
+  api.get<ExpiringDocument[]>('/v1/documents/expiring?within_days=90', token).catch(() => []),
+  /**
+   * Only to know whether the plan reads expiry dates. If it fails, the screen is
+   * painted the same and the notices fall back to the generic text: it is a help,
+   * it cannot take down anybody's list of documents.
+   */
+  api.get<Tenant>('/v1/tenant', token).catch(() => null),
+  /**
+   * The roster, so we can say whose each paper is (issue #114). If it fails, the
+   * dropdown is left with the «sin asignar» option and nothing else: losing the
+   * list of people cannot stop a document from being edited.
+   */
+  api.get<CrewMember[]>('/v1/crew', token).catch(() => [] as CrewMember[]),
+  /**
+   * The inventory, to NAME what a policy names and to offer the boxes (issue
+   * #281). `null` on failure and not `[]`: «no hay aeronaves» and «no hemos
+   * podido preguntar» are two sentences, and only the first may be painted as
+   * an empty inventory. With `null` the picker is not offered at all.
+   */
+  api.get<Equipment[]>('/v1/equipment', token).catch(() => null),
+]);
+
+const AIRCRAFT = ['DRONE_FPV', 'DRONE_STAB'];
+/** A unit's printed name, the same one Equipo uses. */
+const unitName = (e: Equipment) => `${e.brand ?? ''} ${e.model}`.trim();
+const unitsById = new Map((inventory ?? []).map((e) => [e.id, e]));
+/**
+ * The boxes a policy offers: every AIRCRAFT of the inventory, plus whatever
+ * other kit it ALREADY names. The second half is what keeps a save from
+ * dropping a camera an API client named: the PUT is the whole set, so a box
+ * that is not painted is a box that gets unticked.
+ */
+const coverageChoices = (d: OperatorDocument) => ({
+  aircraft: (inventory ?? []).filter((e) => AIRCRAFT.includes(e.category)),
+  other: (inventory ?? []).filter(
+    (e) => !AIRCRAFT.includes(e.category) && d.covered_equipment_ids.includes(e.id),
+  ),
+});
+
+/**
+ * Does the plan include the automatic reading of expiry dates? **Three states.**
+ *
+ * `true` included · `false` not included · `null` **it could not be checked**.
+ *
+ * It is answered by `capacidades.ts`, which resolves it against `PLANES` —the
+ * TypeScript mirror of `entitlements.py`— and which carries the rule this screen
+ * introduced: with no plan NOBODY is accused of a limit we do not know they have.
+ *
+ * ## Why the third state is needed (review #167)
+ *
+ * This was `!cerrada(tenant?.plan, …)`, i.e. a boolean, and with `/v1/tenant`
+ * down `cerrada` answers `false` —correct, it does not accuse— and the negation
+ * turned it into **`true`, which is a different claim**. With that the whole
+ * screen behaved like a paid plan with its quota exhausted: the standfirst
+ * promised the expiry is read, every card said «sin lecturas este mes» and the
+ * `PlanNotice` disappeared. A Gratis account was told the product had read its
+ * document and had already spent the month's readings.
+ *
+ * The rule in `capacidades.ts` is fine; what was missing was not reading its «no
+ * lo sé» as a «sí». A limit communicated as a breakdown reads as a broken
+ * product — and here, the other way round, a breakdown communicated as usage.
+ */
+const planReads: boolean | null = tenant ? !cerrada(tenant.plan, 'document_ocr') : null;
+
+/**
+ * How many pages were read out of how many the file has, when it was cropped.
+ *
+ * The reading only sends the first `OCR_MAX_PAGES` pages of a PDF —which is what
+ * turns the economics of the OCR around, and a measured decision— but until
+ * review #167 that was said nowhere: a 40-page manual with its expiry on page 30
+ * was filed as «sin caducidad», with not a single mark, and therefore **would
+ * never fire the expiry warning**. The failure is on the side nobody sees:
+ * nobody misses a warning that does not arrive.
+ *
+ * It comes from `ocr_extracted`, which is where the reading writes what it says
+ * about itself. `null` when there was no crop or when it is not known (a photo,
+ * a PDF that could not be opened): a gap is «I do not know», never a zero.
+ */
+const pagesRead = (d: OperatorDocument): { read: number; total: number } | null => {
+  const read = d.ocr_extracted?.pages_read;
+  const total = d.ocr_extracted?.pages_total;
+  if (typeof read !== 'number' || typeof total !== 'number') return null;
+  return total > read ? { read, total } : null;
+};
+
+/**
+ * Why this document does not come with its expiry read — and what whoever is
+ * looking at it can do.
+ *
+ * There used to be ONE sentence for the three states: «no se pudo leer». That
+ * turned a plan without OCR into an apparently broken product — you upload the
+ * operator registration, the platform says it could not read it, and the sensible
+ * conclusion is that it is failing. It was not: it had not even been attempted.
+ *
+ * `SKIPPED` can be for two reasons and they lead to OPPOSITE actions: if the plan
+ * does not include OCR, the way out is to change plan; if the plan does include
+ * it, the only possible cause is having exhausted the month's quota, and then the
+ * way out is to wait for the 1st. Saying «tu plan no lo incluye» to somebody who
+ * does have it paid for is worse than saying nothing.
+ *
+ * The API does not send the reason, but it is NOT needed: `document_ocr_allowed`
+ * (see `tenancy.py`) returns `false` for exactly those two reasons, so knowing
+ * the plan tells which it was. And it is deduced NOW, not when it was uploaded:
+ * storing the reason on the row would leave it lying the following month.
+ */
+const noReadReason = (estado: string) => {
+  if (estado === 'FAILED') return copy.confirm.notRead.failed;
+  if (estado === 'PENDING') return copy.confirm.notRead.pending;
+  // Three branches for `SKIPPED`, not two. The third is the honest one: without
+  // knowing the plan one can say neither «tu plan no lo incluye» —it would accuse
+  // whoever does have it— nor «sin lecturas este mes», which claims an exhausted
+  // quota nobody has looked at. What can be said is what to do: the same in all three.
+  if (planReads === null) return copy.confirm.notRead.unknownPlan;
+  return planReads ? copy.confirm.notRead.noQuotaLeft : copy.confirm.notRead.planDoesNotRead;
+};
+
+/**
+ * The folders this screen paints — the vocabulary FIRST, and then whatever else
+ * is actually filed.
+ *
+ * ## What this was, and what it cost (review #167, wave 35)
+ *
+ * It was `DOCUMENT_CATEGORIES.map(...)` and nothing else, i.e. two groups, and
+ * every row was matched with `d.category === key`. Anything else fell through
+ * the filter: **not shown, not downloadable, not deletable, and no error
+ * anywhere.** Measured on the local database on 2026-08-14 with one row filed
+ * under `OPERATOR` — a folder this product does not have: `GET /v1/documents`
+ * answered 8 documents and the screen painted 7. There is no other screen that
+ * lists documents, and the download hangs off an id you can only get from this
+ * list, so that paper existed and could not be reached from anywhere.
+ *
+ * `documents.category` is a bare `varchar(30)` (migration 0012) and 0066 only
+ * constrained `kind`, so the database accepts any string; `_validate_slot`
+ * refuses an unknown folder on upload, which leaves direct writes —a benchmark
+ * fixture, a restore, a migration— as the way in.
+ *
+ * ## Two halves, and neither alone is the fix
+ *
+ * 1. **The groups are DERIVED from the vocabulary** (`DOCUMENT_CATEGORIES`,
+ *    mirror of `DocumentCategory` and crossed with it by
+ *    `test_document_categories.py`), so a category added to the enum tomorrow
+ *    cannot be born invisible: it has to be named here to compile, and the test
+ *    fails until it is. That is issue #65's rule — a screen does not decide on
+ *    its own, the chain is one.
+ * 2. **And what is filed outside the vocabulary still gets drawn**, in its own
+ *    group, labelled with the value it actually carries. Because a vocabulary
+ *    only covers what the vocabulary knows, and the row above was in neither.
+ *
+ * The conservative reading of the product question this raises —should
+ * `OPERATOR` be a folder of its own?— is written down and NOT taken here: giving
+ * it a folder means adding it to `DocumentCategory`, which means a slot in
+ * `DOCUMENT_KINDS_BY_CATEGORY`, a label in `SLOT_LABEL`, an entry in the
+ * upload dropdown and a decision about which rules its papers back in the
+ * flight manual. That is a decision about what the product FILES. This is a decision
+ * about what it SHOWS, and it fails the right way: nothing archived can be
+ * invisible, and nothing outside the vocabulary is quietly promoted to backing a
+ * requirement.
+ */
+const KNOWN_CATEGORIES: readonly string[] = DOCUMENT_CATEGORIES.map(([value]) => value);
+
+const unfiledCategories = [...new Set(documents.map((d) => d.category))]
+  .filter((c) => !KNOWN_CATEGORIES.includes(c))
+  .sort();
+
+const grouped = [
+  ...DOCUMENT_CATEGORIES.map(([key]) => ({
+    key,
+    label: labelIn('documentCategories', key, locale),
+    kinds: kindsOf(key),
+    unfiled: false,
+    items: documents.filter((d) => d.category === key),
+  })),
+  ...unfiledCategories.map((key) => ({
+    key,
+    // The label names the GAP and does not dress it up. The raw value goes
+    // beside it, in mono, for the same reason a serial number does: it is what
+    // somebody transcribes to find the row.
+    label: copy.unfiled.label,
+    kinds: optionsIn('documentKinds', locale),
+    unfiled: true,
+    items: documents.filter((d) => d.category === key),
+  })),
+];
+
+/**
+ * The kind the automatic reading PROPOSED, if it proposed any.
+ *
+ * It lives in `ocr_extracted` and not in a column on purpose: it is what the
+ * machine said, not what the document is. What the document IS is said by `kind`,
+ * and that is put there by a person or by a high-confidence proposal that person
+ * can correct in one click. See `routes/documents.py::_kind_final`.
+ */
+const proposal = (d: OperatorDocument): string | null => {
+  const k = d.ocr_extracted?.kind;
+  return typeof k === 'string' && k ? k : null;
+};
+
+/**
+ * Which document is asking for delete confirmation, read from the URL.
+ *
+ * `DESIGN.md` spells it out and here it was not honoured: **a native
+ * `confirm()` is walked through with Enter without being read**. This button
+ * deletes the uploaded file —somebody's insurance or licence, of which there is
+ * no other copy—, so the confirmation goes IN THE ROW ITSELF, with the sentence
+ * in front, and the destructive button NOT where the one just pressed was.
+ *
+ * With no JavaScript and no island: it is a link with `?borrar=<id>#doc-<id>`,
+ * the same pattern the danger zone of `/studio/clientes/[id]` already uses. The
+ * anchor returns the scroll to the card, which in a long list is the difference
+ * between confirming what you thought and confirming something else.
+ */
+const borrando = Astro.url.searchParams.get('borrar');
+
+/**
+ * A kind's label is looked up in the kinds OF THE GROUP being drawn, never in
+ * the kinds of the folder stored on the row. Those are the same thing while the
+ * folder is in the vocabulary, and they stop being the same in exactly the case
+ * above: `DOCUMENT_KINDS['OPERATOR']` is `undefined`, so the previous helper did
+ * not draw that row badly — it threw while drawing it.
+ */
+
+/**
+ * Whether the upload panel arrives open (issue #255). No row is edited here —
+ * a document is replaced by uploading another— so it is the URL or the error a
+ * failed upload came back with.
+ */
+const panelOpen = Astro.url.searchParams.has('nueva') || error != null;
+
+/**
+ * The upload's own submission (issue #255). The three row intents are excluded
+ * by name: their submissions carry an `id` and a date, and repopulating the
+ * upload form from one of them would be repopulating it from another form.
+ */
+const uploadSubmitted =
+  failedIntent !== null && !['delete', 'update', 'confirm', 'coverage'].includes(failedIntent)
+    ? submitted
+    : null;
+
+/** The submission of a row's form, matched by INTENT and by ROW. `null` for
+ *  every other row on the page, which is what keeps twelve documents from
+ *  being repainted because one of them failed to save. */
+const submittedFor = (intent: string, id: string): Submitted | null =>
+  failedIntent === intent && fieldValue(submitted, null, 'id') === id ? submitted : null;
+
+/** The way out of an empty folder: the SAME button the header carries, so the
+ *  two triggers of one panel are read as one thing. Hoisted because the Astro
+ *  compiler refuses a `{{` opening an attribute inside an expression. */
+const uploadAction = { href: '?nueva=1#nueva', label: copy.upload.label, open: panelOpen };
+---
+
+<Studio title={copy.title} section="documentos" tenant={tenant}>
+  {/* `<h1>DOCUMENTOS</h1>` had the capitals written into the source. The
+      uppercase is CSS's job: accessibility, not typography (`DESIGN.md`). */}
+  <PageHeader n="01" kicker={copy.kicker} title={copy.title}>
+    <Fragment slot="acciones">
+      <ActionButton panel="nueva" label={copy.upload.label} primary open={panelOpen} />
+    </Fragment>
+  </PageHeader>
+  <Flash locale={locale} />
+  {/* The standfirst changes with the plan because otherwise it LIES: it promised
+      «se intenta leer la caducidad» to somebody without that reading paid for,
+      and that sentence is exactly the one that makes people think the product has
+      failed when all that happened is that it was not attempted. Storing and
+      filing documents does not depend on the plan; reading them does. */}
+  <p class="text-muted-foreground mt-4 max-w-[60ch] text-sm">
+    {
+      planReads === null
+        ? copy.lead.unknownPlan
+        : planReads
+          ? copy.lead.reads
+          : copy.lead.doesNotRead
+    }
+  </p>
+
+  {
+    expiring.length > 0 && (
+      /* It was a box with `border-2 border-destructive` around EVERYTHING and no
+         radius: the whole notice in red reads as «la aplicación ha fallado»,
+         which is what is not happening here — what is happening is that a paper
+         is expiring. `DESIGN.md`: the red is carried by the kicker and the left
+         hairline. And the component brings the `role="alert"` this block did not
+         have, so the notice only existed for whoever looks. */
+      <Notice
+        class="mt-8"
+        tone="critical"
+        kicker={copy.expiring.kicker}
+        title={copy.expiring.title}
+      >
+        <ul class="mt-3 space-y-3">
+          {expiring.map((d) => (
+            <li>
+              <span class="text-foreground">{d.title}</span>
+              <span class="ml-2 font-mono text-sm text-muted-foreground">
+                {d.days_left < 0
+                  ? `${copy.expiring.expiredBefore}${Math.abs(d.days_left)}${copy.expiring.expiredAfter}`
+                  : `${copy.expiring.inDaysBefore}${d.days_left}${copy.expiring.inDaysAfter}`}
+                {' · '}
+                {d.expires_on}
+              </span>
+              {/* An expiry is abstract until it collides with a job. */}
+              {d.blocks_shoot_on && (
+                <p class="mt-1 font-mono text-sm uppercase text-destructive">
+                  {copy.expiring.blocksShootBefore}{d.blocks_shoot_on}
+                </p>
+              )}
+              {!d.confirmed && (
+                <p class="text-meta text-muted-foreground mt-1">{copy.expiring.unconfirmed}</p>
+              )}
+            </li>
+          ))}
+        </ul>
+      </Notice>
+    )
+  }
+
+  <ActionPanel
+    id="nueva"
+    n="02"
+    title={copy.upload.label}
+    open={panelOpen}
+    closeHref="/studio/documentos"
+  >
+      {error && (
+        <Notice class="mb-6" tone="critical" kicker={copy.upload.errorKicker} title={error} />
+      )}
+
+      {/* Say it BEFORE uploading, not afterwards.
+
+          Storing the document is never charged for and never capped — that is
+          part of the free core and is not touched. What the plan decides is
+          whether we also read the expiry for you. Whoever does not know that
+          beforehand uploads their registration, waits for the date to appear on
+          its own, and discovers the limit once the work is done: that is what
+          makes an honest plan look like a broken product. */}
+      {/* This hand-written notice is what gave the component its shape; now it
+          uses it, and the nuance that only applies here —that storing the
+          document is not charged for— goes inside. The plan that opens it is put
+          there by the component, read from the same table that refuses. */}
+      <PlanNotice capacidad="document_ocr" plan={tenant?.plan} locale={locale} class="mb-6">
+        <p class="text-muted-foreground mt-2 text-sm">{copy.upload.noticeBody}</p>
+      </PlanNotice>
+      {/* And when the plan is NOT known, the gap that notice leaves is explained
+          instead of left empty. `PlanNotice` stays quiet with no plan and it is
+          right to —nobody is accused of a limit that could not be checked—, but a
+          silence there reads as «no hay nada que decir», and what has to be said
+          is that we could not ask. Same register as it: grey hairline, no
+          `destructive` and no fill, because nothing is broken here in the work
+          of whoever is looking at it. */}
+      {
+        tenant === null && (
+          <div class="border-border mb-6 border-l-2 py-1 pl-3">
+            <p class="text-meta text-muted-foreground">{copy.upload.unknownPlanLabel}</p>
+            <p class="text-muted-foreground mt-1.5 text-sm">{copy.upload.unknownPlanBody}</p>
+          </div>
+        )
+      }
+      <form method="POST" enctype="multipart/form-data">
+        <div>
+          <label for="category">{copy.upload.folder}</label>
+          <select id="category" name="category" required>
+            {
+              optionsIn('documentCategories', locale).map(([v, l]) => (
+                <option value={v} selected={fieldValue(uploadSubmitted, null, 'category') === v}>
+                  {l}
+                </option>
+              ))
+            }
+          </select>
+        </div>
+        {/* «Detectar automáticamente» goes FIRST and is the default, because
+            getting it right without asking is the goal; but it is still a
+            dropdown with every kind, because whoever already knows which paper
+            they are uploading should not have to wait for us to tell them. If a
+            kind is chosen, the chosen kind wins: the reading overwrites nobody. */}
+        <div>
+          <label for="kind">{copy.upload.kind}</label>
+          <select id="kind" name="kind">
+            <option
+              value={DOCUMENT_KIND_AUTO}
+              selected={fieldValue(uploadSubmitted, null, 'kind') === DOCUMENT_KIND_AUTO}
+            >
+              {copy.upload.autoDetect}
+            </option>
+            {
+              optionsIn('documentCategories', locale).map(([c, cl]) => (
+                <optgroup label={cl}>
+                  {kindsOf(c).map(([v, l]) => (
+                    <option value={v} selected={fieldValue(uploadSubmitted, null, 'kind') === v}>
+                      {l}
+                    </option>
+                  ))}
+                </optgroup>
+              ))
+            }
+          </select>
+        </div>
+        <div>
+          <label for="title">{copy.upload.title}</label>
+          <input
+            id="title"
+            name="title"
+            placeholder={copy.upload.titlePlaceholder}
+            value={fieldValue(uploadSubmitted, null, 'title')}
+          />
+        </div>
+        <div class="col-span-full">
+          <label for="file">{copy.upload.file}</label>
+          <input id="file" name="file" type="file" required accept=".pdf,.jpg,.jpeg,.png,.webp" />
+          <p class="text-muted-foreground mt-1 font-mono text-xs">{copy.upload.fileHint}</p>
+        </div>
+        <div class="col-span-full">
+          <button type="submit" class={studioButtonVariants()}>{copy.upload.submit}</button>
+        </div>
+      </form>
+  </ActionPanel>
+
+  <div class="mt-10">
+    <section class="space-y-10">
+      {
+        grouped.map((g) => (
+          <div>
+            {/* The folder label was an `<h2>` with `font-mono text-sm
+                uppercase tracking-[0.12em]` —a meta label at 14 px, when the
+                system's (`.text-meta`) is 10— and in `/70`, i.e. 2,71:1. Two
+                meta-label scales on the same screen is half of why this looks
+                written by twelve people. No numeral on purpose: the column
+                already numbers 01 and 02, it has neither a gap nor a repeat,
+                and a numeral is identity. */}
+            <SectionHeader label={g.label} />
+            {/* What is inside this folder, and what cannot be claimed about it.
+                Grey and no `destructive`: nothing here is broken or expired —
+                there is a paper filed under a folder this product does not use,
+                and what is needed is to be able to see it and decide. The last
+                sentence is the one that matters and it is #82's: the manual
+                crosses folder AND kind, so a paper here backs no requirement. */}
+            {g.unfiled && (
+              <div class="border-border mt-3 border-l-2 py-1 pl-3">
+                <p class="text-meta text-muted-foreground">
+                  {copy.unfiled.storedFolder} <span class="font-mono">{g.key}</span>
+                </p>
+                <p class="text-muted-foreground mt-1.5 max-w-[60ch] text-sm">{copy.unfiled.body}</p>
+              </div>
+            )}
+            {g.items.length === 0 ? (
+              /* It carried the title alone —«Sin documentos en esta
+                 carpeta»—, which says WHAT is missing and neither why it
+                 matters nor what to do. And here the why is the whole point:
+                 this is not a drawer, it is what the flight manual crosses
+                 against each requirement, so an empty folder is a gap in a
+                 shoot's paperwork and not merely an empty list. */
+              <EmptyState
+                class="mt-3"
+                title={copy.emptyFolder}
+                description={copy.emptyFolderBody}
+                action={uploadAction}
+              />
+            ) : (
+              /* The hairline WITHOUT its container: `space-y-px bg-border` and
+                 the cells in `bg-background`, the SAME colour as the page. With
+                 no `border` and no `overflow-hidden rounded-lg` the list floats —
+                 it is exactly what `DESIGN.md` calls «borderless cards float»
+                 and what round 1 fixed in the panel. */
+              <div class="border-border bg-border mt-3 space-y-px overflow-hidden rounded-lg border">
+                {g.items.map((d) => (
+                  <article class="bg-card p-5" id={`doc-${d.id}`}>
+                    <div class="flex flex-wrap items-baseline justify-between gap-3">
+                      <div>
+                        <p class="text-foreground">{d.title}</p>
+                        <p class="text-meta text-muted-foreground mt-1">
+                          {labelOf(g.kinds, d.kind)}
+                          {d.doc_number && ` · ${d.doc_number}`}
+                        </p>
+                      </div>
+                      {d.expires_on ? (
+                        <Tag
+                          tone={d.confirmed ? 'default' : 'accent'}
+                          label={
+                            d.confirmed
+                              ? `${copy.expiresPrefix} ${d.expires_on}`
+                              : copy.unconfirmedTag
+                          }
+                        />
+                      ) : (
+                        <Tag label={copy.noExpiryTag} />
+                      )}
+                    </div>
+
+                    {(d.holder || d.issuer) && (
+                      <p class="mt-2 text-sm text-muted-foreground">
+                        {[d.holder, d.issuer].filter(Boolean).join(' · ')}
+                      </p>
+                    )}
+
+                    {/* WHAT THIS POLICY NAMES (issue #281). Only on an insurance:
+                        it is the owner's word about the paper and the inventory
+                        paints it as a chip per unit. With the inventory unread
+                        the names cannot be printed, so the box is not offered —
+                        an empty picker would read as «no tienes aeronaves». */}
+                    {d.kind === 'INSURANCE' && (
+                      <div class="border-border mt-4 border-l-2 py-1 pl-3">
+                        <p class="text-meta text-muted-foreground">{copy.coverage.label}</p>
+                        {d.covered_equipment_ids.length > 0 ? (
+                          <ul class="mt-2 flex flex-wrap gap-2">
+                            {d.covered_equipment_ids.map((id) => (
+                              <li>
+                                <Tag
+                                  tone="default"
+                                  label={
+                                    unitsById.get(id)
+                                      ? `${unitName(unitsById.get(id) as Equipment)}${
+                                          unitsById.get(id)?.serial
+                                            ? ` · ${unitsById.get(id)?.serial}`
+                                            : ''
+                                        }`
+                                      : id.slice(0, 8)
+                                  }
+                                />
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p class="text-muted-foreground mt-1.5 text-sm">{copy.coverage.none}</p>
+                        )}
+                        {inventory !== null && (
+                          <details class="mt-3">
+                            <summary class="text-meta text-muted-foreground hover:text-foreground cursor-pointer">
+                              {copy.coverage.pick}
+                            </summary>
+                            <form method="POST" class="mt-3 space-y-3">
+                              <input type="hidden" name="intent" value="coverage" />
+                              <input type="hidden" name="id" value={d.id} />
+                              <p class="text-muted-foreground max-w-[60ch] text-sm">
+                                {copy.coverage.help}
+                              </p>
+                              {coverageChoices(d).aircraft.length === 0 &&
+                              coverageChoices(d).other.length === 0 ? (
+                                <p class="text-muted-foreground text-sm">
+                                  {copy.coverage.emptyInventory}{' '}
+                                  <a
+                                    href="/studio/equipo"
+                                    class={studioButtonVariants({ variant: 'row' })}
+                                  >
+                                    {copy.coverage.inventoryLink}
+                                    <span aria-hidden="true">→</span>
+                                  </a>
+                                </p>
+                              ) : (
+                                <>
+                                  {[
+                                    [copy.coverage.aircraft, coverageChoices(d).aircraft],
+                                    [copy.coverage.otherKit, coverageChoices(d).other],
+                                  ]
+                                    .filter(([, units]) => (units as Equipment[]).length > 0)
+                                    .map(([legend, units]) => (
+                                      <fieldset>
+                                        <legend class="text-meta text-muted-foreground">
+                                          {legend as string}
+                                        </legend>
+                                        <div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                          {(units as Equipment[]).map((e) => (
+                                            <div class="flex items-center gap-3">
+                                              <input
+                                                id={`cov-${d.id}-${e.id}`}
+                                                name="equipment_ids"
+                                                value={e.id}
+                                                type="checkbox"
+                                                class="h-4 w-4 shrink-0 accent-[var(--ring)]"
+                                                style="width:auto"
+                                                checked={d.covered_equipment_ids.includes(e.id)}
+                                              />
+                                              <label
+                                                for={`cov-${d.id}-${e.id}`}
+                                                class="text-foreground font-sans text-sm normal-case tracking-normal"
+                                              >
+                                                {unitName(e)}
+                                                {e.serial && (
+                                                  <span class="text-muted-foreground font-mono text-xs">
+                                                    {' '}· {e.serial}
+                                                  </span>
+                                                )}
+                                              </label>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      </fieldset>
+                                    ))}
+                                  <button
+                                    type="submit"
+                                    class={studioButtonVariants({ variant: 'outline' })}
+                                  >
+                                    {copy.coverage.save}
+                                  </button>
+                                </>
+                              )}
+                            </form>
+                          </details>
+                        )}
+                      </div>
+                    )}
+
+                    {/* The machine's reading, shown as a proposal until accepted.
+                        Since #82 the proposal can include the KIND, and then this
+                        stops being «confirma la fecha» and becomes «dinos qué es
+                        esto». It is said in grey and without alarm, like the «sin
+                        medir» of the thumbnails: it is not wrong, it is missing. */}
+                    {!d.confirmed && (
+                      <form method="POST" class="mt-4 flex flex-wrap items-end gap-3">
+                        <input type="hidden" name="intent" value="confirm" />
+                        <input type="hidden" name="id" value={d.id} />
+                        <div>
+                          <label for={`kind-${d.id}`}>{copy.confirm.kind}</label>
+                          <select id={`kind-${d.id}`} name="kind">
+                            {kindOptions(g.kinds, proposal(d) ?? d.kind).map(([v, l]) => (
+                              <option
+                                value={v}
+                                selected={
+                                  fieldValue(
+                                    submittedFor('confirm', d.id),
+                                    null,
+                                    'kind',
+                                    proposal(d) ?? d.kind,
+                                  ) === v
+                                }
+                              >
+                                {l}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label for={`exp-${d.id}`}>{copy.confirm.expires}</label>
+                          <input
+                            id={`exp-${d.id}`}
+                            name="expires_on"
+                            type="date"
+                            value={fieldValue(submittedFor('confirm', d.id), d, 'expires_on')}
+                          />
+                        </div>
+                        <button type="submit" class={studioButtonVariants({ variant: 'outline' })}>
+                          {copy.confirm.submit}
+                        </button>
+                        {d.ocr_status !== 'DONE' && (
+                          <span class="text-meta text-muted-foreground">
+                            {noReadReason(d.ocr_status)}
+                          </span>
+                        )}
+                        {/* The read kind is announced only when it is NOT the
+                            stored one: repeating «leímos lo mismo que pusiste» is
+                            noise, and what has to be looked at is the discrepancy. */}
+                        {proposal(d) && proposal(d) !== d.kind && (
+                          <span class="text-meta text-muted-foreground">
+                            {copy.confirm.readAsBefore}
+                            {labelOf(g.kinds, proposal(d) as string)}
+                            {copy.confirm.readAsAfter}
+                          </span>
+                        )}
+                        {d.kind === 'UNCLASSIFIED' && !proposal(d) && (
+                          <span class="text-meta text-muted-foreground">
+                            {copy.confirm.unknownKind}
+                          </span>
+                        )}
+                        {/* The crop, said out loud (review #167). The voice of
+                            #223: it names what was read and the GAP —what we
+                            have not seen— and hands the check back to whoever
+                            holds the paper. Never «this document does not
+                            expire», which is what the record implied by
+                            staying quiet. */}
+                        {pagesRead(d) && (
+                          <span class="text-meta text-muted-foreground">
+                            {copy.confirm.pagesBefore}{pagesRead(d)?.read}{copy.confirm.pagesMiddle}
+                            {pagesRead(d)?.total}{copy.confirm.pagesAfter}
+                          </span>
+                        )}
+                      </form>
+                    )}
+
+                    {/* Open when this row's save failed: a panel that reopens
+                        with the values and a `<details>` that stays folded over
+                        them are the same omission on two controls. */}
+                    <details class="mt-4" open={submittedFor('update', d.id) != null}>
+                      <summary class="text-meta text-muted-foreground hover:text-foreground cursor-pointer">
+                        {copy.edit.summary}
+                      </summary>
+                      <form method="POST" class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+                        <input type="hidden" name="intent" value="update" />
+                        <input type="hidden" name="id" value={d.id} />
+                        <div class="md:col-span-2">
+                          <label for={`title-${d.id}`}>{copy.edit.title}</label>
+                          <input
+                            id={`title-${d.id}`}
+                            name="title"
+                            required
+                            value={fieldValue(submittedFor('update', d.id), d, 'title')}
+                          />
+                        </div>
+                        <div>
+                          <label for={`ekind-${d.id}`}>{copy.edit.kind}</label>
+                          {/* `kindOptions` adds the STORED kind when it is not
+                              in the folder's list. Without it the `<select>`
+                              renders with nothing selected, the browser picks
+                              the first option, and saving rewrites the kind to
+                              something nobody chose — in the screen that decides
+                              which requirement counts as backed. */}
+                          <select id={`ekind-${d.id}`} name="kind">
+                            {kindOptions(g.kinds, d.kind).map(([v, l]) => (
+                              <option
+                                value={v}
+                                selected={
+                                  fieldValue(submittedFor('update', d.id), d, 'kind') === v
+                                }
+                              >
+                                {l}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        {/* **Whose it is**, which is what decides who a
+                            qualification accredits on a shoot with several
+                            pilots (issue #114). A qualification with no person
+                            accredits none of those flying, and the manual says
+                            so: this is the field that fixes it. */}
+                        <div>
+                          <label for={`crew-${d.id}`}>{copy.edit.person}</label>
+                          <select id={`crew-${d.id}`} name="crew_member_id">
+                            <option
+                              value=""
+                              selected={
+                                fieldValue(submittedFor('update', d.id), d, 'crew_member_id') === ''
+                              }
+                            >
+                              {copy.edit.personNone}
+                            </option>
+                            {/* The stored person is always an option: `padron`
+                                is read with `.catch(() => [])`, and without it a
+                                failed read left «sin asignar» selected, so fixing
+                                a title unassigned the paper (2026-10-02 sweep). */}
+                            {keepCurrentOption(
+                              padron.map((p) => [p.id, p.display_name] as const),
+                              d.crew_member_id,
+                              d.holder ?? copy.edit.personAssigned,
+                            ).map(([value, label]) => (
+                              <option
+                                value={value}
+                                selected={
+                                  fieldValue(submittedFor('update', d.id), d, 'crew_member_id') ===
+                                  value
+                                }
+                              >
+                                {label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label for={`holder-${d.id}`}>{copy.edit.holder}</label>
+                          <input
+                            id={`holder-${d.id}`}
+                            name="holder"
+                            value={fieldValue(submittedFor('update', d.id), d, 'holder')}
+                          />
+                        </div>
+                        <div>
+                          <label for={`issuer-${d.id}`}>{copy.edit.issuer}</label>
+                          <input
+                            id={`issuer-${d.id}`}
+                            name="issuer"
+                            value={fieldValue(submittedFor('update', d.id), d, 'issuer')}
+                          />
+                        </div>
+                        <div>
+                          <label for={`num-${d.id}`}>{copy.edit.number}</label>
+                          <input
+                            id={`num-${d.id}`}
+                            name="doc_number"
+                            value={fieldValue(submittedFor('update', d.id), d, 'doc_number')}
+                          />
+                        </div>
+                        <div>
+                          <label for={`iss-${d.id}`}>{copy.edit.issued}</label>
+                          <input
+                            id={`iss-${d.id}`}
+                            name="issued_on"
+                            type="date"
+                            value={fieldValue(submittedFor('update', d.id), d, 'issued_on')}
+                          />
+                        </div>
+                        <div>
+                          <label for={`expe-${d.id}`}>{copy.edit.expires}</label>
+                          <input
+                            id={`expe-${d.id}`}
+                            name="expires_on"
+                            type="date"
+                            value={fieldValue(submittedFor('update', d.id), d, 'expires_on')}
+                          />
+                        </div>
+                        <div class="md:col-span-2">
+                          <label for={`notes-${d.id}`}>{copy.edit.notes}</label>
+                          <textarea id={`notes-${d.id}`} name="notes" rows="2"
+                            >{fieldValue(submittedFor('update', d.id), d, 'notes')}</textarea
+                          >
+                        </div>
+                        <div class="md:col-span-2 flex items-center gap-3">
+                          <input
+                            id={`conf-${d.id}`}
+                            name="confirmed"
+                            type="checkbox"
+                            class="h-4 w-4 shrink-0 accent-[var(--ring)]"
+                            style="width:auto"
+                            checked={fieldChecked(submittedFor('update', d.id), d, 'confirmed')}
+                          />
+                          <label for={`conf-${d.id}`} class="text-sm text-muted-foreground">
+                            {copy.edit.verified}
+                          </label>
+                        </div>
+                        <div class="md:col-span-2">
+                          <button type="submit" class={studioButtonVariants({ variant: 'outline' })}>
+                            {copy.edit.submit}
+                          </button>
+                        </div>
+                      </form>
+                    </details>
+
+                    {/* The stored file goes with the row, and it is somebody's
+                        insurance policy or licence. One stray tap should not be
+                        able to destroy the only copy — see `borrando` above. */}
+                    {borrando === d.id ? (
+                      <form method="POST" class="border-border mt-4 border-t pt-4">
+                        <input type="hidden" name="intent" value="delete" />
+                        <input type="hidden" name="id" value={d.id} />
+                        <p class="text-muted-foreground text-sm">
+                          {copy.remove.before}<span class="text-foreground">{d.title}</span>
+                          {copy.remove.after}
+                        </p>
+                        <div class="mt-3 flex flex-wrap gap-2">
+                          {/* The destructive one first, because the slot on the
+                              right is where «Borrar» was: Cancelar goes there,
+                              so that the second click of somebody in a hurry
+                              does not confirm. */}
+                          <button type="submit" class={studioButtonVariants({ variant: 'danger' })}>
+                            {copy.remove.confirm}
+                          </button>
+                          <a
+                            href={`/studio/documentos#doc-${d.id}`}
+                            class={studioButtonVariants({ variant: 'row' })}
+                          >
+                            {copy.remove.cancel}
+                          </a>
+                        </div>
+                      </form>
+                    ) : (
+                      <div class="mt-4 flex flex-wrap gap-2">
+                        <a
+                          href={`/studio/documentos/${d.id}`}
+                          class={studioButtonVariants({ variant: 'row' })}
+                        >
+                          {copy.remove.view}
+                          {/* The glyph lives HERE and not inside the catalogue
+                              string: an `↗` stored in `es.ts` reaches the screen
+                              reader, which pronounces it at the end of every
+                              button. DESIGN.md, «Jerarquía de acciones» (f). */}
+                          <span aria-hidden="true">↗</span>
+                        </a>
+                        <a
+                          href={`/studio/documentos?borrar=${d.id}#doc-${d.id}`}
+                          class={studioButtonVariants({ variant: 'rowDanger' })}
+                        >
+                          {copy.remove.label}
+                        </a>
+                      </div>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+        ))
+      }
+    </section>
+
+  </div>
+</Studio>

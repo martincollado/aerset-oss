@@ -1,0 +1,210 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import PageHeader from '@/components/PageHeader.astro';
+import PlanNotice from '@/components/PlanNotice.astro';
+import Studio from '@/layouts/Studio.astro';
+import { ApiError, api, type Tenant } from '@/lib/api';
+import { formatDate } from '@/lib/dates';
+import { errorMessage } from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * The storyboards, as a section of their own.
+ *
+ * They were born hanging off a project's record, and there they were invisible:
+ * to get to one you had to know it existed, open the project and find a button
+ * next to the status. A feature that is built whole and cannot be found is a
+ * feature that does not exist.
+ *
+ * This list comes out of ONE query with the counts already done, and not one
+ * request per project: the screen is a list, and N+1 calls to paint N rows is
+ * how a page turns slow exactly at the moment when it starts to have real
+ * content in it.
+ *
+ * Projects with NO frames come out too, and on purpose: this screen serves both
+ * for going back to a storyboard and for starting one, and hiding the empty
+ * ones would leave out precisely the case of starting.
+ */
+interface Summary {
+  project_id: string;
+  title: string;
+  frames: number;
+  sketches: number;
+  updated_at: string | null;
+  /** When its banner was drawn (#311), `null` without one. */
+  banner_generated_at: string | null;
+}
+
+const token = Astro.locals.session.token;
+/**
+ * The account's language and this screen's words in it (issue #226, phase 2).
+ *
+ * From the SESSION, resolved once — `Studio.astro` reads the same value for the
+ * chrome. Never from the address: `/studio` carries no locale prefix and must
+ * not (`test_i18n_routing_boundaries.py`).
+ */
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioStoryboards');
+
+let rows: Summary[] = [];
+let error: string | null = null;
+/**
+ * The plan, to say what is in and what is not BEFORE writing a single shot.
+ *
+ * This is where finding out late costs most: eight frames get written —what is
+ * seen, with what movement, at what height—, «dibujar» is pressed and a 402
+ * answers. What the plan decides is ONLY the drawing; writing the whole
+ * storyboard is free in the four plans, and that is said in the same letters.
+ *
+ * If the call fails no notice is painted at all: see `capacidades.ts`.
+ */
+let tenant: Tenant | null = null;
+
+/**
+ * Drawing a banner (#311): a form per row, posted back here and redirected
+ * (PRG). It is the storyboard gate's call — one sketch of the plan — so a 402
+ * comes back as the API's own sentence, on this screen.
+ */
+let bannerError: { projectId: string; message: string; upgradable: boolean } | null = null;
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const projectId = String(fd.get('project_id') ?? '');
+  try {
+    await api.post(`/v1/projects/${projectId}/storyboard/banner`, {}, token);
+    return Astro.redirect(`/studio/storyboards#sb-${projectId}`);
+  } catch (e) {
+    bannerError = {
+      projectId,
+      message: errorMessage(e, locale),
+      upgradable: e instanceof ApiError && e.upgradable === true,
+    };
+  }
+}
+
+try {
+  [rows, tenant] = await Promise.all([
+    api.get<Summary[]>('/v1/storyboard/summary', token),
+    api.get<Tenant>('/v1/tenant', token).catch(() => null),
+  ]);
+} catch {
+  error = copy.loadError;
+}
+
+const dateFmt = (iso: string | null) => (iso ? formatDate(iso, 'dayMonth', locale) : null);
+
+const withFrames = rows.filter((r) => r.frames > 0);
+---
+
+<Studio title={copy.title} section="storyboard" tenant={tenant}>
+  <PageHeader n="01" kicker={copy.kicker} title={copy.title} />
+  <p class="mt-3 max-w-[70ch] text-muted-foreground">{copy.lead}</p>
+
+  <PlanNotice
+    capacidad="storyboards"
+    plan={tenant?.plan}
+    locale={locale}
+    class="mt-6 max-w-[70ch]"
+  >
+    <p class="text-muted-foreground mt-2 text-sm">{copy.noticeBody}</p>
+  </PlanNotice>
+
+  {
+    error && (
+      <p class="text-meta mt-6 rounded-md border border-destructive/40 px-3 py-2 text-destructive">
+        {error}
+      </p>
+    )
+  }
+
+  {
+    rows.length === 0 && !error ? (
+      <div class="mt-10 rounded-lg border border-border bg-card p-6 md:p-8">
+        <p class="font-display text-xl tracking-tight">{copy.emptyTitle}</p>
+        <p class="mt-3 max-w-[60ch] text-sm text-muted-foreground">{copy.emptyBody}</p>
+        <a href="/studio/proyectos" class="btn-primary mt-6">{copy.emptyCta}</a>
+      </div>
+    ) : (
+      /* One ROW per project and the whole width (#311): the old three-column
+         grid left two thirds blank with one project, which is how everybody
+         starts. The right half is the storyboard's banner, drawn by the model
+         from its frames — or the way to draw it. */
+      <div class="mt-10 space-y-4">
+        {rows.map((r) => (
+          <article
+            id={`sb-${r.project_id}`}
+            class="grid scroll-mt-24 overflow-hidden rounded-lg border border-border bg-card md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
+          >
+            <div class="flex flex-col justify-between gap-5 p-5 md:p-6">
+              <div>
+                <p class="text-meta text-muted-foreground">
+                  {r.frames === 0
+                    ? copy.notStarted
+                    : `${r.frames} ${r.frames === 1 ? copy.frameOne : copy.frameMany} · ${r.sketches} ${copy.withSketch}`}
+                </p>
+                <a
+                  href={`/studio/proyectos/${r.project_id}/storyboard`}
+                  class="font-display mt-2 block text-2xl tracking-tight hover:underline"
+                >
+                  {r.title}
+                </a>
+                {dateFmt(r.updated_at) && (
+                  <p class="text-meta-xs mt-2 text-muted-foreground">
+                    {copy.lastEdited} · {dateFmt(r.updated_at)}
+                  </p>
+                )}
+              </div>
+              <div class="flex flex-wrap items-center gap-3">
+                <a href={`/studio/proyectos/${r.project_id}/storyboard`} class="btn-primary">
+                  {r.frames === 0 ? copy.start : copy.open}
+                </a>
+                {r.frames > 0 && (
+                  <form method="POST">
+                    <input type="hidden" name="project_id" value={r.project_id} />
+                    <button type="submit" class="btn-line">
+                      {r.banner_generated_at ? copy.bannerRedo : copy.bannerCta}
+                    </button>
+                  </form>
+                )}
+              </div>
+              {r.frames > 0 && <p class="text-meta-xs text-muted-foreground">{copy.bannerCost}</p>}
+              {bannerError?.projectId === r.project_id && (
+                <p class="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+                  {bannerError.message}
+                  {bannerError.upgradable && (
+                    <>
+                      {' '}
+                      <a href="/precios" class="underline underline-offset-4">{copy.seePlans}</a>
+                    </>
+                  )}
+                </p>
+              )}
+            </div>
+            <div class="relative min-h-44 border-t border-border bg-muted md:border-t-0 md:border-l">
+              {r.banner_generated_at ? (
+                <img
+                  src={`/api/storyboard/${r.project_id}/banner?v=${encodeURIComponent(r.banner_generated_at)}`}
+                  alt={`${copy.bannerAlt} ${r.title}`}
+                  loading="lazy"
+                  decoding="async"
+                  class="absolute inset-0 h-full w-full object-cover"
+                />
+              ) : (
+                <div class="flex h-full min-h-44 items-center justify-center p-6 text-center">
+                  <p class="max-w-[40ch] text-sm text-muted-foreground">
+                    {r.frames === 0 ? copy.bannerNeedsFrames : copy.bannerNone}
+                  </p>
+                </div>
+              )}
+            </div>
+          </article>
+        ))}
+      </div>
+    )
+  }
+
+  {
+    withFrames.length > 0 && (
+      <p class="text-meta-xs mt-5 text-muted-foreground">{copy.disclaimer}</p>
+    )
+  }
+</Studio>

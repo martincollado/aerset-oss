@@ -1,0 +1,58 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * The frame of a studio table.
+ *
+ * ## Why it exists: the same list was two things depending on the width
+ *
+ * `.table-stack` (in `global.css`) solves mobile very well: below 768 px each row
+ * turns into a card with its `border`, its `radius` and its
+ * `background: var(--card)`. Above that there is **nothing**: the table is left
+ * bare over the page background, with a hairline under each row and no
+ * container. That is, the same listing is a card on a phone and some rows
+ * floating on a laptop, and right beside it —in `/studio/rodajes`, measured by
+ * looking— the «Nuevo rodaje» panel IS a card with a border. It is literally what
+ * `DESIGN.md` calls «borderless cards float», and it is half of why the studio
+ * looks like it was written by twelve people: the panel's most repeated piece has
+ * no frame.
+ *
+ * This is what supplies it, and **only from `md` up**: below that it would be in
+ * the way, because down there `.table-stack` already paints the cards with gaps.
+ *
+ * ## Where the shape comes from
+ *
+ * From searching for a block before writing, which is the project's rule:
+ * `pnpm dlx shadcn@latest search @shadcnblocks -q "list panel"` gives **1.775
+ * results**, and `list-panel-list-stacked` —«List rows stacked flush inside one
+ * bordered panel with divide lines between rows»— is exactly this shape:
+ * `overflow-hidden rounded-md border` on the outside and the hairline BETWEEN
+ * rows, not around them. It is also the first of the five searched for in this
+ * project that is not an island: zero dependencies, zero `"use client"`, only
+ * `@/components/ui/item`.
+ *
+ * What is not adopted is the `Item`: swapping the studio's `<table>` for lists
+ * of `Item` is a migration with its own size and its own verification
+ * —`.table-stack` and its `data-label` would fall with it—, and this round is
+ * about coherence, not replacement. What is taken is the geometry, which is what
+ * was missing.
+ *
+ * It clips with `overflow-x-auto` and not `overflow-hidden` (ADR-058): both round
+ * the corners, but a table wider than the panel at `md` (768 px, before the cells
+ * become cards) has to scroll inside the frame, never push the page sideways or
+ * lose its last column.
+ *
+ * The last row's hairline is switched off from here (`[&_tbody_tr:last-child_td]`)
+ * so it does not add to the container's border and come out as a double line.
+ */
+interface Props {
+  class?: string;
+}
+
+const { class: className = '' } = Astro.props;
+---
+
+<div
+  class={`md:border-border md:bg-card md:overflow-x-auto md:rounded-lg md:border md:[&_tbody_tr:last-child_td]:border-b-0 ${className}`}
+>
+  <slot />
+</div>

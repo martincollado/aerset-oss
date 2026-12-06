@@ -1,0 +1,59 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * What holds the room of the shoot's traffic light while the sky island is
+ * fetched (#297): the panel's real frame, kicker and lead —they are copy, not
+ * data— and one row per layer, the size of a layer's row, so nothing below
+ * moves when the answer arrives. Shared by the summary and «Rodando» (#338).
+ *
+ * The count is `ViabilityLayerKey`'s (nine since #286), and
+ * `test_loading_motion.py` crosses the two.
+ */
+import Kicker from '@/components/Kicker.astro';
+import PendingSection from '@/components/loading/PendingSection.astro';
+import Skeleton from '@/components/loading/Skeleton.astro';
+import { copyFor, loadingFor } from '@/lib/i18n/messages';
+
+interface Props {
+  numeral: string;
+  class?: string;
+}
+
+const { numeral, class: className = '' } = Astro.props;
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioShoot');
+const loadingCopy = loadingFor(locale);
+---
+
+<section class={`rounded-lg border border-border bg-card p-5 md:p-6 ${className}`}>
+  <div class="flex flex-wrap items-start justify-between gap-4">
+    <div class="min-w-0">
+      <Kicker n={numeral} label={copy.viability.kicker} />
+      <p class="mt-2 max-w-2xl text-sm text-muted-foreground">{copy.viability.lead}</p>
+    </div>
+    <Skeleton class="h-8 w-40 rounded-full" />
+  </div>
+  <PendingSection
+    class="mt-5"
+    label={loadingCopy.viability}
+    slow={loadingCopy.slow}
+    reload={loadingCopy.reload}
+    noScript={loadingCopy.noScript}
+  >
+    <ul class="mt-4 divide-y divide-border border-t border-border">
+      {Array.from({ length: 9 }, () => (
+        <li class="grid gap-3 py-4 lg:grid-cols-[15rem_minmax(0,1fr)_auto] lg:items-start lg:gap-6">
+          <div class="flex flex-wrap items-center gap-2 lg:flex-col lg:items-start">
+            <Skeleton class="h-3 w-28" />
+            <Skeleton class="h-5 w-24 rounded-full" />
+          </div>
+          <div class="min-w-0 space-y-2">
+            <Skeleton class="h-4 w-full max-w-[60ch]" />
+            <Skeleton class="h-3 w-48" />
+          </div>
+          <Skeleton class="h-8 w-32" />
+        </li>
+      ))}
+    </ul>
+  </PendingSection>
+</section>

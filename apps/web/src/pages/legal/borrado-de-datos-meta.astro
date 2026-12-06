@@ -1,0 +1,151 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Marketing from '@/layouts/Marketing.astro';
+import { CONTACT_EMAIL } from '@/lib/constants';
+
+/**
+ * The status page for Meta's data deletion (issue #228).
+ *
+ * It is the `url` that the API's `POST /v1/meta/data-deletion` returns, and it
+ * is a Meta REQUIREMENT: its documentation asks for an address where that
+ * person sees «el estado de su solicitud, incluida una justificación legítima
+ * de cualquier negativa a borrar». It also serves as the *Data Deletion
+ * Instructions URL* of Meta's panel, which is the other box that panel offers.
+ *
+ * **It queries nothing, and that is the decision and not a limitation.** There
+ * is no table of deletion requests, on purpose: keeping a row per request would
+ * mean holding on to the Meta identifier of somebody who has just asked that
+ * nothing of theirs remain — the broken promise in its silliest form. Since the
+ * deletion is SYNCHRONOUS —it happens inside the same request that answers
+ * Meta— what always happens is exactly what happened, and that can indeed be
+ * written down.
+ *
+ * The `?code=` is SHOWN and not checked, for the same reason: checking it would
+ * demand either a table or redoing the HMAC in the browser. It is painted so
+ * whoever writes to support can paste it, which is what a receipt is for.
+ *
+ * Without `Marketing`… no: WITH `Marketing` and not with `Access`. This is no
+ * access dead end —whoever arrives may not even have an account— and has to be
+ * able to navigate to the legal notice and to the privacy policy from here.
+ */
+export const prerender = false;
+
+const code = (Astro.url.searchParams.get('code') ?? '').trim().slice(0, 64);
+---
+
+<Marketing
+  title="Borrado de datos de Meta · Aerset"
+  description="Qué hacemos cuando pides desde Facebook que borremos tus datos de Aerset."
+>
+  <section class="container pt-32 pb-16 md:pt-40">
+    <p class="text-meta text-muted-foreground">// Legal · Borrado de datos</p>
+    <h1 class="font-display mt-4 text-5xl leading-[0.95] tracking-tight md:text-7xl">
+      Borrado de datos de Meta
+    </h1>
+
+    <div class="mt-10 max-w-3xl space-y-10">
+      {
+        code && (
+          <div class="border-border rounded-lg border px-5 py-4">
+            <p class="text-meta text-muted-foreground">Código de confirmación</p>
+            <p class="font-mono text-foreground mt-2 text-lg tracking-[0.08em]">{code}</p>
+            <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+              Es el acuse de tu solicitud. Si nos escribes por ella, pégalo: es lo que nos
+              deja identificarla sin pedirte ningún otro dato.
+            </p>
+          </div>
+        )
+      }
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Qué ha pasado</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          Cuando pides desde Facebook que borremos tus datos, Meta nos avisa y nosotros
+          borramos <strong class="text-foreground">en ese momento</strong>. No hay cola, no
+          hay plazo y no hay papelera: para cuando esta página se te abre, ya está hecho.
+        </p>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Qué se borra exactamente</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          Depende de una sola cosa: si Meta era tu única forma de entrar.
+        </p>
+        <ul class="text-muted-foreground mt-4 space-y-3 text-sm leading-relaxed">
+          <li>
+            <strong class="text-foreground">Si entrabas solo con Meta</strong>, tu cuenta de
+            Aerset existe porque existe la tuya de Meta, así que se borra entera: tu
+            cuenta, los estudios en los que estabas en solitario y los documentos que
+            hubiera dentro. Es el mismo borrado que puedes pedir tú desde tus ajustes, y es
+            igual de irreversible.
+          </li>
+          <li>
+            <strong class="text-foreground">Si además entrabas con Google o con Apple</strong>,
+            lo que borramos es el vínculo con Meta: tu identificador allí, los permisos y
+            los tokens. <strong class="text-foreground">Tu cuenta de Aerset se queda</strong>,
+            y puedes seguir entrando por donde entrabas. No la tocamos porque no es un dato
+            que venga de Meta: existía antes, y dentro puede haber trabajo de más gente de
+            tu estudio.
+          </li>
+        </ul>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Lo que NO se borra, y por qué</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          Los sitios de vuelo que hayas publicado en el mapa de la comunidad se quedan, sin
+          tu nombre. No es un dato de Meta y no es solo tuyo: otras personas los usan para
+          planificar sus vuelos, y retirarse de un producto no es lo mismo que retirar lo
+          que le diste a una comunidad.
+        </p>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Cuándo NO podemos borrar del todo</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          Hay un caso, y lo decimos porque es real: si eres la única persona propietaria de
+          un estudio en el que trabaja más gente, borrar tu cuenta dejaría ese estudio sin
+          nadie que pueda administrarlo — con su suscripción viva, su página pública
+          sirviéndose y sin ninguna puerta por la que volver a entrar. En ese caso lo
+          dejamos parado y hace falta un paso humano: nombrar a otra persona propietaria.
+          Escríbenos a{' '}
+          <a
+            href={`mailto:${CONTACT_EMAIL}`}
+            class="text-foreground underline underline-offset-4"
+          >
+            {CONTACT_EMAIL}
+          </a>{' '}
+          con tu código y lo resolvemos.
+        </p>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Cómo pedirlo</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          En Facebook: Configuración y privacidad → Configuración → Aplicaciones y sitios
+          web → Aerset → Eliminar. Facebook te preguntará si quieres que borremos tus
+          datos, y esa respuesta es la que nos llega.
+        </p>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          Si tienes cuenta en Aerset, el camino directo es el mismo botón de siempre:
+          Ajustes → Borrar mi cuenta. Y si prefieres pedirlo por escrito, escríbenos a{' '}
+          <a
+            href={`mailto:${CONTACT_EMAIL}`}
+            class="text-foreground underline underline-offset-4"
+          >
+            {CONTACT_EMAIL}
+          </a>.
+        </p>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Y en Apple</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          Apple no tiene un aviso equivalente al de Meta: al dejar de usar «Iniciar sesión
+          con Apple» desde tus ajustes, tu cuenta de Aerset se queda como está. Para
+          borrarla, el camino es Ajustes → Borrar mi cuenta, o escribirnos.
+        </p>
+      </div>
+    </div>
+  </section>
+</Marketing>

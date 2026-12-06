@@ -1,0 +1,77 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import PricingPage from '@/components/marketing/PricingPage.astro';
+import Marketing from '@/layouts/Marketing.astro';
+import { localizedPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+import { pricingGraph } from '@/lib/page-graph';
+import { PLANES, planCatalogue } from '@/lib/planes';
+
+/**
+ * `/en/precios` — the pricing page in English.
+ *
+ * ## Why the address keeps the Spanish segment
+ *
+ * `localizedPath` prefixes and does nothing else, so `/precios` and
+ * `/en/precios` are provably the same document and the `hreflang` pair can say
+ * so. Translating the segment would need a slug map per language, and with it
+ * one address would stop being derivable from the other — which is the property
+ * that makes the third language cheap. It is also what keeps
+ * `test_i18n_routing_boundaries.py` able to enumerate what exists under a locale
+ * folder by reading the tree.
+ *
+ * ## Why this file holds no copy and no data
+ *
+ * Everything a person reads is in `lib/i18n/en.ts`; everything a person is
+ * charged comes from Stripe and from `entitlements.py`. This route only says
+ * which language is being emitted and which addresses are the same document.
+ * Adding German is this file again with `de`, plus a `de.ts` that does not
+ * compile until it is complete.
+ */
+const t = copyFor('en', 'pricing');
+const here = '/precios';
+
+/**
+ * WHAT STRIPE CHARGES, read ONCE here and spent twice (wave 83).
+ *
+ * It used to be read inside `PricingPage`. It moved up because this page now also
+ * publishes a `SoftwareApplication` with its `offers` in JSON-LD, and two reads
+ * would be «dos fotos de lo que cobra Stripe» — the sentence `planes.ts` already
+ * carries for the tickets and the calculator. If the two disagreed, the structured
+ * data would announce a price the page does not show, which is the one number an
+ * assistant repeats for months.
+ *
+ * A failed read is an EMPTY catalogue, never a 500: the page paints «—» in every
+ * amount as it always did, and the JSON-LD emits no `offers` at all rather than a
+ * made-up figure.
+ */
+const catalogue = await planCatalogue();
+const monthlyCents = (key: string): number | null =>
+  catalogue.find((option) => option.plan === key)?.month_cents ?? null;
+const nodes = pricingGraph({
+  origin: Astro.url.origin,
+  locale: 'en',
+  url: new URL(localizedPath('en', here), Astro.url.origin).href,
+  plans: PLANES.map((plan) => ({
+    key: plan.key,
+    name: plan.name,
+    cents: monthlyCents(plan.key),
+  })),
+});
+---
+
+<Marketing
+  title={t.title}
+  description={t.description}
+  alternates={[
+    {
+      locale: 'es',
+      href: new URL(localizedPath('es', here), Astro.site ?? Astro.url).href,
+      isDefault: true,
+    },
+    { locale: 'en', href: new URL(localizedPath('en', here), Astro.site ?? Astro.url).href },
+  ]}
+  jsonLd={nodes}
+>
+  <PricingPage locale="en" catalogue={catalogue} />
+</Marketing>

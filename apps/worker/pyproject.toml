@@ -1,0 +1,108 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[project]
+name = "aerset-worker"
+version = "0.1.0"
+description = "Asyncz worker: regulatory-corpus ingestion, with the ops dashboard"
+requires-python = ">=3.15"
+dependencies = [
+    # SES. Lazy-imported by aerset_domain.mail; only MAIL_BACKEND=ses loads it.
+    "boto3>=1.35,<2",
+    # GCS. NO es opcional aunque `get_storage()` la importe tarde: los overlays
+    # le pasan STORAGE_BACKEND=gcs por `envFrom`, igual que a la API, así que en
+    # stg y en produccion este worker SIEMPRE habla con GCS.
+    #
+    # Faltaba, y el efecto fue mudo del todo: `storage_sweep` reventaba con
+    # «STORAGE_BACKEND=gcs necesita google-cloud-storage instalado» ANTES de
+    # mirar nada —`get_storage()` esta fuera del try—, asi que el barrido de
+    # huerfanos NUNCA se ejecuto en ninguno de los dos entornos. 6 intentos, 0
+    # exitos, desde el 2026-08-06. Y lo que ese barrido busca son ficheros que
+    # cuestan dinero cada mes y datos personales que siguen guardados despues de
+    # que alguien pidiera borrarlos. Ver issue #128.
+    #
+    # Misma version que `apps/api` y `apps/backoffice-api`: las tres hablan con
+    # el mismo almacen y no hay motivo para que diverjan.
+    "google-cloud-storage>=2.19,<4",
+    "aerset-domain",
+    "asyncz[dashboard]>=0.15.0,<1",
+    "uvicorn>=0.49,<1",
+    "asyncpg>=0.30,<1",
+    # httpx2 and not httpx: the two must not coexist in our code
+    # (the owner, 2026-09-17). See apps/agent, which was born on it.
+    "httpx2>=2.13,<3",
+    # Gemini, for the pre-flight video's reading of «Rodando» (#370): the worker
+    # reads the clip, so it needs the SDK the API already carries — same range.
+    "google-genai>=3.3,<4",
+    "structlog>=24.4,<27",
+    "pydantic-settings>=2.7,<3",
+    # PDF text extraction for the corpus ingestion pipeline. pymupdf4llm yields
+    # RAG-friendly Markdown that preserves the tables AESA guides rely on;
+    # pymupdf is its engine and is called directly for the plain-text fallback.
+    # AGPL/commercial-licensed — runs only in this server-side worker, nothing
+    # PyMuPDF-derived is shipped to tenants.
+    #
+    # THE `<1` CEILING IS A LICENCE BOUNDARY, NOT A COMPATIBILITY ONE (issue
+    # #138). This line used to read `>=0.0.17`, and the open top let the
+    # resolution walk to 1.28.0 on its own. The 1.x branch renumbered itself to
+    # track PyMuPDF and, in doing so, turned `pymupdf-layout` from an optional
+    # extra into a HARD dependency (`pymupdf_layout==1.28.0`), pinned exactly.
+    # That package is **Polyform Noncommercial or Artifex Commercial** — and
+    # `pymupdf4llm/__init__.py` ends with `import pymupdf.layout` inside a
+    # `try`, so it switches itself ON whenever it is importable. Nobody chose
+    # it; it arrived in a resolution.
+    #
+    # And it does not fall to the argument that covers the AGPL here. The AGPL
+    # is a DISTRIBUTION licence whose §13 trips on remote interaction, so "it
+    # runs only in this worker, no tenant interacts with it" reaches the right
+    # answer. **PolyForm Noncommercial restricts USE.** Aerset is a commercial
+    # SaaS, so ingesting the corpus that backs a paid product is already
+    # commercial use, and no process boundary changes that.
+    #
+    # `<1` lands on 0.3.4, where `pymupdf-layout` is `extra == "layout"` — an
+    # extra this workspace must never request. Measured cost, token recall
+    # against each PDF's own text layer, five real corpus documents:
+    #   reg-2019-945 (EU reg)          1.28.0 99,9%  → 0.3.4 99,9%
+    #   operaciones-transfronterizas   1.28.0 99,7%  → 0.3.4 100,0%
+    #   zonas-geograficas              1.28.0 99,6%  → 0.3.4 97,7%
+    #   formacion-a1-a3 (slide deck)   1.28.0 94,5%  → 0.3.4 92,1%
+    #   marcado-clase-dri (slide deck) 1.28.0 82,0%  → 0.3.4 77,3%
+    # i.e. no loss on the regulations and the prose guides, and a few points on
+    # the two slide decks, whose text sits inside drawn shapes. See the
+    # `force_text`/`ignore_images` note in `extract.py` for the settings those
+    # numbers are measured with.
+    "pymupdf4llm>=0.3.4,<1",
+    # Same family, same reason to hold the major: PyMuPDF is the Artifex product
+    # whose licensing the two entries above turn on.
+    "pymupdf>=1.24,<2",
+    # El PDF del libro de vuelo (issue #241, fase 3). Rueda `py3-none-any` y BSD:
+    # Python puro, cero librerías de sistema — la misma restricción que la imagen
+    # de la API, cuyo `pyproject.toml` argumenta por qué no es WeasyPrint. MISMA
+    # VERSIÓN que allí a propósito: los dos procesos componen con la misma clase
+    # (`aerset_domain.paper.Sheet`), y dos reportlab distintos serían dos
+    # documentos con la misma cabecera.
+    #
+    # `pypdf` NO viene: allí une originales ajenos dentro del manual de vuelo, y
+    # aquí no se anexa nada — el libro se compone entero y el contador de páginas
+    # sale del propio `Sheet`.
+    "reportlab>=5.0,<6",
+]
+
+[project.optional-dependencies]
+# The self-hosted embedding model. Heavy (onnxruntime + a ~2 GB model download),
+# so it is opt-in: local dev and tests use the deterministic dev embedder and do
+# not need this. Install with `uv sync --extra embeddings` to run bge-m3 in
+# process. Production serves the model separately (HuggingFace TEI) and talks to
+# it over HTTP instead — see EMBEDDINGS_BACKEND in settings.
+# Since Python 3.15 (2026-10-30) the marker makes this extra EMPTY: onnxruntime,
+# which fastembed requires, publishes no cp315 wheel, so `bge-m3` is unavailable
+# until it does (issue #509). Production uses `gemini` and local dev `dev`.
+embeddings = ["fastembed>=0.5,<1; python_version < \"3.15\""]
+
+[tool.uv.sources]
+aerset-domain = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aerset_worker"]

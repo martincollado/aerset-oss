@@ -1,0 +1,450 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Flash from '@/components/Flash.astro';
+import Kicker from '@/components/Kicker.astro';
+import Tag from '@/components/Tag.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import {
+  ApiError,
+  type AppNotification,
+  api,
+  type JobAlertMatches,
+  type JobAlertPrefs,
+} from '@/lib/api';
+import { dateFormatter, formatDate } from '@/lib/dates';
+import {
+  bool,
+  errorMessage,
+  fieldChecked,
+  fieldCheckedIn,
+  fieldValue,
+  optionsIn,
+  SPAIN_REGIONS,
+  type Submitted,
+  str,
+  submittedValues,
+} from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+import { jobBoardIsOn } from '@/lib/job-board';
+
+/**
+ * The inbox for what the scheduled jobs found. The panel only shows what is
+ * unread, so this is the only place where a warning that was already handled
+ * can still be looked up — marking one read hides it from the panel, it does
+ * not delete it.
+ */
+
+const token = Astro.locals.session.token;
+/**
+ * The account's language and this screen's words in it (issue #226, phase 3).
+ *
+ * From the SESSION, resolved once, and it also reaches `dateFormatter`: a
+ * stamp printed in one convention under a sentence written in another is the
+ * half-translation this phase exists to stop.
+ */
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioNotifications');
+let error: string | null = null;
+/** And what was TYPED in the alert form (issue #255, wave 63). This screen has
+ *  no `ActionPanel` —the alert is a SETTINGS block and belongs above the list it
+ *  governs, which is why `test_no_side_forms.py` excuses it— so its POST comes
+ *  back with the section already on screen. Without this the nineteen ticks come
+ *  back from the STORED row, quietly undoing what was just changed while the
+ *  page says the save failed. */
+let submitted: Submitted | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  try {
+    if (str(fd, 'intent') === 'save-alerts') {
+      // The board's alert lives on THIS screen and not under `/studio/bolsa`,
+      // so the middleware's prefix gate does not reach it — which is the blind
+      // spot `lib/job-board.ts` writes down, met in the flesh. With the board
+      // dark, turning an alert on would fill somebody's bell with links to a
+      // 404 and, if they asked for mail, send an offer out of the product that
+      // cannot be withdrawn. Hiding the form below is the cosmetic half; this
+      // is the door («esconder un botón no es cerrar una puerta», #157).
+      if (!jobBoardIsOn()) return new Response('Not found', { status: 404 });
+      // The job-board alert (#231, F3). Empty arrays mean «all of them», so
+      // nothing ticked is sent as an empty list, not omitted. `min_notice_days`
+      // is optional; a blank or non-numeric field is «no floor».
+      const notice = parseInt(str(fd, 'min_notice_days'), 10);
+      const body: JobAlertPrefs = {
+        active: bool(fd, 'active'),
+        email_channel: bool(fd, 'email_channel'),
+        regions: fd.getAll('regions').map(String),
+        operation_types: fd
+          .getAll('operation_types')
+          .map(String) as JobAlertPrefs['operation_types'],
+        include_night: bool(fd, 'include_night'),
+        min_notice_days: Number.isNaN(notice) ? null : notice,
+      };
+      await api.put('/v1/bolsa/alertas', body, token);
+      return Astro.redirect('/studio/notificaciones?ok=saved');
+    }
+    if (str(fd, 'intent') === 'read-all') {
+      await api.post('/v1/notifications/read-all', {}, token);
+      return Astro.redirect('/studio/notificaciones?ok=read');
+    }
+    await api.post(`/v1/notifications/${str(fd, 'id')}/read`, {}, token);
+    return Astro.redirect('/studio/notificaciones?ok=read');
+  } catch (e) {
+    // The API's detail travels as it is (48c owns that side); the generic is
+    // ours and therefore is in the catalogue.
+    error = errorMessage(e, locale, copy.unexpectedError);
+    submitted = submittedValues(fd);
+  }
+}
+
+/**
+ * Two reads on purpose. The unread list is asked for on its own so it is
+ * complete: the other call is capped and sorted by date, and a backlog long
+ * enough to push an old unread warning past the cap would leave the counter in
+ * the navigation pointing at something this page never showed.
+ */
+const [unread, recent, alerts, matches] = await Promise.all([
+  api.get<AppNotification[]>('/v1/notifications?unread_only=true&limit=200', token),
+  api.get<AppNotification[]>('/v1/notifications?unread_only=false&limit=100', token),
+  // The person's job-board alert (#231, F3). No row reads as everything off,
+  // and where the board does not exist neither does the question — the section
+  // is not painted, so asking would be a round trip for nothing.
+  jobBoardIsOn() ? api.get<JobAlertPrefs>('/v1/bolsa/alertas', token) : Promise.resolve(null),
+  // What those criteria would bring TODAY (#231, F3). An opt-in switch with no
+  // preview asks somebody to guess whether they have just silenced themselves or
+  // subscribed to everything. It is `.catch(null)` and not part of the shape:
+  // the preview is an extra, and a board that hiccups must not take the bell —
+  // which is what this page exists for — down with it.
+  jobBoardIsOn()
+    ? api.get<JobAlertMatches>('/v1/bolsa/alertas/coincidencias', token).catch(() => null)
+    : Promise.resolve(null),
+]);
+
+/** The operation types in the READER's language. `OPERATION_TYPES` is the
+ *  Spanish table and printing it here would have left an English account ticking
+ *  «EVLOS — visual con observadores» — the same half-translation the board's own
+ *  screen already avoids with this call. */
+const operationTypes = optionsIn('operationTypes', locale);
+
+const read = recent.filter((n) => n.read_at !== null);
+
+// The MAP stays here and the words went to the catalogue, which is the shape
+// `Flash.astro` already uses: these left-hand values are the API's vocabulary,
+// and a key that drifted from one would print the raw `DOCUMENT_EXPIRY` at
+// whoever came to read a warning.
+const KINDS: Record<string, string> = {
+  // Una difusión del panel (migración 0136). Es la única clase que escribe una
+  // PERSONA a propósito; las demás las encuentra un trabajo.
+  ANNOUNCEMENT: copy.kinds.platform,
+  DOCUMENT_EXPIRY: copy.kinds.documentation,
+  TRIAL_ENDING: copy.kinds.subscription,
+  // A returned receipt (issue #168). Without this line the label would fall
+  // back to the raw value —`PAYMENT_FAILED`, in English and in caps— which is
+  // the same failure as the 402s that print the name of the column.
+  PAYMENT_FAILED: copy.kinds.subscription,
+  // A job-board alert (#231, F3): a PERSON's notice. Without this line the bell
+  // would print the raw `JOB_ALERT`, the same failure as the two above.
+  JOB_ALERT: copy.kinds.jobAlert,
+  // ── The seven that were never here (wave 66, review #161 point 11) ─────────
+  //
+  // The fallback below (`KINDS[n.kind] ?? n.kind`) is the reason nothing ever
+  // failed: an unnamed kind does not raise, it PRINTS ITSELF. Measured on the
+  // development studio on 2026-09-09, this inbox was showing `HISTORY_EXPORT`,
+  // `OCCURRENCE` and `SPOT_SUGGESTION` in raw uppercase English beside a
+  // properly labelled «Documentación».
+  //
+  // The list is not guesswork and it is not open-ended: it is every `kind` the
+  // workers and the API write, and `test_notice_kinds_are_named.py` reads those
+  // files and fails the day anything invents another one.
+  FLIGHT_IMPORT: copy.kinds.logbook,
+  HISTORY_EXPORT: copy.kinds.export,
+  TRAINING_CURRENCY: copy.kinds.training,
+  FLEET_ALERT: copy.kinds.equipment,
+  BATTERY_HEALTH: copy.kinds.batteries,
+  SPOT_SUGGESTION: copy.kinds.community,
+  OCCURRENCE: copy.kinds.occurrence,
+};
+
+// The TONE stays here too: it is a design decision about which warnings carry
+// the warm colour, and it does not change with the reader's language.
+const SEVERITIES: Record<string, { label: string; tone: 'warn' | 'default' }> = {
+  CRITICAL: { label: copy.severities.critical, tone: 'warn' },
+  WARN: { label: copy.severities.warn, tone: 'warn' },
+  INFO: { label: copy.severities.info, tone: 'default' },
+};
+
+const stamp = dateFormatter('stamp', locale);
+const fmt = (iso: string) => stamp.format(new Date(iso));
+---
+
+<Studio title={copy.title} section="notificaciones">
+  <Kicker n="01" label={copy.kicker} />
+  <h1 class="mt-4 text-3xl tracking-tight md:text-4xl">{copy.heading}</h1>
+  <Flash />
+  {error && <p class="mt-6 border border-destructive p-3 font-mono text-sm text-destructive">{error}</p>}
+  <p class="mt-4 max-w-[60ch] text-sm text-muted-foreground">{copy.lead}</p>
+
+  <section class="mt-10">
+    <div class="flex flex-wrap items-end justify-between gap-4">
+      <Kicker
+        n="02"
+        label={`${unread.length} ${copy.unreadSuffix}`}
+      />
+      {
+        unread.length > 0 && (
+          <form method="POST">
+            <input type="hidden" name="intent" value="read-all" />
+            <button type="submit" class="btn-primary">
+              {copy.markAll}
+            </button>
+          </form>
+        )
+      }
+    </div>
+
+    {
+      unread.length === 0 ? (
+        <p class="mt-4 border border-border p-6 text-muted-foreground">{copy.nothingUnread}</p>
+      ) : (
+        <ul class="mt-4 space-y-px bg-border">
+          {unread.map((n) => (
+            <li
+              class={`flex flex-wrap items-start justify-between gap-4 bg-background p-5 ${
+                n.severity === 'CRITICAL' ? 'border-l-2 border-destructive' : ''
+              }`}
+            >
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <Tag
+                    tone={SEVERITIES[n.severity]?.tone ?? 'default'}
+                    label={SEVERITIES[n.severity]?.label ?? n.severity}
+                  />
+                  <span class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                    {KINDS[n.kind] ?? n.kind} · {fmt(n.created_at)}
+                  </span>
+                </div>
+                <p class="mt-2 text-foreground">{n.title}</p>
+                {n.body && <p class="mt-1 text-sm text-muted-foreground">{n.body}</p>}
+              </div>
+              <div class="shrink-0 text-right">
+                {n.href && (
+                  <a href={n.href} class={studioButtonVariants({ variant: 'row' })}>
+                    {copy.review}
+                    <span aria-hidden="true">→</span>
+                  </a>
+                )}
+                <form method="POST" class="mt-2">
+                  <input type="hidden" name="intent" value="read" />
+                  <input type="hidden" name="id" value={n.id} />
+                  <button type="submit" class={studioButtonVariants({ variant: 'row' })}>
+                    {copy.markRead}
+                  </button>
+                </form>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )
+    }
+  </section>
+
+  {
+    read.length > 0 && (
+      <section class="mt-14">
+        <Kicker n="03" label={copy.readLabel} />
+        <ul class="mt-4 space-y-px bg-border">
+          {read.map((n) => (
+            <li class="bg-card p-5">
+              <div class="flex flex-wrap items-center gap-2">
+                <Tag tone="mute" label={SEVERITIES[n.severity]?.label ?? n.severity} />
+                <span class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                  {KINDS[n.kind] ?? n.kind}{copy.readOnBefore}{fmt(n.read_at as string)}
+                </span>
+              </div>
+              <p class="mt-2 text-muted-foreground">{n.title}</p>
+              {n.href && (
+                <a href={n.href} class={`mt-2 ${studioButtonVariants({ variant: 'row' })}`}>
+                  {copy.review} →
+                </a>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
+  }
+
+  {
+    /* The board's alert. Only where the board EXISTS: with `JOB_BOARD_UI` off,
+       `/studio/bolsa/**` answers 404, so an alert turned on here would drop
+       links into this very bell that lead nowhere — and a mail out of the
+       product that cannot be taken back. All or nothing per environment; the
+       reasoning is in `lib/job-board.ts` and in the worker's sweep. */
+    alerts && (
+  <section id="alertas" class="mt-14 border-t border-border pt-10">
+    <Kicker n="04" label={copy.alerts.kicker} />
+    <h2 class="mt-4 text-2xl tracking-tight">{copy.alerts.heading}</h2>
+    <p class="mt-3 max-w-[60ch] text-sm text-muted-foreground">{copy.alerts.lead}</p>
+    {
+      !alerts.active && (
+        <p class="mt-3 max-w-[60ch] text-sm text-muted-foreground">{copy.alerts.offHint}</p>
+      )
+    }
+
+    <form method="POST" class="mt-6 space-y-6">
+      <input type="hidden" name="intent" value="save-alerts" />
+
+      {/* Every tick is painted through the helper of #255: a POST that failed
+          comes back with what was CHANGED, not with what is stored. An unticked
+          box is absent from a submission, so `fieldChecked`/`fieldCheckedIn`
+          treat the submission as the only authority when there is one —
+          consulting the row would re-tick a box somebody had just cleared, on
+          the very screen telling them the save did not go through. */}
+      <label class="flex items-center gap-3">
+        <input
+          type="checkbox"
+          name="active"
+          value="1"
+          checked={fieldChecked(submitted, alerts, 'active')}
+        />
+        <span>{copy.alerts.activeLabel}</span>
+      </label>
+      <label class="flex items-center gap-3">
+        <input
+          type="checkbox"
+          name="email_channel"
+          value="1"
+          checked={fieldChecked(submitted, alerts, 'email_channel')}
+        />
+        <span>{copy.alerts.emailLabel}</span>
+      </label>
+      <label class="flex items-center gap-3">
+        <input
+          type="checkbox"
+          name="include_night"
+          value="1"
+          checked={fieldChecked(submitted, alerts, 'include_night')}
+        />
+        <span>{copy.alerts.nightLabel}</span>
+      </label>
+
+      <fieldset>
+        <legend class="text-sm text-muted-foreground">{copy.alerts.regionsLabel}</legend>
+        <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {
+            SPAIN_REGIONS.map((region) => (
+              <label class="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  name="regions"
+                  value={region}
+                  checked={fieldCheckedIn(
+                    submitted,
+                    'regions',
+                    region,
+                    alerts.regions.includes(region),
+                  )}
+                />
+                <span>{region}</span>
+              </label>
+            ))
+          }
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend class="text-sm text-muted-foreground">{copy.alerts.typesLabel}</legend>
+        <div class="mt-3 flex flex-wrap gap-4">
+          {
+            operationTypes.map(([value, label]) => (
+              <label class="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  name="operation_types"
+                  value={value}
+                  checked={fieldCheckedIn(
+                    submitted,
+                    'operation_types',
+                    value,
+                    (alerts.operation_types as readonly string[]).includes(value),
+                  )}
+                />
+                <span>{label}</span>
+              </label>
+            ))
+          }
+        </div>
+      </fieldset>
+
+      <label class="block text-sm">
+        <span class="text-muted-foreground">{copy.alerts.noticeLabel}</span>
+        <input
+          type="text"
+          inputmode="numeric"
+          name="min_notice_days"
+          value={fieldValue(submitted, null, 'min_notice_days', String(alerts.min_notice_days ?? ''))}
+          class="mt-2 block w-full border border-border bg-background p-2 font-mono sm:w-32"
+        />
+      </label>
+
+      <button type="submit" class="btn-primary">{copy.alerts.save}</button>
+    </form>
+
+    {
+      /* WHAT WOULD REACH YOU TODAY. An opt-in switch with no preview asks
+         somebody to guess whether they have just silenced themselves or
+         subscribed to everything, and the honest answer is a count of the board
+         as it stands. It is painted from the criteria SAVED, so it describes the
+         alert that is running and not the boxes somebody is still ticking.
+
+         With the board unreachable it is not painted at all: an invented zero
+         would read as «no hay trabajo», which is the one thing this section must
+         never say by accident. */
+      matches && (
+        <div class="border-border mt-10 border-t pt-8">
+          {/* No numeral: this is a block INSIDE `// 04` and not a section of
+              its own. A numeral that identified a POSITION instead of a
+              section is what `DESIGN.md` forbids. */}
+          <Kicker label={copy.alerts.previewKicker} />
+          <p class="mt-3 max-w-[60ch] text-sm">
+            {matches.count === 0
+              ? copy.alerts.previewNone
+              : matches.count === 1
+                ? copy.alerts.previewOne
+                : `${copy.alerts.previewBefore}${matches.count}${copy.alerts.previewAfter}`}
+          </p>
+          {matches.scanned >= matches.limit && (
+            <p class="text-meta-xs text-muted-foreground mt-2 max-w-[60ch]">
+              {copy.alerts.previewFloor}
+            </p>
+          )}
+          {!matches.active && matches.count > 0 && (
+            <p class="text-meta-xs text-muted-foreground mt-2 max-w-[60ch]">
+              {copy.alerts.previewOffHint}
+            </p>
+          )}
+          {matches.count > 0 && (
+            <ul class="mt-4 space-y-2">
+              {matches.postings.map((p) => (
+                <li class="text-sm">
+                  <a class="underline underline-offset-4" href={`/studio/bolsa/${p.id}`}>
+                    {p.region}
+                  </a>
+                  <span class="text-muted-foreground font-mono">
+                    {' · '}
+                    {formatDate(p.flight_date, 'dayMonthYear', locale)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <a href="/studio/bolsa" class="btn-line mt-5 inline-block">
+            {copy.alerts.previewOpen}
+          </a>
+        </div>
+      )
+    }
+  </section>
+    )
+  }
+</Studio>

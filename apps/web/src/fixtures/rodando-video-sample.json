@@ -1,0 +1,112 @@
+{
+  "_note": "DEVELOPMENT ONLY: the pre-flight video of «Rodando» (#370) frozen in its states for the screenshots of the design. Read from disk by rodando.astro behind import.meta.env.DEV; never imported, so it never reaches dist. SYNTHETIC: a coastal take-off with two trees, a cable, a landing pad on grass and the propellers in view. The sentences are the server's (aerset_domain/messages/es.py) or written to look like the model's; nothing here was read from a real video. The frame placeholders are replaced by the page with data: images of src/fixtures/rodando-video/.",
+  "base": {
+    "id": "00000000-0000-4000-8000-000000000370",
+    "session_id": "00000000-0000-4000-8000-000000000999",
+    "shoot_id": "00000000-0000-4000-8000-000000000341",
+    "flight_id": null,
+    "error": null,
+    "error_code": null,
+    "created_at": "2026-10-01T15:16:00Z",
+    "by_me": true,
+    "duration_ms": 24000,
+    "video_bytes": 7340032,
+    "video_available": true,
+    "video_expires_at": "2026-10-31T15:16:00Z",
+    "video_deleted_at": null,
+    "retention_note": "El vídeo se borra el 31/10/2026; la lectura y los fotogramas se quedan con la sesión.",
+    "frames": [
+      { "id": "00000000-0000-4000-8000-000000000371", "t_ms": 3000, "url": "{frame1}" },
+      { "id": "00000000-0000-4000-8000-000000000372", "t_ms": 9000, "url": "{frame2}" },
+      { "id": "00000000-0000-4000-8000-000000000373", "t_ms": 15000, "url": "{frame3}" },
+      { "id": "00000000-0000-4000-8000-000000000374", "t_ms": 21000, "url": "{frame4}" }
+    ],
+    "reading": null
+  },
+  "running": {
+    "status": "running",
+    "status_label": "Analizando el vídeo…"
+  },
+  "failed": {
+    "status": "failed",
+    "status_label": "No se ha podido leer",
+    "error": "No hemos podido leer el vídeo. El vídeo sigue guardado; puedes subirlo otra vez más tarde.",
+    "error_code": "preflight_video.reading_failed"
+  },
+  "done": {
+    "status": "done",
+    "status_label": "Lectura del vídeo",
+    "reading": {
+      "observations": [
+        {
+          "category": "takeoff_surface",
+          "category_label": "Zona de despegue",
+          "seen": "En el vídeo se ve un landing pad naranja sobre hierba corta, en una explanada de roca.",
+          "where": "en el centro de la toma",
+          "at_s": 1,
+          "confidence": "high",
+          "confidence_label": "bastante claro"
+        },
+        {
+          "category": "obstacle_tree",
+          "category_label": "Árboles y ramas",
+          "seen": "Se ve un pino alto a unos 15 metros a la izquierda del punto de despegue.",
+          "where": "a la izquierda, a media distancia",
+          "at_s": 4,
+          "confidence": "high",
+          "confidence_label": "bastante claro"
+        },
+        {
+          "category": "obstacle_tree",
+          "category_label": "Árboles y ramas",
+          "seen": "Se ve un segundo árbol, más bajo, detrás de la caseta de la entrada.",
+          "where": "detrás, al fondo",
+          "at_s": 11,
+          "confidence": "medium",
+          "confidence_label": "seguridad media"
+        },
+        {
+          "category": "power_line",
+          "category_label": "Tendido eléctrico y cables",
+          "seen": "En el vídeo se ve un cable que cruza por encima del camino de acceso.",
+          "where": "al frente, sobre el camino",
+          "at_s": 17,
+          "confidence": "medium",
+          "confidence_label": "seguridad media"
+        },
+        {
+          "category": "aircraft_condition",
+          "category_label": "Estado del dron",
+          "seen": "Se ven las cuatro hélices montadas; el vídeo no deja ver si alguna tiene marcas.",
+          "where": null,
+          "at_s": 23,
+          "confidence": "low",
+          "confidence_label": "poca seguridad"
+        }
+      ],
+      "proposals": [
+        {
+          "ref": "00000000-0000-4000-8000-000000000103",
+          "checklist_item_id": "00000000-0000-4000-8000-000000000103",
+          "label": "Punto de despegue fijado",
+          "state": "TODO",
+          "reason": "En el vídeo se ve el landing pad colocado sobre hierba corta."
+        },
+        {
+          "ref": "00000000-0000-4000-8000-000000000102",
+          "checklist_item_id": "00000000-0000-4000-8000-000000000102",
+          "label": "Hélices sin daños",
+          "state": "DONE",
+          "reason": "Se ven las hélices montadas, pero el vídeo no deja ver su estado: compruébalas en la mano."
+        }
+      ],
+      "withheld": 1,
+      "withheld_note": "Hemos retirado una frase de la lectura porque afirmaba más de lo que un vídeo puede decir.",
+      "nothing_flagged_note": null,
+      "disclaimer": "Es lo que se ve en el vídeo, leído por un modelo de IA. Una vuelta de 30 segundos desde un punto no lo ve todo: que algo no aparezca no significa que no exista. Las comprobaciones las decides tú.",
+      "proposals_title": "El vídeo puede ayudarte a comprobar",
+      "proposals_hint": "Márcala tú si lo has comprobado. El vídeo no marca nada.",
+      "read_at": "2026-10-01T15:16:40Z"
+    }
+  }
+}

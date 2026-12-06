@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[project]
+name = "aerset-domain"
+version = "0.1.0"
+description = "Aerset pure domain: enums, entities, permit engine, persistence models"
+requires-python = ">=3.15"
+# Every ceiling here is the next major ABOVE what is resolved today, so adding
+# them changed nothing in `uv.lock` — that is the point. An open `>=` is how
+# `pymupdf-layout` walked in (issue #138): nobody chose it, a resolution did.
+# A major bump should be somebody's decision, taken in a diff.
+dependencies = [
+    # v3 is announced and will break: this package IS the model layer.
+    "pydantic>=2.10,<3",
+    # `<2.1`, tighter than a major on purpose and the one exception to the rule
+    # above. 2.1 is the release that breaks the OpenTelemetry spans (audit #95),
+    # so the ceiling has to land below it, not below 3.0.
+    "sqlalchemy[asyncio]>=2.1,<2.2",
+    # Below 1.0, so a minor is its major. It owns the `Vector` column type that
+    # migration 0003 fixes at 1024 dimensions.
+    "pgvector>=0.3.6,<1",
+    # httpx2 and not httpx: the two must not coexist in our code
+    # (the owner, 2026-09-17). See apps/agent, which was born on it.
+    "httpx2>=2.13,<3",
+    "structlog>=24.4,<27",
+    # App Attest (carril C1 de `docs/decisiones/acceso-movil-dossier.md`). Las dos
+    # juntas y no `pyattest`, que hace lo mismo y arrastra cinco dependencias
+    # directas —`pyhanko_certvalidator`, `pyjwt`, `python-jose[cryptography]`— o
+    # sea cinco techos y cinco decisiones de licencia para verificar un CBOR;
+    # `python-jose` además no haría NADA aquí, porque App Attest no lleva ningún
+    # JWT. Ver la cabecera de `aerset_domain/app_attest.py`.
+    #
+    # `cryptography` ya resolvía a 50.0.0 como transitiva de `google-auth`, así
+    # que declararla no mueve `uv.lock`: lo que cambia es que deja de ser un
+    # accidente de otra dependencia. Apache-2.0 OR BSD-3-Clause.
+    "cryptography>=45,<51",
+    # El único paquete NUEVO de este carril. MIT, cero dependencias, y decodifica
+    # el objeto de atestación. Escribir nuestro propio lector de CBOR para una
+    # entrada que controla un atacante es la clase de cosa que acaba en un CVE.
+    "cbor2>=6.1,<7",
+    # GNSS satellites and DOP (issue #288). MIT, ZERO dependencies, and it ships
+    # abi3 wheels (so 3.14 on the arm64 laptop and the amd64/arm64 images needs no
+    # compiler). It is Brandon Rhodes's transcription of Vallado's reference SGP4/
+    # SDP4 — the model the GP elements CelesTrak publishes are FITTED to, so any
+    # other propagator would read those numbers wrong without an error. Writing
+    # our own would be transcribing a 2.000-line deep-space theory to save one
+    # MIT wheel. Below 3 because the major is its API. See `aerset_domain/gnss.py`.
+    "sgp4>=2.24,<3",
+    # Error reporting, ERRORS ONLY (see `aerset_domain/error_reporting.py`). Here
+    # and not in each app because all six Python services already depend on this
+    # package. MIT, and it brings only `certifi` and `urllib3`, both already in
+    # the resolution. Below 3 on purpose: 3.0 (2026-11-23) removes
+    # `send_default_pii` and `include_local_variables` in favour of
+    # `data_collection`, so the major is a change to what leaves the process and
+    # has to be somebody's decision, taken in a diff.
+    "sentry-sdk>=2.76,<3",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aerset_domain"]

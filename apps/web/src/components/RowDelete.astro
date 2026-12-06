@@ -1,0 +1,89 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * A delete that asks IN THE ROW, never with a browser `confirm()`.
+ *
+ * `DESIGN.md` forbids `confirm()`: in a list where every row carries the same
+ * button in the same place, Enter walks through it without reading it, and it
+ * looks like the operating system and not like the product (the owner, in pro,
+ * 2026-09-28: «una ui horrible de la default del SO»). It also needed an inline
+ * event handler, which the CSP can only allow with `'unsafe-hashes'`.
+ *
+ * The shape is the one `/studio/ajustes` already uses for members: the first
+ * click is a LINK to this same page with `?<param>=<id>` — a GET that deletes
+ * nothing and works with JavaScript off — and the row then shows the question,
+ * the destructive button, and «Cancelar» IN THE PLACE the first button was, so a
+ * second click by reflex lands on the way out and not on the deletion.
+ */
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import type { Locale } from '@/lib/i18n';
+import { rowDeleteFor } from '@/lib/i18n/messages';
+
+interface Props {
+  /** The row's id: which row is asking. */
+  id: string;
+  /** The hidden fields the POST carries (`intent`, the id under its own name…). */
+  fields: Record<string, string>;
+  /** The first button's text («Eliminar»). */
+  label: string;
+  /** The screen's own question, naming what goes («¿Eliminar localización?»). */
+  question: string;
+  /** The element the page scrolls back to, so the row stays in view. */
+  anchor: string;
+  locale: Locale;
+  /** The query parameter that says which row is asking. One per screen. */
+  param?: string;
+  /** Why the delete was REFUSED, for this row. Shown where the question was, and
+   *  the confirm button goes: the refusal (a location a shoot still uses, #…)
+   *  is an answer, not something to click through again. */
+  error?: string | null;
+}
+
+const { id, fields, label, question, anchor, locale, param = 'borrar', error = null } = Astro.props;
+const copy = rowDeleteFor(locale);
+
+const here = new URL(Astro.url);
+const asking = here.searchParams.get(param) === id;
+// Back to the same list, without the ask and without a stale `?ok=`.
+here.searchParams.delete(param);
+here.searchParams.delete('ok');
+const cancelHref = `${here.pathname}${here.search}#${anchor}`;
+here.searchParams.set(param, id);
+const askHref = `${here.pathname}${here.search}#${anchor}`;
+---
+
+{
+  error ? (
+    <div class="flex flex-wrap items-center gap-2" data-row-delete-refused>
+      <span class="max-w-[48ch] text-sm text-destructive" role="alert">
+        {error}
+      </span>
+      <a href={cancelHref} class={studioButtonVariants({ variant: 'row' })}>
+        {copy.understood}
+      </a>
+    </div>
+  ) : asking ? (
+    <form method="POST" class="flex flex-wrap items-center gap-2" data-row-delete>
+      {Object.entries(fields).map(([name, value]) => (
+        <input type="hidden" name={name} value={value} />
+      ))}
+      <span class="text-sm text-destructive" role="alert">
+        {question}
+      </span>
+      <button type="submit" class={studioButtonVariants({ variant: 'danger' })}>
+        {copy.confirm}
+      </button>
+      <a href={cancelHref} class={studioButtonVariants({ variant: 'row' })}>
+        {copy.cancel}
+      </a>
+    </form>
+  ) : (
+    <a
+      href={askHref}
+      data-astro-prefetch="false"
+      class={studioButtonVariants({ variant: 'rowDanger' })}
+    >
+      {label}
+    </a>
+  )
+}

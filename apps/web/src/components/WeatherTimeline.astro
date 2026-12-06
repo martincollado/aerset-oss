@@ -1,0 +1,194 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatDecimals } from '@numbers';
+/**
+ * The shoot's hours as a picture (issue #312).
+ *
+ * «Son solo números… no tener un máster para ver el rodaje» (the owner, on the
+ * Ucieda shoot, 2026-09-28). One column per hour of the strip, and the reading
+ * goes top to bottom without a single figure having to be compared:
+ *
+ *   - the engine's `worst` for the hour as a SHAPE, not only a colour — a filled
+ *     square where a threshold's limit is crossed, an outlined triangle where it
+ *     is to watch, a dot where nothing crossed (never a green tick: nothing here
+ *     may say the flight is safe, #223);
+ *   - the sky of that hour (WMO code), the wind as an arrow that points where it
+ *     goes with its speed and gusts under it, the chance of rain, and the
+ *     visibility only when it is short enough to matter;
+ *   - the light along the bottom: night hours are shaded, and the hours the sun
+ *     rises and sets in are marked.
+ *
+ * And above it ONE sentence that names the factors and their hours, composed by
+ * `lib/weather-timeline.ts` from what the API already judged. Nothing is judged
+ * here; the numbers stay one click away for whoever wants them.
+ */
+import WeatherIcon from '@/components/WeatherIcon.astro';
+import type { ForecastHour } from '@/lib/api';
+import type { Locale } from '@/lib/i18n';
+import type { WeatherMessages } from '@/lib/i18n/messages';
+import { arrowRotation, factorRanges, rangeText } from '@/lib/weather-timeline';
+
+interface Props {
+  hours: ForecastHour[];
+  copy: WeatherMessages;
+  locale?: Locale;
+  sunrise?: string | null;
+  sunset?: string | null;
+}
+
+const { hours, copy, locale = 'es', sunrise = null, sunset = null } = Astro.props;
+const t = copy.timeline;
+
+const ranges = factorRanges(hours);
+const n = (v: number | null, digits = 0) => formatDecimals(v, digits, '—', locale);
+/** The day in plain words, whatever the verdict: what a person would say. */
+const max = (vs: (number | null)[]) => {
+  const ok = vs.filter((v): v is number => v != null);
+  return ok.length ? Math.max(...ok) : null;
+};
+const min = (vs: (number | null)[]) => {
+  const ok = vs.filter((v): v is number => v != null);
+  return ok.length ? Math.min(...ok) : null;
+};
+const windMax = max(hours.map((h) => h.wind_ms));
+const gustMax = max(hours.map((h) => h.gusts_ms));
+const rainMin = min(hours.map((h) => h.precipitation_probability));
+const rainMax = max(hours.map((h) => h.precipitation_probability));
+const conditions = [
+  windMax != null
+    ? `${t.windUpTo} ${n(windMax)} m/s${gustMax != null ? ` (${t.gustsWord} ${n(gustMax)})` : ''}`
+    : null,
+  rainMax != null
+    ? `${t.rainChance} ${rainMin === rainMax ? rainMax : `${rainMin}–${rainMax}`} %`
+    : null,
+].filter(Boolean);
+const flagged = ranges.map(
+  (r) =>
+    `${copy.factors[r.factor as keyof typeof copy.factors] ?? r.factor} ${r.stop ? t.aboveLimit : t.toWatch} ${r.ranges
+      .map((range) => rangeText(range, t))
+      .join(', ')}`,
+);
+const conditionsText = conditions.length > 0 ? `${conditions.join(' · ')}.` : null;
+// The verdict above already says whether anything crossed; the sentence adds
+// what the hours ARE, and names the factors and their hours when some crossed.
+const summary = flagged.length > 0 ? `${flagged.join(' · ')}.` : (conditionsText ?? t.summaryClear);
+const detail = flagged.length > 0 ? conditionsText : null;
+const worstOverall = ranges.some((r) => r.stop) ? 'STOP' : ranges.length > 0 ? 'CAUTION' : null;
+
+const hourOf = (hhmm: string | null) => (hhmm ? hhmm.slice(0, 2) : null);
+const sunriseHour = hourOf(sunrise);
+const sunsetHour = hourOf(sunset);
+/** Visibility is drawn only below this: above it, it is not what limits a flight. */
+const SHORT_VISIBILITY_M = 5000;
+const anyShortVisibility = hours.some(
+  (h) => h.visibility_m != null && h.visibility_m < SHORT_VISIBILITY_M,
+);
+const anyLightMark = hours.some(
+  (h) =>
+    h.daylight === false || h.hour.slice(0, 2) === sunriseHour || h.hour.slice(0, 2) === sunsetHour,
+);
+---
+
+<div class="weather-timeline" data-weather-timeline>
+  <p
+    class={`border-l-2 pl-3 text-base ${
+      worstOverall === 'STOP'
+        ? 'border-destructive text-foreground'
+        : worstOverall === 'CAUTION'
+          ? 'border-warn text-foreground'
+          : 'border-input text-muted-foreground'
+    }`}
+    data-summary
+  >
+    {summary}
+    {detail && <span class="mt-1 block text-sm text-muted-foreground">{detail}</span>}
+  </p>
+
+  <div class="mt-4 overflow-x-auto pb-1">
+    <ol class="flex min-w-full gap-px overflow-hidden rounded-md border border-border bg-border" aria-label={t.label}>
+      {
+        hours.map((h) => {
+          const rotation = arrowRotation(h.wind_direction_deg);
+          const night = h.daylight === false;
+          const shortVisibility = h.visibility_m != null && h.visibility_m < SHORT_VISIBILITY_M;
+          const hh = h.hour.slice(0, 2);
+          return (
+            <li
+              class={`flex min-w-16 flex-1 flex-col items-center gap-2 px-1 py-3 text-center ${night ? 'bg-muted' : 'bg-card'}`}
+              data-worst={h.worst ?? undefined}
+            >
+              <span class="font-mono text-xs text-foreground tabular-nums">{h.hour}</span>
+              {/* The state as a SHAPE, and its words for whoever does not see it. */}
+              {h.worst === 'STOP' ? (
+                <span class="block size-3 bg-destructive" title={copy.hour.stop}>
+                  <span class="sr-only">{copy.hour.stop}</span>
+                </span>
+              ) : h.worst === 'CAUTION' ? (
+                <svg viewBox="0 0 12 12" class="size-3 text-warn" aria-label={copy.hour.caution} role="img">
+                  <path d="M6 1 11 11H1Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+                </svg>
+              ) : (
+                <span class="block size-1.5 rounded-full bg-muted-foreground/60" aria-hidden="true" />
+              )}
+              <span class="flex h-7 items-center text-foreground">
+                {night && h.weather_code != null && h.weather_code <= 2 ? (
+                  <WeatherIcon glyph="night" size={24} labels={copy.sky} />
+                ) : (
+                  <WeatherIcon code={h.weather_code} size={24} labels={copy.sky} />
+                )}
+              </span>
+              <span
+                class={`flex flex-col items-center font-mono text-xs tabular-nums ${
+                  h.stop_factors.includes('WIND') || h.stop_factors.includes('GUSTS')
+                    ? 'text-destructive'
+                    : h.factors.includes('WIND') || h.factors.includes('GUSTS')
+                      ? 'text-foreground'
+                      : 'text-muted-foreground'
+                }`}
+              >
+                {rotation != null ? (
+                  <svg viewBox="0 0 16 16" class="size-5" style={`transform: rotate(${rotation}deg)`} aria-hidden="true">
+                    <path d="M8 2v11M4 9l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                ) : (
+                  <span class="size-5" />
+                )}
+                <span class="mt-0.5 text-sm">{n(h.wind_ms)}</span>
+                <span class="text-[10px] text-muted-foreground">{t.gustsShort} {n(h.gusts_ms)}</span>
+              </span>
+              <span
+                class={`flex items-center gap-0.5 font-mono text-xs tabular-nums ${
+                  h.factors.includes('RAIN') ? 'text-foreground' : 'text-muted-foreground'
+                }`}
+              >
+                <WeatherIcon factor="RAIN" size={12} labels={copy.sky} />
+                {h.precipitation_probability == null ? '—' : `${h.precipitation_probability}%`}
+              </span>
+              {shortVisibility ? (
+                <span class="flex items-center gap-0.5 font-mono text-xs text-foreground tabular-nums">
+                  <WeatherIcon factor="VISIBILITY" size={12} labels={copy.sky} />
+                  {formatDecimals((h.visibility_m ?? 0) / 1000, 1, '—', locale)}
+                </span>
+              ) : anyShortVisibility ? (
+                <span class="h-4" aria-hidden="true" />
+              ) : null}
+              {anyLightMark && <span class="h-4 font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
+                {hh === sunriseHour ? `↑ ${sunrise}` : hh === sunsetHour ? `↓ ${sunset}` : night ? t.night : ''}
+              </span>}
+            </li>
+          );
+        })
+      }
+    </ol>
+  </div>
+
+  <p class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] uppercase tracking-[0.08em] text-muted-foreground">
+    <span class="flex items-center gap-1.5"><span class="block size-2.5 bg-destructive" />{t.legendStop}</span>
+    <span class="flex items-center gap-1.5">
+      <svg viewBox="0 0 12 12" class="size-2.5 text-warn" aria-hidden="true"><path d="M6 1 11 11H1Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /></svg>
+      {t.legendCaution}
+    </span>
+    <span class="flex items-center gap-1.5"><span class="block size-1.5 rounded-full bg-muted-foreground/60" />{t.legendNone}</span>
+    <span>{t.legendWind}</span>
+  </p>
+</div>

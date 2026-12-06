@@ -1,0 +1,1049 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * «SITIO Y ESPACIO AÉREO» of one shoot (#338): where it flies and what is
+ * published over that point.
+ *
+ * The owner's list for this screen: UAS zones, infrastructures, buildings, A3,
+ * protected areas and the 3D view. The airspace half of `operaciones` came here
+ * WHOLE and word for word (F4 of the redesign had put it there, beside the
+ * filings): the map with its zones, the operation's height and slot, NOTAM,
+ * obstacles, the aerodromes' frequencies and VOLMET — every fail-closed sentence
+ * and every attribution with it. From the record came the zones the location's
+ * AREAS cross (wave 65c) and the mobile coverage (#305). The buildings (#280,
+ * #286) and the 3D view (#292) keep their own pages, because each asks a third
+ * party that takes seconds, and they are steps of THIS screen: the rail keeps
+ * «Sitio y espacio aéreo» in ink while they are open.
+ *
+ * `// 02 · La operación` stays stuck to the map, the decision #100 measured:
+ * the height and the slot are what decide whether a zone reaches you and which
+ * NOTAM comes in. The MIR half of that card (the coordinates in DMS and the
+ * form's link) is paperwork and went to «Trámites».
+ *
+ * Its numerals are identities: a section that is not painted leaves its gap
+ * (DESIGN.md, #100).
+ */
+import { formatDecimals, formatNumber } from '@numbers';
+import Kicker from '@/components/Kicker.astro';
+import LocationMap from '@/components/LocationMap.astro';
+import ShootConnectivity from '@/components/shoot/ShootConnectivity.astro';
+import ShootHeader from '@/components/shoot/ShootHeader.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import {
+  type AerodromeLookup,
+  type AirspaceLookup,
+  api,
+  type Location,
+  type Shoot,
+  type VolmetLookup,
+} from '@/lib/api';
+import {
+  errorMessage,
+  num,
+  optionsIn,
+  optStr,
+  type Submitted,
+  str,
+  submittedValues,
+} from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+import { knownNeeds, knownObserved } from '@/lib/mobile-coverage';
+import { backToShootList, shootName } from '@/lib/shoots';
+
+const token = Astro.locals.session.token;
+/** In what convention this person writes numbers (#226, migration 0096): both
+ *  halves of the journey, `num()` in and `formatNumber()` out. */
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioOperations');
+const shootCopy = copyFor(locale, 'studioShoot');
+const { id = '' } = Astro.params;
+const here = `/studio/rodajes/${id}/sitio`;
+let error: string | null = null;
+let failed: string | null = null;
+let submitted: Submitted | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const intent = str(fd, 'intent');
+  try {
+    if (intent === 'details') {
+      // The shoot PATCH replaces the whole resource, so resend the current
+      // values and override only the operation fields this form edits —
+      // the OPERATOR included, which the old form forgot and reset (#338).
+      const current = await api.get<Shoot>(`/v1/shoots/${id}`, token);
+      await api.patch(
+        `/v1/shoots/${id}`,
+        {
+          project_id: current.project_id,
+          location_id: current.location_id,
+          scheduled_date: current.scheduled_date,
+          is_night: current.is_night,
+          status: current.status,
+          notes: current.notes,
+          operator_id: current.operator_id,
+          start_time: optStr(fd, 'start_time'),
+          end_time: optStr(fd, 'end_time'),
+          max_height_m: num(fd, 'max_height_m', {
+            // The FIELD's own label: it is what the unreadable-number message
+            // names.
+            label: copy.operation.maxHeightLabel,
+            integer: true,
+            min: 0,
+            max: 500,
+            locale,
+          }),
+          operation_type: optStr(fd, 'operation_type'),
+        },
+        token,
+      );
+      return Astro.redirect(`${here}?ok=saved`);
+    }
+    if (intent === 'connectivity') {
+      // Its own PUT, never the shoot's PATCH (#305): the three fields travel
+      // together, so this form cannot erase what it does not show.
+      await api.put(
+        `/v1/shoots/${id}/connectivity`,
+        {
+          needs: knownNeeds(fd.getAll('needs').map(String)),
+          observed: knownObserved(str(fd, 'mobile_coverage_observed')),
+          note: optStr(fd, 'note'),
+        },
+        token,
+      );
+      return Astro.redirect(`${here}?ok=saved#cobertura`);
+    }
+    return Astro.redirect(here);
+  } catch (e) {
+    error = errorMessage(e, locale);
+    failed = intent;
+    submitted = submittedValues(fd);
+  }
+}
+
+let shoot: Shoot;
+try {
+  shoot = await api.get<Shoot>(`/v1/shoots/${id}`, token);
+} catch (e) {
+  // Failing to OPEN a shoot is not a deletion. See `backToShootList`.
+  return Astro.redirect(backToShootList(e, locale));
+}
+
+const location = await api
+  .get<Location>(`/v1/locations/${shoot.location_id}`, token)
+  .catch(() => null);
+const coords =
+  location != null && location.lat != null && location.lon != null
+    ? { lat: location.lat, lon: location.lon }
+    : null;
+
+// ENAIRE publishes obstacle types in English. Translated for display only, and
+// anything unmapped falls through verbatim rather than being hidden or lumped
+// into "otro" — an unrecognised obstacle is still an obstacle. The table lives
+// in the catalogue (`copy.obstacleKinds`) because it IS a translation: the
+// English side of it is ENAIRE's own wording, which is the one case in this
+// screen where the second locale is the source and not the copy.
+
+// ENAIRE zones and NOTAM over the point, fetched LIVE: the zones follow a 28-day
+// AIRAC cycle and NOTAMs change daily, so a cached copy is a copy that lies.
+// The shoot's own hours and height go with the query: a NOTAM active 0800-2100
+// UTC and capped at 120 m is not this flight's problem at 23:30 or at 150 m,
+// and a list nobody finishes reading is the failure mode of this whole section.
+const airspaceQuery = coords
+  ? new URLSearchParams({
+      lat: String(coords.lat),
+      lon: String(coords.lon),
+      date: shoot.scheduled_date,
+      // Outlines, so the map can draw the zones instead of only naming them.
+      // Costs a few hundred vertices per zone; worth it exactly here, where a
+      // map is on screen next to the list.
+      geometry: 'true',
+      ...(shoot.max_height_m ? { height_m: String(shoot.max_height_m) } : {}),
+      ...(shoot.start_time ? { start: shoot.start_time.slice(0, 5) } : {}),
+      ...(shoot.end_time ? { end: shoot.end_time.slice(0, 5) } : {}),
+    })
+  : null;
+// Airfields near the point. Local reference data (public domain), so unlike the
+// ENAIRE lookups it does not depend on an external service being up — an empty
+// list here really does mean "none nearby".
+const aerodromes = coords
+  ? await api
+      .get<AerodromeLookup>(
+        `/v1/geo/aerodromes?lat=${coords.lat}&lon=${coords.lon}&radius_km=40`,
+        token,
+      )
+      .catch(() => null)
+  : null;
+
+// Where the aeronautical weather bulletin is on the air (the dossier's §4). A
+// THIRD provenance and therefore its own response: neither the airfield's stored
+// table nor ENAIRE's live contact frequency, but a national en-route broadcast
+// transcribed by hand from the AIP. It reads no database and calls no third
+// party —six rows curated in code— so it cannot fail the way the two lookups
+// above can; the `catch` is there for the same reason theirs is, and null here
+// means «we could not ask», never «there is none».
+const volmet = coords
+  ? await api
+      .get<VolmetLookup>(`/v1/geo/volmet?lat=${coords.lat}&lon=${coords.lon}`, token)
+      .catch(() => null)
+  : null;
+
+const airspace = airspaceQuery
+  ? await api.get<AirspaceLookup>(`/v1/geo/airspace?${airspaceQuery}`, token).catch(() => null)
+  : null;
+// Nothing is dropped. `applies` splits the list in two and the second half
+// stays reachable, counted, with the reason it was set aside — the operator has
+// to be able to disagree with us on data like this.
+const activeNotams = (airspace?.notams ?? []).filter((n) => n.applies);
+const setAsideNotams = (airspace?.notams ?? []).filter((n) => !n.applies);
+// A NOTAM whose schedule or floor we could not read is on the list precisely
+// because we could not read it. Saying so is the difference between a filter
+// the operator can trust and one they have to second-guess.
+const unboundedNotams = activeNotams.filter((n) => n.notes.length > 0).length;
+const notamBand = (n: (typeof activeNotams)[number]) =>
+  [n.lower_text, n.upper_text].filter(Boolean).join(' – ');
+
+// The form wants HH:MM; the API returns HH:MM:SS.
+const hhmm = (t: string | null) => (t ? t.slice(0, 5) : '');
+
+const enaireUrl = 'https://drones.enaire.es/';
+
+/* What can really be painted of the airspace, narrowed ONCE.
+ *
+ * `airspace` is null if there are no coordinates and carries `available: false`
+ * if the lookup broke. Both things mean «no tenemos nada que dibujar», which is
+ * **not** «no hay nada» — hence the full-width notice in the grid. Narrowing it
+ * here is what leaves the template without a single `!`: a non-null assertion
+ * repeated ten times is ten places where somebody can get it wrong about which
+ * of the two cases they are looking at.
+ */
+const aire = airspace?.available ? airspace : null;
+
+/* The counters of the status strip. They come from what is already computed
+ * above: the strip queries nothing, it SUMS UP. A counter computed on its own
+ * could disagree with the card underneath. */
+const zonasAfectan = (aire?.zones ?? []).filter((z) => z.applies_at_height === true).length;
+// Undecidable is counted apart and said as «comprobar», never «no te afecta».
+const zonesToCheck = (aire?.zones ?? []).filter((z) => z.applies_at_height == null).length;
+
+const hasNotams = (aire?.notams.length ?? 0) > 0;
+const hasObstacles = aire?.obstacles.available ?? false;
+const hasAerodromes = (aerodromes?.aerodromes.length ?? 0) > 0;
+
+/* The width of a card is computed from what REALLY gets painted.
+ *
+ * It is the same discipline as `DESIGN.md`'s `gap-px` anti-pattern taken one
+ * step earlier: if the number of cells is decided by the data, the geometry
+ * cannot be written in stone. There would be no grey gaps here —the hairline
+ * goes on the card— but there would be a lone card half way across a row when
+ * its partner does not exist, which with a single element is exactly what issue
+ * #73 describes. A card with no partner takes the whole row.
+ */
+/* And the split WITHIN a row is decided by the shape of the data, not symmetry.
+ * Measured with the two pairs at 50%: the NOTAM gave 1.061 px against the 439
+ * of the obstacles one, that is, 620 px of air under the short one. A NOTAM is
+ * free text and gets shorter as it widens; a list of obstacles is figures and
+ * stands being narrow. At 4-2 the difference halves with nothing trimmed. Same
+ * with the frequencies, which are tables, against VOLMET, a figure — that pair
+ * used to be the frequencies against the assistant, and it changed when the
+ * third frequency card arrived; see below. */
+const parNotamObstaculos = hasNotams && hasObstacles;
+const spanNotam = parNotamObstaculos
+  ? 'md:col-span-2 xl:col-span-4'
+  : 'md:col-span-2 xl:col-span-6';
+const spanObstaculos = parNotamObstaculos
+  ? 'md:col-span-2 xl:col-span-2'
+  : 'md:col-span-2 xl:col-span-6';
+/* The frequencies row, and what it pairs with CHANGED when VOLMET arrived.
+ *
+ * It used to be «the frequencies, which are tables, against the assistant, a
+ * button» at 4-2. The tables are still tables, but their partner now is the
+ * OTHER frequency card, which is the better pairing on the same argument the
+ * comment above makes about NOTAM and obstacles: VOLMET is one figure, a call
+ * sign and a folded list, i.e. figures, and figures stand being narrow. So the
+ * row is «aerodromes 4 · VOLMET 2» and the assistant —one paragraph and one
+ * button— takes a full row of its own instead of a quarter of that one.
+ *
+ * Both are conditional, so neither width can be written in stone: a card with no
+ * partner takes the whole row, which is the rule this block already applied to
+ * the pair above. */
+const hasVolmet = volmet != null;
+const spanAerodromos = hasVolmet ? 'md:col-span-2 xl:col-span-4' : 'md:col-span-2 xl:col-span-6';
+const spanVolmet = hasAerodromes ? 'md:col-span-2 xl:col-span-2' : 'md:col-span-2 xl:col-span-6';
+
+/* One card of the grid. Its own hairline on each: the `gap-px bg-border` trick
+ * paints grey every gap no card takes up, and here the number of cards is
+ * decided by ENAIRE and by the shoot's data. See
+ * `DESIGN.md`.
+ *
+ * Padding drops to `p-4` on mobile: stacked at 375 px the twelve cards are
+ * twelve full widths, so every pixel of padding is paid for twice and on the
+ * screen with the least height. */
+
+/* One card of the grid, its own hairline on each (DESIGN.md: the number of
+ * cards is decided by ENAIRE and by the shoot's data). */
+const TILE = 'border border-border bg-card p-4 sm:p-5';
+
+/* What the shoot INHERITS from its location (wave 65c): the zones its AREAS
+ * cross, served inside the shoot payload. `null` is «the crossing could not be
+ * made», never «nothing». */
+const zone = shoot.zone_of_operation;
+const bandLabel = (band: string): string =>
+  band === 'edge'
+    ? shootCopy.location.zonesEdge
+    : band === 'whole'
+      ? shootCopy.location.zonesWhole
+      : shootCopy.location.zonesPartial;
+const site = shootCopy.site;
+const connectivityOpen = Astro.url.searchParams.has('conectividad') || failed === 'connectivity';
+const name = shootName(shoot);
+---
+
+<Studio title={`${name} · ${copy.map.label}`} section="rodajes" shoot={{ id: shoot.id, name, screen: 'sitio' }}>
+  <ShootHeader shoot={shoot} screen="sitio" />
+  <p class="mt-6 max-w-[75ch] text-sm text-muted-foreground">{site.lead}</p>
+
+  {/* The status strip — its airspace half (#338; the filings' half is on «Trámites»).
+      The side bar was made sticky back in the day so it would not be lost on
+      the way down, and measured on 2026-08-12 it had long since stopped fixing
+      anything: `position: sticky` on an element taller than its container has
+      no travel. What really had to be kept in view on the way down was not a
+      whole column, it was the VERDICT — how many impediments, how many expired
+      deadlines, how many zones reach you and with what height and what window
+      all of that was computed. That fits on one line, and one line really can
+      be pinned. It queries nothing: it sums up what is already computed.
+
+      Measured at 375 px, the long wording took 160 px of 812, that is, 20% of
+      the screen where it is needed most, so the sentence gets shorter and the
+      `ml-auto` only comes in from `sm` up: on a phone the height and the window
+      flow on the same line instead of forcing one of their own. What is NOT
+      done is hiding chips on mobile — what is lost from view on the way down is
+      exactly what this exists to keep. */}
+  <div
+    class="sticky top-0 z-20 -mx-6 mt-6 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-border bg-background/95 px-6 py-2.5 backdrop-blur"
+  >
+    {
+      /* With no height set, ENAIRE returns `applies_at_height: true` on ALL
+         the zones —the conservative default—, so counting them here as «te
+         alcanzan» was asserting what the card next door refuses to assert
+         («fija la altura para saber si te afecta»). Seen by opening a
+         freshly created shoot: the strip said «4 zonas te alcanzan» three
+         centimetres above four «no lo sabemos». A summary cannot know more
+         than what it summarises. */
+      aire && (
+        <span class="text-meta text-muted-foreground">
+          {shoot.max_height_m == null
+            ? `${aire.zones.length} ${copy.strip.zonesSetHeight}`
+            : zonasAfectan > 0
+              ? `${zonasAfectan} ${copy.strip.zonesReach}`
+              : copy.strip.noZoneAtYourHeight}
+          {shoot.max_height_m != null &&
+            zonesToCheck > 0 &&
+            ` · ${zonesToCheck} ${copy.strip.zonesToCheck}`}
+        </span>
+      )
+    }
+    {/* «0 NOTAM» read as «no hay ninguno» when what happens is that all seven
+        fall outside the date. The denominator says so. */}
+    {aire && aire.notams.length > 0 && (
+      <span class="text-meta text-muted-foreground">
+        {activeNotams.length} {copy.strip.outOf} {aire.notams.length} NOTAM
+      </span>
+    )}
+    {/* The height and the window everything above was filtered with. Without
+        them the verdicts above are worth less, and saying it here is what stops
+        them being read as if they were bounded. */}
+    <span class="text-meta text-foreground sm:ml-auto">
+      {shoot.max_height_m != null ? `${shoot.max_height_m} m` : copy.strip.noHeight}
+      {' · '}
+      {shoot.start_time ? `${hhmm(shoot.start_time)}–${hhmm(shoot.end_time)}` : copy.strip.noWindow}
+    </span>
+  </div>
+
+  {error && failed !== 'connectivity' && <p class="mt-6 border border-destructive p-3 font-mono text-sm text-destructive">{error}</p>}
+
+  {/* The grid.
+      `gap-4` with the hairline on EACH card, never `gap-px bg-border`: the
+      number of cards is decided by ENAIRE (zones, NOTAM, obstacles) and by the
+      shoot's data, so every gap no card took up would come out grey. It is the
+      anti-pattern that has already bitten twice (`DESIGN.md`), and a bento grid
+      with conditional cards is the worst case: the gap is not half a row, it
+      can be a whole row.
+      `items-start`: the cards measure what their content measures. Stretching
+      them to the row's height would force a scroll inside the card, and a list
+      of NOTAM silently cut short is exactly the failure this screen cannot
+      afford.
+      No `grid-flow-dense`: the DOM order is the stacked order on mobile, and
+      that order is a safety decision. */}
+  <div class="mt-10 grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-6">
+    {
+      /* Fail-closed. If ENAIRE does not answer, the zone, NOTAM and obstacle
+         cards are not painted — and their absence would read as «aquí no hay
+         nada», which is exactly the opposite of what happened. It is said full
+         width and where they would be. */
+      coords && !airspace?.available && (
+        <p class="col-span-full border border-destructive p-4 font-mono text-sm uppercase text-destructive">
+          {copy.airspaceUnavailable}
+        </p>
+      )
+    }
+
+    {/* // 01 · The map and its zones. The biggest piece of the first row
+        because it is the safety function: it is how one sees whether the point
+        falls inside a UAS zone and which way out of it. The list of zones goes
+        INSIDE the map's card —it is its legend—, not in a section 1.200 px away. */}
+    <section class={`${TILE} md:col-span-2 xl:col-span-4`}>
+      <Kicker n="01" label={`${copy.map.label} · ${shoot.location_name}`} />
+      <div class="mt-4">
+        {
+          coords ? (
+            <LocationMap
+              lat={coords.lat}
+              lon={coords.lon}
+              name={shoot.location_name}
+              zones={aire?.zones ?? []}
+              locale={locale}
+              heightM={shoot.max_height_m}
+              trafficShootId={shoot.id}
+            />
+          ) : (
+            <p class="border border-border p-4 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+              {copy.map.noCoordinates}{' '}
+              <a href="/studio/localizaciones" class="text-foreground">
+                {copy.map.noCoordinatesLinkLabel}
+              </a>
+            </p>
+          )
+        }
+      </div>
+
+      {
+        !coords ? (
+          <p class="mt-4 text-sm text-muted-foreground">
+            {copy.map.addCoordinates}
+          </p>
+        ) : airspace?.available ? (
+          <>
+            {airspace.zones.length === 0 ? (
+              /* "No consta" and not "no hay": what we know is what ENAIRE
+                 answered for this point, not what is in the air. The second
+                 sentence is what stops the first being read as permission —
+                 the same one the obstacles card already carries, and for the
+                 same reason (issue #223). */
+              <p class="mt-4 text-sm text-muted-foreground">
+                {copy.map.noneOnRecordBefore}{' '}
+                <strong>{copy.map.noneOnRecordStrong}</strong>{copy.map.noneOnRecordAfter}
+              </p>
+            ) : (
+              <ul class="mt-5 grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-3" data-allow-partial-row="a list of the zones over the point: how many is the data">
+                {airspace.zones.map((z) => (
+                  <li class="border-l-2 border-border pl-3">
+                    <div class="flex flex-wrap items-baseline gap-2">
+                      <span class="font-mono text-sm text-foreground">{z.identifier}</span>
+                      <span class="font-mono text-xs uppercase text-muted-foreground">{z.kind}</span>
+                    </div>
+                    {/* The zone's ceiling and floor is the number compared with
+                        the shoot's height, so it is read with no alpha: with
+                        `/70` that is 2,71:1 at 12 px (`DESIGN.md`). */}
+                    {/* Each limit with ITS OWN reference (#292): an ATZ runs
+                        from 60 m AGL to 1.372 m AMSL, and one reference for the
+                        pair was wrong half the time. Metres: the API converts the
+                        zones ENAIRE publishes in feet. */}
+                    <p class="mt-1 font-mono text-xs text-muted-foreground">
+                      {z.lower} m {z.lower_reference} – {z.upper} m {z.upper_reference}
+                    </p>
+                    {/* Undecidable is shown as "check", never as clear. */}
+                    <p
+                      class={`mt-1 text-sm ${
+                        z.applies_at_height === false ? 'text-muted-foreground' : 'text-foreground'
+                      }`}
+                    >
+                      {shoot.max_height_m == null
+                        ? copy.map.setTheHeight
+                        : z.applies_at_height === true
+                          ? `${copy.map.reachesYouAt} ${shoot.max_height_m} m`
+                          : z.applies_at_height === false
+                            ? `${copy.map.doesNotReachYouAt} ${shoot.max_height_m} m`
+                            : copy.map.amslCheckIt}
+                    </p>
+                    {/* One tap to call or write. Coordinating a flight above
+                        the zone floor means contacting this authority, so the
+                        number is the action, not a string to copy by hand.
+                        Absent on most zones — then nothing is drawn at all. */}
+                    {z.contact && (
+                      <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                        {z.contact.phones.map((tel) => (
+                          <a class="btn-row" href={`tel:${tel.replace(/[^+\d]/g, '')}`} rel="nofollow">
+                            {tel}
+                          </a>
+                        ))}
+                        {z.contact.emails.map((mail) => (
+                          // An address is one unbroken word and `.btn-row` does not
+                          // wrap: without these three a long AENA mailbox ran into
+                          // the next zone's column.
+                          <a
+                            class="btn-row max-w-full whitespace-normal break-all text-left"
+                            href={`mailto:${mail}`}
+                            rel="nofollow"
+                          >
+                            {mail}
+                          </a>
+                        ))}
+                        {z.contact.url && (
+                          <a
+                            class="btn-row"
+                            href={z.contact.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            {copy.map.conditions}
+                          </a>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {/* AMSL floors are judged against this number, so it is shown
+                rather than hidden: it comes off a 90 m grid and the operator
+                is the one who can tell it is wrong for their spot. Only drawn
+                when a zone actually needed it. */}
+            {airspace.terrain_elevation_m != null &&
+              airspace.zones.some((z) => (z.lower_reference ?? '').toUpperCase() !== 'AGL') && (
+                <p class="mt-4 text-sm text-muted-foreground">
+                  {copy.map.terrainBefore}{' '}
+                  <span class="font-mono text-sm text-foreground"
+                    >{Math.round(airspace.terrain_elevation_m)} m</span
+                  >{copy.map.terrainAfter}
+                </p>
+              )}
+
+            {/* The attribution travels with ITS datum. The airspace has been
+                split into three cards and each one can be read alone, so each
+                one says where it comes from. */}
+            <p class="mt-4 text-meta-2xs text-muted-foreground">{airspace.attribution}</p>
+          </>
+        ) : null
+      }
+
+      <a href={enaireUrl} target="_blank" rel="noopener" class="btn-line mt-4 inline-block">
+        {copy.map.openEnaire}
+        {/* The glyph is markup and not catalogue: an `↗` inside `es.ts` gets
+            read out loud at the end of the label. DESIGN.md (f). */}
+        <span aria-hidden="true">↗</span>
+      </a>
+    </section>
+
+    {/* // 02 · La operación. Stuck to the map ON PURPOSE: the maximum height
+        and the time window are what decide whether a zone reaches you and which
+        NOTAM comes in, and they were 2.528 px from their own verdicts. It is
+        the same form as before, moved: the fields and the autonomous
+        community. The MIR half (DMS and the form's link) is «Trámites»' (#338). */}
+    <section class={`${TILE} md:col-span-2 xl:col-span-2`}>
+      <Kicker n="02" label={copy.operation.label} />
+      <p class="mt-3 text-sm text-muted-foreground">
+        {copy.operation.lead}
+      </p>
+
+      <form method="POST" class="mt-5 space-y-4 border-t border-border pt-5">
+        <input type="hidden" name="intent" value="details" />
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="start_time">{copy.operation.startTimeLabel}</label>
+            <input id="start_time" name="start_time" type="time" value={hhmm(shoot.start_time)} />
+          </div>
+          <div>
+            <label for="end_time">{copy.operation.endTimeLabel}</label>
+            <input id="end_time" name="end_time" type="time" value={hhmm(shoot.end_time)} />
+          </div>
+        </div>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label for="max_height_m">{copy.operation.maxHeightLabel}</label>
+            <input
+              id="max_height_m"
+              name="max_height_m"
+              type="text"
+              inputmode="numeric"
+              value={formatNumber(shoot.max_height_m, locale)}
+            />
+          </div>
+          <div>
+            <label for="operation_type">{copy.operation.kindLabel}</label>
+            <select id="operation_type" name="operation_type">
+              <option value="">—</option>
+              {optionsIn('operationTypes', locale).map(([v, l]) => (
+                <option value={v} selected={shoot.operation_type === v}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <p class="font-mono text-xs text-muted-foreground">
+          {copy.operation.regionLabel}{' '}
+          {location?.region ? (
+            <span class="text-muted-foreground">{location.region}</span>
+          ) : (
+            <a href="/studio/localizaciones" class="text-foreground">
+              {copy.operation.regionLinkLabel}
+            </a>
+          )}
+        </p>
+        <button type="submit" class="btn-line w-full">{copy.operation.save}</button>
+      </form>
+
+    </section>
+
+    {/* // 03 · NOTAM. On the row below the time window that filters them: the
+        issue names that pair literally, and it was 1.790 px away. */}
+    {
+      aire &&
+      aire.notams.length > 0 && (
+        <section id="notam" class={`${TILE} ${spanNotam} scroll-mt-24`}>
+          <Kicker n="03" label="NOTAM" />
+          <p class="mt-3 text-meta text-muted-foreground">
+            {activeNotams.length} {copy.notam.outOf} {aire.notams.length} {copy.notam.canReach}
+          </p>
+          <p class="mt-3 text-sm text-muted-foreground">
+            {copy.notam.lead}
+            {!shoot.start_time && copy.notam.noTimes}
+            {shoot.max_height_m == null && copy.notam.noHeight}
+          </p>
+
+          {activeNotams.length === 0 ? (
+            <p class="mt-3 text-sm text-muted-foreground">
+              {copy.notam.noneInside}
+            </p>
+          ) : (
+            <ul class="mt-4 space-y-3">
+              {activeNotams.map((n) => (
+                <li class="border-l-2 border-border pl-3">
+                  <span class="font-mono text-sm text-foreground">{n.notam_id}</span>
+                  <p class="mt-1 font-mono text-xs text-muted-foreground">
+                    {n.valid_from} → {n.valid_to} UTC
+                    {n.daily_schedule && ` · ${n.daily_schedule}`}
+                    {notamBand(n) && ` · ${notamBand(n)}`}
+                  </p>
+                  {/* Undecidable is said out loud, never smoothed over. */}
+                  {n.notes.map((note) => (
+                    <p class="mt-1 font-mono text-xs text-destructive">{note}</p>
+                  ))}
+                  {n.text && <p class="mt-1 text-sm text-muted-foreground">{n.text}</p>}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {setAsideNotams.length > 0 && (
+            <details class="mt-5 border-t border-border pt-4">
+              <summary class="cursor-pointer text-meta text-muted-foreground hover:text-foreground">
+                {setAsideNotams.length} {copy.notam.setAside}
+              </summary>
+              <ul class="mt-4 space-y-3">
+                {setAsideNotams.map((n) => (
+                  <li class="border-l-2 border-border pl-3">
+                    <span class="font-mono text-sm text-muted-foreground">{n.notam_id}</span>
+                    <p class="mt-1 font-mono text-xs text-muted-foreground">
+                      {n.valid_from} → {n.valid_to} UTC
+                      {n.daily_schedule && ` · ${n.daily_schedule}`}
+                      {notamBand(n) && ` · ${notamBand(n)}`}
+                    </p>
+                    {n.notes.map((note) => (
+                      <p class="mt-1 text-sm text-muted-foreground">{note}</p>
+                    ))}
+                    {n.text && <p class="mt-1 text-sm text-muted-foreground">{n.text}</p>}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+
+          <p class="mt-4 text-sm text-muted-foreground">
+            {copy.notam.footnoteBefore}
+            {unboundedNotams > 0 && copy.notam.footnoteUnbounded}
+            {copy.notam.footnoteAfter}
+          </p>
+          <p class="mt-4 text-meta-2xs text-muted-foreground">{aire.attribution}</p>
+        </section>
+      )
+    }
+
+    {/* // 04 · Obstáculos. Their height is compared with the shoot's ceiling,
+        which is one row further up in `// 03`. */}
+    {
+      aire?.obstacles.available && (
+        <section class={`${TILE} ${spanObstaculos}`}>
+          <Kicker
+            n="04"
+            label={`${copy.obstacles.label} · ${(aire.obstacles.radius_m / 1000).toFixed(0)} km`}
+          />
+          {/* The copy carries the whole safety property: this is a survey
+              around aerodromes, so an empty list means "nothing surveyed here",
+              NEVER "nothing in the way". Said out loud in both branches rather
+              than implied by an empty box. */}
+          {aire.obstacles.obstacles.length === 0 ? (
+            <p class="mt-4 text-sm text-muted-foreground">
+              {copy.obstacles.noneSurveyedBefore} <strong>{copy.obstacles.noneSurveyedStrong}</strong>{copy.obstacles.noneSurveyedAfter}
+            </p>
+          ) : (
+            <>
+              <ul class="mt-4 divide-y divide-border">
+                {aire.obstacles.obstacles.map((o) => (
+                  <li class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2">
+                    <span class="font-mono text-sm text-foreground">
+                      {o.kind ? (copy.obstacleKinds[o.kind] ?? o.kind) : copy.obstacles.unnamed}
+                      {o.height_m != null && (
+                        <span class="ml-2 text-muted-foreground">{Math.round(o.height_m)} m {copy.obstacles.tall}</span>
+                      )}
+                    </span>
+                    <span class="font-mono text-xs text-muted-foreground">
+                      {o.top_m != null && `${copy.obstacles.top} ${Math.round(o.top_m)} m`}
+                      {o.distance_m != null && ` · ${copy.obstacles.atDistance} ${formatDecimals(o.distance_m / 1000, 1, '—', locale)} km`}
+                      {o.lighted && ` · ${copy.obstacles.lighted}`}
+                    </span>
+                    {/* The number that decides whether you go over it or
+                        around it. Positive is the one that matters. */}
+                    {o.above_ceiling_m != null && (
+                      <span
+                        class={`w-full font-mono text-xs ${
+                          o.above_ceiling_m > 0 ? 'text-destructive' : 'text-muted-foreground'
+                        }`}
+                      >
+                        {o.above_ceiling_m > 0
+                          ? `${copy.obstacles.sticksUpBefore} ${Math.round(o.above_ceiling_m)} ${copy.obstacles.sticksUpAfter}`
+                          : `${copy.obstacles.youFlyOverItBy} ${Math.abs(Math.round(o.above_ceiling_m))} m`}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {/* Never truncate in silence: the list is sorted by how high
+                  things are, so the ones cut are the lower ones — but the
+                  operator has to know they exist. */}
+              {aire.obstacles.total > aire.obstacles.obstacles.length && (
+                <p class="mt-3 text-meta text-muted-foreground">
+                  {copy.obstacles.tallestBefore} {aire.obstacles.obstacles.length} {copy.obstacles.tallestMiddle}{' '}
+                  {aire.obstacles.total} {copy.obstacles.tallestAfter}
+                </p>
+              )}
+              <p class="mt-3 text-sm text-muted-foreground">
+                {copy.obstacles.footnoteBefore} <strong>{copy.obstacles.footnoteStrong}</strong>{copy.obstacles.footnoteAfter}
+              </p>
+            </>
+          )}
+          <p class="mt-4 text-meta-2xs text-muted-foreground">{aire.attribution}</p>
+        </section>
+      )
+    }
+
+
+    {/* // 05 · Aeródromos, with the TWO frequency tables.
+        They are put together here because both answer «¿a quién llamo?», but
+        they are NOT merged into one list: ENAIRE's is the current, authoritative
+        one and the other is a stored dataset, so fusing them would hide which is
+        which. Each keeps its own label and its own attribution. */}
+    {
+      aerodromes &&
+      aerodromes.aerodromes.length > 0 && (
+        <section class={`${TILE} ${spanAerodromos}`}>
+          <Kicker n="05" label={copy.aerodromes.label} />
+          <ul class="mt-4 divide-y divide-border border-t border-border">
+            {aerodromes.aerodromes.map((a) => (
+              <li class="flex flex-wrap items-baseline justify-between gap-3 py-3">
+                <div class="min-w-0">
+                  <span class="font-mono text-sm text-foreground">{a.icao ?? '—'}</span>
+                  <span class="ml-2 text-sm text-muted-foreground">{a.name}</span>
+                  {a.city && (
+                    <span class="block text-meta text-muted-foreground">
+                      {a.kind === 'HP' ? copy.aerodromes.heliport : copy.aerodromes.aerodrome} · {a.city}
+                    </span>
+                  )}
+                </div>
+                <span class="shrink-0 font-mono text-sm text-muted-foreground">
+                  {formatDecimals(a.distance_km, 1, '—', locale)} km
+                </span>
+                {/* The whole published table, not one number. APP comes first
+                    because approach is where the traffic talk is — it is the
+                    frequency an operator actually monitors, and it is often
+                    NOT the one ENAIRE's viewer exposes for the CTR. */}
+                {a.frequencies.length > 0 && (
+                  <ul class="w-full space-y-1 border-t border-border pt-2">
+                    {a.frequencies.map((f) => (
+                      <li class="flex flex-wrap items-baseline gap-x-3 font-mono text-xs">
+                        <span class="w-12 shrink-0 uppercase tracking-[0.12em] text-muted-foreground">
+                          {f.kind}
+                        </span>
+                        <span class="text-foreground">
+                          {f.value}
+                          {f.notation === 'CHANNEL' ? copy.aerodromes.channelSuffix : f.notation === 'MHZ' ? ' MHz' : ''}
+                        </span>
+                        {f.description && f.description !== f.kind && (
+                          <span class="text-muted-foreground">{f.description}</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+          {/* Said once, plainly. The source is 25 kHz throughout, so an 8.33
+              channel designator (118.105) shows here as its carrier (118.1)
+              — the same assignment written the other way. The AIP is the
+              authority and the operator has to be able to reach it. */}
+          <p class="mt-4 text-sm text-muted-foreground">
+            {copy.aerodromes.aipBefore}
+            <a
+              class="btn-row ml-1"
+              href="https://aip.enaire.es/AIP/AIP-es.html"
+              target="_blank"
+              rel="noopener noreferrer">{copy.aerodromes.aipLinkLabel}</a
+            >{copy.aerodromes.aipAfter}
+          </p>
+          <p class="mt-4 text-meta-2xs text-muted-foreground">
+            {aerodromes.attribution}
+            {aerodromes.dataset_vintage && ` · ${copy.aerodromes.datasetPrefix} ${aerodromes.dataset_vintage}`}
+          </p>
+          <p class="mt-2 text-sm text-muted-foreground">
+            {copy.aerodromes.nearbyNote}
+          </p>
+
+          {/* ENAIRE's own contact frequency for this airspace, live. It is
+              ONE per CTR and not always the useful one — the full table is
+              in the aerodromes list above. Kept separate because this one
+              is current and authoritative and that one is a stored dataset;
+              merging them would hide which is which. */}
+          {aire && aire.frequencies.length > 0 && (
+            <div class="mt-6 border-t border-border pt-5">
+              <p class="text-meta text-muted-foreground">
+                {copy.aerodromes.enaireFrequencyLabel}
+              </p>
+              <ul class="mt-3 space-y-1">
+                {aire.frequencies.map((f) => (
+                  <li class="flex flex-wrap items-baseline gap-x-3 font-mono text-sm">
+                    <span class="text-foreground">
+                      {f.value}
+                      {f.notation === 'CHANNEL' ? copy.aerodromes.channelSuffix : f.notation === 'MHZ' ? ' MHz' : ''}
+                    </span>
+                    <span class="text-xs uppercase text-muted-foreground">
+                      {[f.service, f.ident, f.name].filter(Boolean).join(' · ')}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {/* An 8.33 kHz designator is not the carrier: channel 118.105
+                  transmits on 118.100. Saying so once beats a pilot hunting
+                  for a frequency that does not exist on a 25 kHz radio. */}
+              {aire.frequencies.some((f) => f.notation === 'CHANNEL') && (
+                <p class="mt-3 text-sm text-muted-foreground">
+                  {copy.aerodromes.channelNote}
+                </p>
+              )}
+              <p class="mt-3 text-meta-2xs text-muted-foreground">{aire.attribution}</p>
+            </div>
+          )}
+        </section>
+      )
+    }
+
+    {/* // 06 · VOLMET: where the aeronautical weather bulletin is on the air.
+        The THIRD frequency provenance, and it gets a section of its own for the
+        reason the two above are not merged either: that card answers «¿a quién
+        llamo?» and this one answers «¿dónde escucho el informe?». Nobody answers
+        on a VOLMET, so nothing here may read as a contact.
+
+        It is NOT inside `// 10`, and that is not tidiness: the aerodromes card
+        only exists when there is an airfield within 40 km, and VOLMET is a
+        NATIONAL service — there is always a nearest station, over Santoña and
+        over the middle of Extremadura alike. Nested, this would disappear
+        exactly where the nearest airfield is far away, which is where knowing
+        the frequency is worth most. */}
+    {
+      volmet && (
+        <section class={`${TILE} ${spanVolmet}`}>
+          <Kicker n="06" label={copy.volmet.label} />
+          {/* What it IS, before any figure. «Emisión continua» and «nadie
+              contesta» are the two facts that keep this from being read as one
+              more number to call. */}
+          <p class="mt-4 text-sm text-muted-foreground">{copy.volmet.lead}</p>
+
+          <p class="mt-5 text-meta text-muted-foreground">{copy.volmet.nearestLabel}</p>
+          <p class="mt-2 flex flex-wrap items-baseline gap-x-3 font-mono">
+            <span class="text-lg text-foreground">
+              {volmet.nearest.value}
+              {/* The 8.33 kHz designator is ONE fact and it already has one
+                  redaction, in the aerodromes block. Read from there rather
+                  than written again: two copies of a sentence drift the day
+                  somebody improves one of them. */}
+              {volmet.nearest.notation === 'CHANNEL' ? copy.aerodromes.channelSuffix : volmet.nearest.notation === 'MHZ' ? ' MHz' : ''}
+            </span>
+            <span class="text-sm text-muted-foreground">{volmet.nearest.call_sign}</span>
+          </p>
+          <p class="mt-1 font-mono text-meta text-muted-foreground">
+            {volmet.nearest.icao} · {formatDecimals(volmet.nearest.distance_km, 1, '—', locale)} km
+          </p>
+          <p class="mt-3 text-sm text-muted-foreground">
+            <span class="text-meta">{copy.volmet.serviceLabel}</span>{' '}
+            {volmet.nearest.schedule} · {volmet.nearest.broadcast} · {volmet.nearest.content}
+          </p>
+          <p class="mt-2 text-sm text-muted-foreground">
+            <span class="text-meta">{copy.volmet.broadcastsLabel}</span>{' '}
+            {volmet.nearest.aerodromes_broadcast.join(' · ')}
+          </p>
+
+          {volmet.nearest.notation === 'CHANNEL' && (
+            <p class="mt-3 text-sm text-muted-foreground">{copy.aerodromes.channelNote}</p>
+          )}
+
+          {/* THE CAVEAT, beside the figure and not in a footnote. Distance is to
+              the airport that NAMES the station; coverage is line of sight. */}
+          <p class="mt-4 border-l-2 border-border pl-3 text-sm text-muted-foreground">
+            {copy.volmet.coverage}
+          </p>
+
+          {/* And because of that caveat, the other five stay reachable and
+              counted — the same treatment the NOTAM this screen sets aside get.
+              Showing only the nearest would present a distance as if it were
+              reception. */}
+          {volmet.others.length > 0 && (
+            <details class="mt-5 border-t border-border pt-4">
+              <summary class="cursor-pointer text-meta text-muted-foreground hover:text-foreground">
+                {volmet.others.length} {copy.volmet.othersSummary}
+              </summary>
+              <ul class="mt-4 space-y-3">
+                {volmet.others.map((s) => (
+                  <li class="border-l-2 border-border pl-3">
+                    <p class="flex flex-wrap items-baseline gap-x-3 font-mono text-sm">
+                      <span class="text-foreground">
+                        {s.value}
+                        {s.notation === 'CHANNEL' ? copy.aerodromes.channelSuffix : s.notation === 'MHZ' ? ' MHz' : ''}
+                      </span>
+                      <span class="text-muted-foreground">{s.call_sign}</span>
+                    </p>
+                    <p class="mt-1 font-mono text-meta text-muted-foreground">
+                      {s.icao} · {formatDecimals(s.distance_km, 1, '—', locale)} km
+                    </p>
+                    <p class="mt-1 text-sm text-muted-foreground">
+                      {s.aerodromes_broadcast.join(' · ')}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+
+          {/* The provenance, printed. Hand-transcribed figures carry the
+              document, the AIRAC amendment and the day somebody contrasted
+              them — the pattern `permit_rules` follows on screen. The
+              coordinates are a DIFFERENT dataset and get their own line: one
+              attribution covering both would cover neither honestly. */}
+          <p class="mt-4 text-meta-2xs text-muted-foreground">
+            {copy.volmet.sourceBefore}
+            {/* `whitespace-normal`, because what goes inside this pill is not a
+                button label but a CITATION —«AIP España · GEN 3.5 · AIRAC AMDT
+                07/26»— and `.btn-row` is `nowrap` for the row actions it was
+                written for. Measured at 375 px: this single link was 458 px wide
+                and took the whole page to `scrollWidth` 503, i.e. the horizontal
+                scroll that #100 had already driven out of this screen. The class
+                is not touched because it is right for its own job, and the
+                vintage grows with every AIRAC amendment. */}
+            <a
+              class="btn-row ml-1 max-w-full whitespace-normal"
+              href={volmet.source_url}
+              target="_blank"
+              rel="noopener noreferrer">{volmet.vintage}</a
+            >{copy.volmet.sourceAfter} {copy.volmet.reviewedPrefix} {volmet.reviewed_at}.
+          </p>
+          <p class="mt-1 text-meta-2xs text-muted-foreground">
+            {copy.volmet.coordinatesPrefix} {volmet.aerodrome_attribution} · {copy.aerodromes.datasetPrefix}{' '}
+            {volmet.aerodrome_vintage}
+          </p>
+        </section>
+      )
+    }
+
+    {/* // 07 · What the shoot INHERITS from its location (wave 65c): the zones
+        its AREAS cross, with how much of the operating area each covers. Three
+        empty states, three sentences: «we could not ask», «there is nothing to
+        cross with» and «nothing is on record» — a single blank would read as the
+        one thing this product never says (#223). */}
+    <section class={`${TILE} md:col-span-2 xl:col-span-2`}>
+      <Kicker n="07" label={shootCopy.location.zonesLabel} />
+      {
+        zone === null || !zone.available ? (
+          <p class="mt-3 text-sm text-muted-foreground">{shootCopy.location.zonesUnavailable}</p>
+        ) : zone.areas.length === 0 ? (
+          <p class="mt-3 text-sm text-muted-foreground">{shootCopy.location.zonesNoAreas}</p>
+        ) : zone.zones.length === 0 ? (
+          <p class="mt-3 text-sm text-muted-foreground">{shootCopy.location.zonesNone}</p>
+        ) : (
+          <>
+            <ul class="mt-3 divide-y divide-border border-y border-border">
+              {zone.zones.map((z) => (
+                <li class="flex flex-wrap items-baseline justify-between gap-2 py-2">
+                  <span class="text-sm text-foreground">
+                    {z.name ?? z.identifier ?? shootCopy.location.zonesUnnamed}
+                  </span>
+                  <span class="text-meta-xs font-mono text-muted-foreground">
+                    {Math.round(z.coverage * 100)}
+                    {shootCopy.location.zonesCoverageAfter} · {bandLabel(z.band)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p class="text-meta-xs mt-3 text-muted-foreground">{shootCopy.location.zonesNote}</p>
+          </>
+        )
+      }
+      <a href={`/studio/localizaciones/${shoot.location_id}`} class="btn-row mt-4">
+        {shootCopy.viability.toLocation} <span aria-hidden="true">→</span>
+      </a>
+    </section>
+    {/* // 08 · The buildings (#280, #286) and // 09 · the 3D view (#292): steps
+        of this screen with pages of their own, because each asks a third party
+        that takes seconds. No prefetch: a hover must not spend those calls. */}
+    <section class={`${TILE} md:col-span-1 xl:col-span-2`}>
+      <Kicker n="08" label={site.buildingsKicker} />
+      <p class="mt-3 max-w-[60ch] text-sm text-muted-foreground">{site.buildingsBody}</p>
+      <a
+        href={`/studio/rodajes/${shoot.id}/edificios`}
+        data-astro-prefetch="false"
+        class={`${studioButtonVariants({ variant: 'outline' })} mt-4`}
+      >
+        {site.buildingsCta} <span aria-hidden="true">→</span>
+      </a>
+    </section>
+    {
+      coords && (
+        <section class={`${TILE} md:col-span-1 xl:col-span-2`}>
+          <Kicker n="09" label={site.view3dKicker} />
+          <p class="mt-3 max-w-[60ch] text-sm text-muted-foreground">{site.view3dBody}</p>
+          <a
+            href={`/studio/rodajes/${shoot.id}/3d`}
+            data-astro-prefetch="false"
+            class={`${studioButtonVariants({ variant: 'outline' })} mt-4`}
+          >
+            {site.view3dCta} <span aria-hidden="true">→</span>
+          </a>
+        </section>
+      )
+    }
+
+    {/* // 10 · Mobile coverage at the pilot's point (#305): the ministry's map,
+        what the crew needs a network for and, after the shoot, the pilot's
+        note. The third thing about the place's ground and sky. */}
+    <div class="col-span-full">
+      <ShootConnectivity
+        shoot={shoot}
+        locale={locale}
+        numeral="10"
+        open={connectivityOpen}
+        error={failed === 'connectivity' ? error : null}
+        submitted={failed === 'connectivity' ? submitted : null}
+      />
+    </div>
+  </div>
+</Studio>

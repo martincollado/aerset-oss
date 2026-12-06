@@ -1,0 +1,419 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Combobox, { type ComboboxOption } from '@/components/Combobox';
+import Notice from '@/components/Notice.astro';
+import {
+  type Annex,
+  type OccurrenceDraft,
+  type OccurrenceVocabulary,
+  readAnnex,
+  readDraft,
+  readOccurrence,
+  readVocabulary,
+} from '@/components/occurrences/model';
+import PageHeader from '@/components/PageHeader.astro';
+import Studio from '@/layouts/Studio.astro';
+import {
+  api,
+  createOccurrence,
+  type Flight,
+  getAnnexVi,
+  getOccurrenceVocabulary,
+  occurrenceDraftFromEvent,
+} from '@/lib/api';
+import { formatDate } from '@/lib/dates';
+import { errorMessage, optStr, str } from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * WRITING A REPORT (issue #239, F1), and the draft that comes out of an event of
+ * the black box (#249's hook).
+ *
+ * ## Two POSTs, and only one of them writes
+ *
+ * `intent=draft` is the arrival from the replay's event timeline: it carries the
+ * moment, the event's kind and its code, asks the API what a report would start
+ * from, and PAINTS the form filled in. It is a POST and not a link on purpose —
+ * `POST …/occurrence-draft` is a write-shaped address and a page that called it
+ * on every GET render would ask for a draft on every reload. If the API answers
+ * by having CREATED a row rather than by computing one, the answer carries an
+ * `id` and the way on is that row's own page: then the refresh cannot repeat it
+ * either.
+ *
+ * Anything else is the real submission: it creates the report and answers 303 to
+ * it. Post/Redirect/Get, like the other twenty studio screens.
+ *
+ * ## THE NARRATIVE IS NEVER PREFILLED, and that is the decision
+ *
+ * What we can fill in is what the record measured — when, where, which flight,
+ * which type the event suggests. The account of what happened is written by the
+ * person who was there. Composing it would be this product writing somebody
+ * else's report, and it is exactly the shape #223 forbids: a sentence about a
+ * concrete flight that the product asserts and a human signs.
+ *
+ * ## Why the account is TWO fields
+ *
+ * Because a free text cannot be de-identified afterwards by anybody: «Juan no
+ * vio el cable» puts a name inside a `TEXT` and no access policy takes it out
+ * again. So the split is made by the person writing, and each field is labelled
+ * by WHO READS IT rather than by what goes in it.
+ */
+
+const token = Astro.locals.session.token;
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'occurrence');
+
+let error: string | null = null;
+/** The facts a draft brought, when this page was reached from an event. */
+let draft: OccurrenceDraft | null = null;
+/** Said above the form when it was filled in from a record and not by hand. */
+let fromEvent = false;
+
+/** What the form paints, whatever it was reached from. Kept as ONE object so
+ *  the markup below never has to ask where a value came from.
+ *
+ *  **Its names are the API's** (`OccurrenceIn`), field for field: `occurred_at`
+ *  is one instant and not a day plus a clock, the annex heading is
+ *  `occurrence_code` and the class is `occurrence_class`. The first version of
+ *  this screen invented its own names — `occurred_on`, `category`, `severity` —
+ *  and the form was a guaranteed 422 with nothing anywhere going red. See the
+ *  header of `components/occurrences/model.ts`. */
+interface Prefill {
+  occurred_at: string;
+  place: string;
+  title: string;
+  section: string;
+  occurrence_code: string;
+  occurrence_class: string;
+  flight_phase: string;
+  flight_id: string;
+  narrative_public: string;
+  narrative_private: string;
+}
+
+const empty: Prefill = {
+  occurred_at: '',
+  place: '',
+  title: '',
+  section: '',
+  occurrence_code: '',
+  occurrence_class: '',
+  flight_phase: '',
+  flight_id: '',
+  narrative_public: '',
+  narrative_private: '',
+};
+
+let value: Prefill = { ...empty };
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  if (str(fd, 'intent') === 'draft') {
+    fromEvent = true;
+    const flightId = str(fd, 'flight_id');
+    const tMs = Number(str(fd, 't_ms'));
+    try {
+      const answer = await occurrenceDraftFromEvent(
+        flightId,
+        {
+          t_ms: Number.isFinite(tMs) ? tMs : 0,
+          kind: str(fd, 'kind'),
+          code: str(fd, 'code'),
+        },
+        token,
+      );
+      draft = readDraft(answer);
+    } catch {
+      // A draft that could not be computed is not a failure worth a red page:
+      // the form still opens, with the flight already linked, and the person
+      // types the rest. The link is what they came for.
+      draft = null;
+    }
+    value = {
+      ...empty,
+      // The instant, cut to what a `datetime-local` takes. The API answers a
+      // `timestamptz`; the browser puts the zone back.
+      occurred_at: draft?.occurred_at ? draft.occurred_at.slice(0, 16) : '',
+      place: draft?.place ?? '',
+      // The heading is SUGGESTED and usually absent — see `SUGGESTED_CODE_BY_EVENT`,
+      // which has one entry and says what was left out of it and why.
+      occurrence_code: draft?.suggested_code ?? '',
+      flight_phase: draft?.flight_phase ?? '',
+      flight_id: draft?.flight_id ?? flightId,
+    };
+  } else {
+    value = {
+      occurred_at: str(fd, 'occurred_at'),
+      place: str(fd, 'place'),
+      title: str(fd, 'title'),
+      section: str(fd, 'section'),
+      occurrence_code: str(fd, 'occurrence_code'),
+      occurrence_class: str(fd, 'occurrence_class'),
+      flight_phase: str(fd, 'flight_phase'),
+      flight_id: str(fd, 'flight_id'),
+      narrative_public: str(fd, 'narrative_public'),
+      narrative_private: str(fd, 'narrative_private'),
+    };
+    try {
+      const created = readOccurrence(
+        await createOccurrence(
+          {
+            // `datetime-local` hands over an instant with no zone; the API takes
+            // a `timestamptz`, so the browser's own offset is what closes it.
+            occurred_at: value.occurred_at ? new Date(value.occurred_at).toISOString() : null,
+            place: value.place,
+            title: value.title,
+            section: value.section,
+            occurrence_code: optStr(fd, 'occurrence_code'),
+            occurrence_class: value.occurrence_class || undefined,
+            flight_phase: optStr(fd, 'flight_phase'),
+            flight_id: optStr(fd, 'flight_id'),
+            narrative_public: optStr(fd, 'narrative_public'),
+            narrative_private: value.narrative_private,
+          },
+          token,
+        ),
+      );
+      return Astro.redirect(
+        created ? `/studio/incidencias/${created.id}?ok=created` : '/studio/incidencias?ok=created',
+        303,
+      );
+    } catch (e) {
+      error = errorMessage(e, locale);
+    }
+  }
+}
+
+/**
+ * The three lists the form needs. None is fatal and each degrades on its own:
+ * with no vocabulary the heading is typed as a code and the two dropdowns are
+ * not painted, with no logbook the flight cannot be linked and the form says so,
+ * and with no annex the 74 headings are typed rather than searched.
+ */
+const [rawVocabulary, rawAnnex, flights] = await Promise.all([
+  getOccurrenceVocabulary(token).catch(() => null),
+  getAnnexVi(token).catch(() => null),
+  api.get<Flight[]>('/v1/flights', token).catch(() => null),
+]);
+
+const vocabulary: OccurrenceVocabulary = readVocabulary(rawVocabulary);
+const annex: Annex | null = readAnnex(rawAnnex);
+
+/** The 74 headings, grouped by the sub-section of the official list they belong
+ *  to, searchable by word and by number. `keywords` carries the code so that
+ *  typing «1.4» finds it: the sentence alone would not.
+ *
+ *  **They are the API's transcription and never a copy of ours.** A screen that
+ *  shipped its own 74 normative sentences would be a second transcription to
+ *  keep in step with a regulation that gets amended — which is exactly what
+ *  2026/1821 has just done to 2015/1018. */
+const categoryOptions: ComboboxOption[] = (annex?.entries ?? []).map((entry) => ({
+  value: entry.code,
+  label: entry.text,
+  hint: entry.code,
+  group: entry.subsection_label ?? undefined,
+  keywords: entry.code,
+}));
+
+/** The flights, by DATE and PLACE — which is how somebody recognises one, and
+ *  is also all the linked flight ever shows the rest of the team (decision 2). */
+const flightOptions: ComboboxOption[] = [
+  { value: '', label: copy.form.flightNone },
+  ...(flights ?? []).map((flight) => ({
+    value: flight.id,
+    label: [
+      formatDate(new Date(`${flight.flown_on}T00:00:00`), 'dayMonthYear', locale),
+      flight.place,
+    ]
+      .filter(Boolean)
+      .join(' · '),
+  })),
+];
+---
+
+<Studio title={copy.form.heading} section="incidencias">
+  <PageHeader
+    n="01"
+    kicker={copy.form.kicker}
+    title={copy.form.heading}
+    section="incidencias"
+    trail={[{ label: copy.form.heading }]}
+  />
+
+  <p class="mt-4 max-w-[70ch] text-sm text-muted-foreground">{copy.form.lead}</p>
+
+  {
+    error && (
+      <p class="mt-6 border border-destructive p-3 font-mono text-sm text-destructive">{error}</p>
+    )
+  }
+
+  {fromEvent && <Notice class="mt-6" tone="info" title={copy.form.fromEventNotice} />}
+
+  {/* Where this report goes and where it does not. Small, and above the form:
+      it is the expectation somebody arrives with, not a footnote. */}
+  <Notice class="mt-6" tone="warn" title={copy.filedNote} />
+
+  <form method="POST" class="mt-10 space-y-8">
+    <div class="grid gap-5 md:grid-cols-2">
+      <div>
+        {/* ONE instant and not a day plus a clock: that is what the wire
+            carries, and splitting it here would put the joining of the two in
+            this screen — a second answer to a question the API already has. */}
+        <label for="occurred_at">{copy.form.dateLabel}</label>
+        <input
+          id="occurred_at"
+          name="occurred_at"
+          type="datetime-local"
+          value={value.occurred_at}
+        />
+        <p class="mt-1 text-meta-xs text-muted-foreground">{copy.form.timeHelp}</p>
+      </div>
+      <div>
+        <label for="place">{copy.form.placeLabel}</label>
+        <input id="place" name="place" maxlength="200" value={value.place} />
+        <p class="mt-1 text-meta-xs text-muted-foreground">{copy.form.placeHelp}</p>
+      </div>
+    </div>
+
+    <div>
+      <label for="title">{copy.form.titleLabel}</label>
+      <input id="title" name="title" maxlength="200" value={value.title} />
+      <p class="mt-1 text-meta-xs text-muted-foreground">{copy.form.titleHelp}</p>
+    </div>
+
+    <div class="grid gap-5 md:grid-cols-2">
+      <div>
+        <label for="section">{copy.form.sectionLabel}</label>
+        <select id="section" name="section">
+          {
+            (vocabulary.section ?? []).map((term) => (
+              <option value={term.value} selected={term.value === value.section}>
+                {term.label}
+              </option>
+            ))
+          }
+        </select>
+        <p class="mt-1 text-meta-xs text-muted-foreground">{copy.form.sectionHelp}</p>
+      </div>
+      <div>
+        <label for="occurrence_class">{copy.form.classLabel}</label>
+        <select id="occurrence_class" name="occurrence_class">
+          {
+            (vocabulary.occurrence_class ?? []).map((term) => (
+              <option value={term.value} selected={term.value === value.occurrence_class}>
+                {term.label}
+              </option>
+            ))
+          }
+        </select>
+        <p class="mt-1 text-meta-xs text-muted-foreground">{copy.form.classHelp}</p>
+      </div>
+    </div>
+
+    <div>
+      <label id="occurrence_code-label" for="occurrence_code">{copy.form.categoryLabel}</label>
+      {
+        categoryOptions.length > 0 ? (
+          <Combobox
+            client:load
+            id="occurrence_code"
+            labelId="occurrence_code-label"
+            name="occurrence_code"
+            options={categoryOptions}
+            value={value.occurrence_code}
+            searchable
+            placeholder={copy.form.categoryPlaceholder}
+            searchPlaceholder={copy.form.categorySearch}
+            emptyText={copy.form.categoryEmpty}
+          />
+        ) : (
+          /* The list could not be read. A text field for the code and a sentence
+             saying why — never an empty dropdown, which is a control that looks
+             broken and blames whoever is looking at it. */
+          <>
+            <input
+              id="occurrence_code"
+              name="occurrence_code"
+              maxlength="12"
+              value={value.occurrence_code}
+            />
+            <p class="mt-1 text-meta-xs text-muted-foreground">{copy.form.categoryUnavailable}</p>
+          </>
+        )
+      }
+      {
+        categoryOptions.length > 0 && (
+          <p class="mt-1 text-meta-xs text-muted-foreground">{copy.form.categoryHelp}</p>
+        )
+      }
+      {/* The 74 sentences travel WITH their provenance or they do not travel:
+          the annex is the authority's, the pruning is ours, and a list served
+          without either is this product publishing a pruned official list as
+          the official one. */}
+      {
+        annex && (
+          <p class="mt-2 font-mono text-meta-xs uppercase text-muted-foreground">
+            {annex.vintage} · {annex.count}/{annex.full_count}
+          </p>
+        )
+      }
+    </div>
+
+    <div>
+      <label for="flight_phase">{copy.form.phaseLabel}</label>
+      <select id="flight_phase" name="flight_phase">
+        <option value="">{copy.unknownValue}</option>
+        {
+          (vocabulary.flight_phase ?? []).map((term) => (
+            <option value={term.value} selected={term.value === value.flight_phase}>
+              {term.label}
+            </option>
+          ))
+        }
+      </select>
+      <p class="mt-1 text-meta-xs text-muted-foreground">{copy.form.phaseHelp}</p>
+    </div>
+
+    <div>
+      <label id="flight_id-label" for="flight_id">{copy.form.flightLabel}</label>
+      {
+        flights === null ? (
+          <p class="mt-1 text-sm text-muted-foreground">{copy.form.flightUnavailable}</p>
+        ) : (
+          <Combobox
+            client:load
+            id="flight_id"
+            labelId="flight_id-label"
+            name="flight_id"
+            options={flightOptions}
+            value={value.flight_id}
+            searchable
+            placeholder={copy.form.flightNone}
+            searchPlaceholder={copy.form.flightLabel}
+            emptyText={copy.form.categoryEmpty}
+          />
+        )
+      }
+      <p class="mt-1 text-meta-xs text-muted-foreground">{copy.form.flightHelp}</p>
+    </div>
+
+    {/* The two halves of the account, each named for WHO READS IT. */}
+    <div>
+      <label for="narrative_public">{copy.sharedNarrativeLabel}</label>
+      <textarea id="narrative_public" name="narrative_public" rows="5" set:text={value.narrative_public} />
+      <p class="mt-1 text-meta-xs text-muted-foreground">{copy.sharedNarrativeHelp}</p>
+    </div>
+
+    <div>
+      <label for="narrative_private">{copy.privateNarrativeLabel}</label>
+      <textarea id="narrative_private" name="narrative_private" rows="5" set:text={value.narrative_private} />
+      <p class="mt-1 text-meta-xs text-muted-foreground">{copy.privateNarrativeHelp}</p>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-3">
+      <button type="submit" class="btn-primary">{copy.form.submit}</button>
+      <a href="/studio/incidencias" class="btn-row">{copy.form.cancel}</a>
+    </div>
+  </form>
+</Studio>

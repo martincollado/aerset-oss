@@ -1,0 +1,159 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Kicker from '@/components/Kicker.astro';
+import Scene3dSummary from '@/components/scene3d/Scene3dSummary.astro';
+import Scene3dView from '@/components/scene3d/Scene3dView.astro';
+/**
+ * `/studio/rodajes/[id]/3d` — the shoot's area in 3D, and the same facts in text
+ * on a phone (issue #292).
+ *
+ * ## A page of its own, and why
+ *
+ * The shoot's record is being reworked by another lane and its numerals are
+ * names people use (`DESIGN.md`, #114): a section in the middle would renumber
+ * cards. And the view's data asks three third parties (ENAIRE through the public
+ * map's cache, Open-Meteo's elevation, OpenFreeMap's tiles), which a hover over a
+ * link must not spend — so the record links here with
+ * `data-astro-prefetch="false"`, and this page is the only one that asks.
+ *
+ * ## Two faces, one set of facts
+ *
+ * By the owner's rule of 2026-09-23, a computer or a tablet gets the drawing
+ * (`Scene3dView.astro`, gated twice) and a phone gets `Scene3dSummary.astro`,
+ * which both read: the same numbers in the same words, served in the HTML.
+ */
+import ShootHeader from '@/components/shoot/ShootHeader.astro';
+import Studio from '@/layouts/Studio.astro';
+import { aircraftFromCatalogue } from '@/lib/aircraft3d/models';
+import {
+  api,
+  type DayLight,
+  type EquipmentModel,
+  type LocationArea,
+  type Shoot,
+  type ShootScene,
+  type Tenant,
+} from '@/lib/api';
+import { copyFor } from '@/lib/i18n/messages';
+import { sunAt } from '@/lib/scene3d/view';
+import { backToShootList, shootName } from '@/lib/shoots';
+
+const token = Astro.locals.session.token;
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioScene3d');
+const { id } = Astro.params;
+
+let shoot: Shoot;
+try {
+  shoot = await api.get<Shoot>(`/v1/shoots/${id}`, token);
+} catch (e) {
+  return Astro.redirect(backToShootList(e, locale));
+}
+
+const [scene, areas, catalogue] = await Promise.all([
+  // `null` is «the scene could not be composed»: the page says so, never an
+  // empty square that would read as a clear one.
+  api.get<ShootScene>(`/v1/shoots/${id}/scene`, token).catch(() => null),
+  api.get<LocationArea[]>(`/v1/locations/${shoot.location_id}/areas`, token).catch(() => []),
+  api.get<EquipmentModel[]>('/v1/equipment-models', token).catch(() => [] as EquipmentModel[]),
+]);
+
+const lightQuery =
+  scene?.lat != null && scene.lon != null
+    ? new URLSearchParams({
+        lat: String(scene.lat),
+        lon: String(scene.lon),
+        date: shoot.scheduled_date,
+        ...(shoot.start_time ? { start: shoot.start_time.slice(0, 5) } : {}),
+        ...(shoot.end_time ? { end: shoot.end_time.slice(0, 5) } : {}),
+      })
+    : null;
+const light = lightQuery
+  ? await api.get<DayLight>(`/v1/geo/light?${lightQuery}`, token).catch(() => null)
+  : null;
+const sun =
+  light?.available === true
+    ? sunAt(
+        light.window?.samples.length ? light.window.samples : light.samples,
+        shoot.start_time,
+        light.solar_noon,
+      )
+    : null;
+
+// The first assigned aircraft whose catalogue row carries a 3D model (#273).
+const aircraft =
+  shoot.equipment
+    .filter((e) => e.category === 'DRONE_STAB' || e.category === 'DRONE_FPV')
+    .map((e) => catalogue.find((m) => m.id === e.catalog_model_id))
+    .map((m) => (m ? aircraftFromCatalogue(m) : null))
+    .find((m) => m != null) ?? null;
+
+// The plan, for the Catastro's heights in the view (issue #306), and handed to
+// the layout so `/v1/tenant` is still asked ONCE per load. `null` accuses nobody.
+const tenant = await api.get<Tenant>('/v1/tenant', token).catch(() => null);
+const name = shootName(shoot);
+---
+
+<Studio title={`${name} · ${copy.title}`} section="rodajes" tenant={tenant} shoot={{ id: shoot.id, name, screen: 'sitio' }}>
+  <ShootHeader shoot={shoot} screen="sitio" step={copy.title} />
+
+  <div class="mt-8">
+    <Kicker n="01" label={copy.kicker} />
+    <h2 class="font-display mt-2 text-2xl tracking-tight">{copy.title}</h2>
+  </div>
+
+  <p class="mt-6 max-w-[75ch] text-sm text-muted-foreground">{copy.lead}</p>
+  <p class="mt-3 max-w-[75ch] border-l-2 border-border pl-3 text-sm text-foreground">
+    {copy.advisory}
+  </p>
+
+  {
+    scene == null ? (
+      <p class="mt-8 text-sm text-muted-foreground">{copy.loadError}</p>
+    ) : !scene.available ? (
+      <p class="mt-8 text-sm text-muted-foreground">
+        {copy.noCoordsBefore}{' '}
+        <a href="/studio/localizaciones" class="text-foreground underline">
+          {copy.noCoordsLinkLabel}
+        </a>
+      </p>
+    ) : (
+      <>
+        <p class="mt-6 border border-dashed border-border p-4 text-sm text-muted-foreground md:hidden">
+          {copy.phoneNote}
+        </p>
+        <Scene3dView
+          scene={scene}
+          areas={areas}
+          sun={sun}
+          aircraft={aircraft}
+          locale={locale}
+          copy={copy}
+          shootId={shoot.id}
+          plan={tenant?.plan ?? null}
+        />
+        <div class="mt-8">
+          <Scene3dSummary
+            scene={scene}
+            sun={sun}
+            hasStart={shoot.start_time != null}
+            lightAnswered={light?.available === true}
+            shootId={shoot.id}
+            locale={locale}
+            copy={copy}
+          />
+        </div>
+        <section class="mt-8 border-t border-border pt-6">
+          <p class="text-meta text-muted-foreground">{copy.sourcesLabel}</p>
+          <ul class="mt-2 space-y-1 text-meta-xs text-muted-foreground">
+            <li>{copy.sources.terrain}</li>
+            <li>{copy.sources.buildings}</li>
+            <li>{copy.sources.base}</li>
+            <li>{copy.sources.sun}</li>
+            <li>{scene.zones.attribution}</li>
+          </ul>
+        </section>
+      </>
+    )
+  }
+</Studio>

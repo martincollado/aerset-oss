@@ -1,0 +1,50 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Kicker from '@/components/Kicker.astro';
+/**
+ * «Pensar ideas en Lightwake» (#615, D10): the card that opens a NEW Lightwake
+ * project with the brief of this shoot or project.
+ *
+ * It is a FORM, never a link with the data in it: the POST asks the API for a
+ * code, the endpoint answers 303 to Lightwake with the code alone, and the
+ * confirmation happens THERE. Framed, never filled: the screen's one primary
+ * action stays the header's (DESIGN.md (a)); this card stands out by its frame
+ * and by being the only one that leaves the product.
+ */
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import { copyFor } from '@/lib/i18n/messages';
+
+interface Props {
+  kind: 'shoot' | 'project';
+  id: string;
+  numeral?: string;
+  failed?: boolean;
+}
+
+const { kind, id, numeral, failed = false } = Astro.props;
+const copy = copyFor(Astro.locals.session.locale, 'lightwakeIdeas');
+const action = `/studio/${kind === 'shoot' ? 'rodajes' : 'proyectos'}/${id}/lightwake`;
+---
+
+<section class="border-foreground bg-card rounded-lg border p-5 md:p-6" data-lightwake-ideas>
+  <Kicker n={numeral} label={copy.kicker} />
+  <h2 class="font-display mt-3 text-lg tracking-tight text-foreground">
+    {kind === 'shoot' ? copy.titleShoot : copy.titleProject}
+  </h2>
+  <p class="mt-2 max-w-[70ch] text-sm text-muted-foreground">
+    {kind === 'shoot' ? copy.bodyShoot : copy.bodyProject}
+  </p>
+  {failed && <p role="alert" class="mt-3 text-sm text-destructive">{copy.failed}</p>}
+  {/* `data-astro-reload`: the answer is a redirect to ANOTHER origin (Lightwake). The client
+      router submits forms by fetch and cannot follow a cross-origin redirect, so it fell back
+      to a GET of this very action (404). A plain browser submit follows it. */}
+  <form method="post" action={action} data-astro-reload class="mt-4">
+    <button
+      type="submit"
+      class={`${studioButtonVariants({ variant: 'outline' })} w-full justify-center md:w-auto`}
+    >
+      {copy.button} <span aria-hidden="true">↗</span>
+    </button>
+  </form>
+  <p class="mt-3 text-meta text-muted-foreground">{copy.note}</p>
+</section>

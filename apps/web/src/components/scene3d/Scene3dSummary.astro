@@ -1,0 +1,221 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatNumber } from '@numbers';
+/**
+ * The shoot's area in words (issue #292): the WHOLE page on a phone, the list
+ * beside the drawing everywhere else.
+ *
+ * The owner's rule of 2026-09-23 —«en móvil nada de 3D… lo más sencillo posible
+ * y la información que aporte»— is why this exists: every fact the 3D view
+ * conveys is here, in text, served in the HTML and costing the phone no
+ * JavaScript at all. The desktop reads the same component under the canvas, so
+ * the two faces of the page cannot drift into saying different things.
+ *
+ * It advises and never grants (#223): the zones are listed with their PUBLISHED
+ * limits and whether the take-off point is inside the outline; whether the
+ * planned height reaches each one is the operations sheet's verdict, and the
+ * section says so and links there.
+ */
+import Kicker from '@/components/Kicker.astro';
+import type { ShootScene, SunSample } from '@/lib/api';
+import type { Locale } from '@/lib/i18n';
+import type { StudioScene3dMessages } from '@/lib/i18n/messages';
+import { compassIndex } from '@/lib/light';
+
+interface Props {
+  scene: ShootScene;
+  sun: SunSample | null;
+  /** Whether the shoot has a start time (else the sun is read at solar noon). */
+  hasStart: boolean;
+  /** Whether the light lookup answered at all. */
+  lightAnswered: boolean;
+  shootId: string;
+  locale: Locale;
+  copy: StudioScene3dMessages;
+}
+
+const { scene, sun, hasStart, lightAnswered, shootId, locale, copy } = Astro.props;
+
+const metres = (value: number | null | undefined) =>
+  value == null ? '—' : `${formatNumber(Math.round(value), locale)} m`;
+const degrees = (value: number) => `${formatNumber(Math.round(value), locale)}°`;
+const compassWord = (bearing: number) => copy.compass[compassIndex(bearing)] ?? '';
+
+const height = scene.max_height_m;
+const ceiling = scene.open_category_ceiling_m;
+const zones = scene.zones;
+const buildings = scene.buildings;
+const terrain = scene.terrain;
+const zonesUnavailableText =
+  zones.reason === 'rate_limited' ? copy.zonesRateLimited : copy.zonesUnavailable;
+---
+
+<div class="grid gap-4 lg:grid-cols-2">
+  {/* // 03 · Height: the planned maximum against the open category's 120 m, with
+      the article it comes from, and the ground it stands on. */}
+  <section class="border-border bg-card rounded-lg border p-6">
+    <Kicker n="03" label={copy.heightLabel} />
+    {
+      height == null ? (
+        <p class="mt-3 text-sm text-muted-foreground">{copy.heightNone}</p>
+      ) : (
+        <p class="mt-3 text-sm text-foreground">
+          <span class="font-mono text-lg">{metres(height)}</span>{' '}
+          <span class="text-muted-foreground">
+            · {height > ceiling ? copy.heightAboveCeiling : copy.heightBelowCeiling}
+          </span>
+        </p>
+      )
+    }
+    <p class="mt-4 text-meta text-muted-foreground">{copy.ceilingLabel}</p>
+    <figure class="mt-2 border-l-2 border-border pl-4">
+      <figcaption class="text-meta text-muted-foreground">
+        {scene.open_category_quote.reference}
+      </figcaption>
+      <blockquote lang="es" class="mt-2 max-w-[80ch] text-sm text-foreground">
+        «{scene.open_category_quote.text}»
+      </blockquote>
+      {locale !== 'es' && <p class="mt-2 text-meta-xs text-muted-foreground">{copy.quotedAsPublished}</p>}
+      <p class="mt-2 text-meta-2xs text-muted-foreground">{scene.open_category_quote.provenance}</p>
+    </figure>
+    <p class="mt-5 text-meta text-muted-foreground">{copy.terrainLabel}</p>
+    {
+      terrain.available ? (
+        <p class="mt-1 text-sm text-foreground">
+          <span class="font-mono">{metres(terrain.takeoff_m)}</span> {copy.terrainAfter}
+        </p>
+      ) : (
+        <p class="mt-1 text-sm text-muted-foreground">
+          {terrain.reason === 'rate_limited' ? copy.terrainRateLimited : copy.terrainUnavailable}
+        </p>
+      )
+    }
+  </section>
+
+  {/* // 04 · The sun at the shoot's hour. */}
+  <section class="border-border bg-card rounded-lg border p-6">
+    <Kicker n="04" label={copy.sunLabel} />
+    {
+      !lightAnswered || sun == null ? (
+        <p class="mt-3 text-sm text-muted-foreground">{copy.sunUnknown}</p>
+      ) : (
+        <>
+          <p class="mt-3 text-sm text-foreground">
+            {copy.sunAt} <span class="font-mono">{sun.time}</span>:{' '}
+            {copy.sunAzimuth}{' '}
+            <span class="font-mono">
+              {degrees(sun.azimuth_deg)} ({compassWord(sun.azimuth_deg)})
+            </span>{' '}
+            · {copy.sunElevation} <span class="font-mono">{degrees(sun.elevation_deg)}</span>
+          </p>
+          {sun.elevation_deg <= 0 && <p class="mt-2 text-sm text-muted-foreground">{copy.sunBelow}</p>}
+          {!hasStart && <p class="mt-2 text-sm text-muted-foreground">{copy.sunNoHour}</p>}
+        </>
+      )
+    }
+    <p class="mt-4 text-meta-xs text-muted-foreground">
+      {copy.sunNote} <span class="hidden md:inline">{copy.sunLightNote}</span>
+    </p>
+  </section>
+
+  {/* // 05 · The zones: the published band of each, in metres when that is
+      honest, and why not when it is not. */}
+  <section class="border-border bg-card rounded-lg border p-6 lg:col-span-2">
+    <Kicker n="05" label={copy.zonesLabel} />
+    {
+      !zones.available ? (
+        <p class="mt-3 text-sm text-muted-foreground">{zonesUnavailableText}</p>
+      ) : zones.items.length === 0 ? (
+        <p class="mt-3 text-sm text-muted-foreground">{copy.zonesNone}</p>
+      ) : (
+        <ul class="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {zones.items.map((z) => (
+            <li class="border-l-2 border-border pl-3">
+              <div class="flex flex-wrap items-baseline gap-2">
+                <span class="text-sm text-foreground">{z.name ?? copy.zonesUnnamed}</span>
+                {z.family && (
+                  <span class="font-mono text-xs uppercase text-muted-foreground">{z.family}</span>
+                )}
+              </div>
+              <p class="mt-1 font-mono text-xs text-muted-foreground">
+                {copy.zonesPublished}: {z.lower_text ?? '—'} – {z.upper_text ?? '—'}
+              </p>
+              {(z.lower_m != null || z.upper_m != null) && (
+                <p class="mt-1 font-mono text-xs text-muted-foreground">
+                  {copy.zonesInMetres}: {metres(z.lower_m)} {z.lower_reference ?? ''} –{' '}
+                  {metres(z.upper_m)} {z.upper_reference ?? ''}
+                </p>
+              )}
+              {z.over_point && <p class="mt-1 text-sm text-foreground">{copy.zonesOverPoint}</p>}
+              {/* How the DRAWING placed it: only where there is a drawing. */}
+              {z.drawn && z.approximate && z.terrain_m != null && (
+                <p class="mt-1 hidden text-xs text-muted-foreground md:block">
+                  {copy.zonesApproximateBefore} {metres(z.terrain_m)} {copy.zonesApproximateAfter}
+                </p>
+              )}
+              {z.drawn && z.capped && (
+                <p class="mt-1 hidden text-xs text-muted-foreground md:block">{copy.zonesCapped}</p>
+              )}
+              {!z.drawn && z.reason && copy.notDrawn[z.reason] && (
+                <p class="mt-1 hidden text-xs text-muted-foreground md:block">
+                  {copy.notDrawn[z.reason]}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )
+    }
+    {zones.available && zones.stale && <p class="mt-3 text-sm text-muted-foreground">{copy.zonesStale}</p>}
+    {zones.truncated && <p class="mt-3 text-sm text-muted-foreground">{copy.zonesTruncated}</p>}
+    <p class="mt-4 text-sm text-muted-foreground">
+      {copy.zonesOperationsNote}{' '}
+      <a href={`/studio/rodajes/${shootId}/operaciones`} class="text-foreground underline">
+        {copy.zonesOperationsLink}
+      </a>
+    </p>
+    <p class="mt-3 text-meta-2xs text-muted-foreground">
+      {zones.attribution} ·{' '}
+      <a href={zones.viewer_url} target="_blank" rel="noopener noreferrer" class="underline"
+        >{zones.viewer_url}</a
+      >
+    </p>
+  </section>
+
+  {/* // 06 · The tallest buildings near the point. */}
+  <section class="border-border bg-card rounded-lg border p-6 lg:col-span-2">
+    <Kicker n="06" label={copy.buildingsLabel} />
+    {
+      !buildings.available ? (
+        <p class="mt-3 text-sm text-muted-foreground">{copy.buildingsUnavailable}</p>
+      ) : buildings.total === 0 ? (
+        <p class="mt-3 text-sm text-muted-foreground">
+          {copy.buildingsNoneBefore} <span class="font-mono">{buildings.radius_m}</span>{' '}
+          {copy.buildingsNoneAfter}
+        </p>
+      ) : (
+        <>
+          <ol class="mt-4 space-y-2">
+            {buildings.tallest.map((b) => (
+              <li class="flex flex-wrap items-baseline gap-x-3 border-b border-border pb-2 text-sm">
+                <span class="font-mono text-foreground">{metres(b.height_m)}</span>
+                <span class="text-muted-foreground">
+                  {b.bearing_deg == null
+                    ? copy.buildingsInside
+                    : `${copy.buildingsAt} ${metres(b.distance_m)} · ${compassWord(b.bearing_deg)}`}
+                </span>
+              </li>
+            ))}
+          </ol>
+          {buildings.nearest_m != null && (
+            <p class="mt-3 text-sm text-muted-foreground">
+              {copy.buildingsNearest} <span class="font-mono text-foreground">{metres(buildings.nearest_m)}</span>.
+            </p>
+          )}
+        </>
+      )
+    }
+    <p class="mt-4 text-meta-xs text-muted-foreground">{copy.buildingsNote}</p>
+    <p class="mt-2 text-meta-2xs text-muted-foreground">{buildings.attribution}</p>
+  </section>
+</div>

@@ -1,0 +1,56 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Kicker from '@/components/Kicker.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+
+/**
+ * The kicker of a section inside a screen, with its shortcut on the right
+ * («Ver todos →»).
+ *
+ * The row is a `flex justify-between` that was copied into every section, and
+ * **with no `flex-wrap` and no `gap`**: at 375 px the kicker and the shortcut
+ * touched — measured in the panel, where «// 03  Proyectos activos (1)» and «Ver
+ * todos →» came out stuck on the same line without a single pixel between them.
+ * Here the row wraps and has a gap.
+ *
+ * ## The shortcut is FRAMED, since wave 69
+ *
+ * It was `variant="quiet"` — the level that is only text — and that is the case
+ * the owner's verdict names by hand: a shortcut GOES to another screen, so it
+ * has to be read as a control and not as the end of the kicker's line. It is
+ * `outline` now, with the `→` that says the destination is inside the product.
+ * DESIGN.md, «Jerarquía de acciones», rules (b) and (c).
+ *
+ * Eleven screens pass an `actionHref`, so this one line is eleven promotions —
+ * which is the whole reason the shortcut was extracted into a component in the
+ * first place, instead of being written by hand as `font-mono uppercase
+ * text-muted-foreground` with the size bouncing between screens.
+ */
+interface Props {
+  n?: string;
+  label: string;
+  /** The shortcut on the right. With no `href` nothing is painted. */
+  actionHref?: string;
+  /** The shortcut's text, **in lower case**: the caps come from the CSS. */
+  actionLabel?: string;
+  class?: string;
+}
+
+const { n, label, actionHref, actionLabel, class: className = '' } = Astro.props;
+---
+
+<div class={`flex flex-wrap items-end justify-between gap-x-6 gap-y-2 ${className}`}>
+  <Kicker n={n} label={label} />
+  {/* The slot on the right takes either the standard shortcut or whatever the
+      screen passes it (a counter, a couple of actions). Never both. */}
+  {
+    actionHref && actionLabel ? (
+      <a href={actionHref} class={studioButtonVariants({ variant: 'outline' })}>
+        {actionLabel}
+        <span aria-hidden="true">&rarr;</span>
+      </a>
+    ) : (
+      <slot />
+    )
+  }
+</div>

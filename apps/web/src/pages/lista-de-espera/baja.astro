@@ -1,0 +1,58 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import UnsubscribePage from '@/components/public/UnsubscribePage.astro';
+import Public from '@/layouts/Public.astro';
+import { localizedPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+import { runUnsubscribe } from '@/lib/waitlist-form';
+
+/**
+ * The unsubscribe, with a real single click. Issue #155.
+ *
+ * ## Here the GET DOES act, the opposite of what `confirmar.astro` does
+ *
+ * That page does not confirm on the `GET` because an antivirus scanner of a
+ * corporate mailbox opens every link of a mail, and a confirmation given by a
+ * robot proves nothing. Here that same scanner can only cause somebody to stop
+ * receiving a mail they might have wanted — and that is fixed by signing up
+ * again in thirty seconds.
+ *
+ * The other way round is not fixable. **The two failures do not cost the same,
+ * so the two links do not behave the same**, and that asymmetry is the decision:
+ * it always fails towards NOT writing to anybody.
+ *
+ * Putting a confirmation button here would also break the requirement: the
+ * unsubscribe is one click, not two. It is the same thing the mail's
+ * `List-Unsubscribe` header promises, which points at this very address.
+ *
+ * And it is idempotent: the unsubscribe token is never deleted, so coming back
+ * says «ya estabas» instead of accusing the link.
+ *
+ * ## 2026-08-21: the copy moved and the page gained an English twin
+ *
+ * The copy went to `lib/i18n/{es,en}.ts` and the markup to
+ * `components/public/UnsubscribePage.astro`, without editing a word. What did
+ * NOT move is the vocabulary of migration 0067 (`ok`, `ya_estaba`, `invalido`),
+ * which is data and travels in the JSON.
+ */
+export const prerender = false;
+
+const here = '/lista-de-espera/baja';
+const t = copyFor('es', 'waitlistUnsubscribe');
+const { state, failure } = await runUnsubscribe(Astro);
+---
+
+<Public
+  title={t.title}
+  description={t.description}
+  alternates={[
+    {
+      locale: 'es',
+      href: new URL(localizedPath('es', here), Astro.site ?? Astro.url).href,
+      isDefault: true,
+    },
+    { locale: 'en', href: new URL(localizedPath('en', here), Astro.site ?? Astro.url).href },
+  ]}
+>
+  <UnsubscribePage locale="es" state={state} failure={failure} />
+</Public>

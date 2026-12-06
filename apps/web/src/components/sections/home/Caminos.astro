@@ -1,0 +1,98 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { Badge } from '@/components/ui/badge';
+import type { HomePathsMessages } from '@/lib/i18n/messages';
+
+/**
+ * Los dos embudos, uno al lado del otro. Estático a propósito: es texto y
+ * enlaces, y una isla React aquí sería pagar hidratación por nada.
+ *
+ * REGLA DURA de esta sección: solo se lista lo que el producto HACE HOY. Lo
+ * que está en camino (comunidad de spots, storyboards) lleva su etiqueta de
+ * «en construcción» — la landing puede enseñar el rumbo, nunca venderlo como
+ * presente.
+ *
+ * La copia se fue al catálogo en la #226. **Lo que NO se fue son las dos listas
+ * de abajo**, y esa es la mitad importante: si algo está a medias es un hecho
+ * del PRODUCTO, no una palabra, y un traductor que recibiera esa etiqueta como
+ * cadena podría ponerla o quitarla sin que nada fallara. Las dos están vacías
+ * desde el 2026-08-05 —la comunidad de spots la enseña la sección de abajo con
+ * datos vivos, y los storyboards existen desde PRO— y se quedan escritas: una
+ * lista vacía afirma «ninguno», que no es lo mismo que «nadie ha mirado».
+ */
+interface Props {
+  copy: HomePathsMessages;
+}
+
+const { copy } = Astro.props;
+
+/** Índices de `hobbyItems` que todavía no están entregados. */
+const HOBBY_PENDING: readonly number[] = [];
+/** Índices de `proItems` que todavía no están entregados. */
+const PRO_PENDING: readonly number[] = [];
+---
+
+<section id="caminos" class="section-padding container">
+  <p class="text-meta text-muted-foreground">// 01 · {copy.kicker}</p>
+  <h2 class="font-display mt-4 max-w-3xl text-4xl leading-[0.95] tracking-tight text-balance md:text-6xl">
+    {copy.headingBefore} <span class="text-chrome">{copy.headingAccent}</span>
+  </h2>
+
+  <div class="mt-12 grid gap-6 md:grid-cols-2">
+    <div class="border-border bg-card flex flex-col rounded-lg border p-6 md:p-8">
+      <p class="text-meta text-muted-foreground">{copy.hobbyKicker}</p>
+      <h3 class="font-display mt-3 text-2xl tracking-tight md:text-3xl">
+        {copy.hobbyHeading}
+      </h3>
+      <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+        {copy.hobbyLead}
+      </p>
+      <ul class="mt-6 flex-1 space-y-3">
+        {
+          copy.hobbyItems.map((txt, i) => (
+            <li class="flex items-start gap-3 text-sm">
+              <span class="text-muted-foreground mt-0.5 font-mono text-xs">→</span>
+              <span class:list={[HOBBY_PENDING.includes(i) && 'text-muted-foreground']}>
+                {txt}
+                {HOBBY_PENDING.includes(i) && (
+                  <Badge variant="outline" className="ml-2 align-middle text-[0.6rem]">
+                    {copy.building}
+                  </Badge>
+                )}
+              </span>
+            </li>
+          ))
+        }
+      </ul>
+      <p class="text-meta text-muted-foreground mt-6">{copy.hobbyFoot}</p>
+    </div>
+
+    <div class="border-border bg-card flex flex-col rounded-lg border p-6 md:p-8">
+      <p class="text-meta text-muted-foreground">{copy.proKicker}</p>
+      <h3 class="font-display mt-3 text-2xl tracking-tight md:text-3xl">
+        {copy.proHeading}
+      </h3>
+      <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+        {copy.proLead}
+      </p>
+      <ul class="mt-6 flex-1 space-y-3">
+        {
+          copy.proItems.map((txt, i) => (
+            <li class="flex items-start gap-3 text-sm">
+              <span class="text-muted-foreground mt-0.5 font-mono text-xs">→</span>
+              <span class:list={[PRO_PENDING.includes(i) && 'text-muted-foreground']}>
+                {txt}
+                {PRO_PENDING.includes(i) && (
+                  <Badge variant="outline" className="ml-2 align-middle text-[0.6rem]">
+                    {copy.onTheWay}
+                  </Badge>
+                )}
+              </span>
+            </li>
+          ))
+        }
+      </ul>
+      <p class="text-meta text-muted-foreground mt-6">{copy.proFoot}</p>
+    </div>
+  </div>
+</section>

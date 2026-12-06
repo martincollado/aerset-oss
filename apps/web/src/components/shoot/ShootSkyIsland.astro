@@ -1,0 +1,166 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * The SLOW half of a shoot's record, rendered as a server island (issue #297).
+ *
+ * `/studio/rodajes/[id]` used to await `GET /v1/shoots/{id}/viability` before a
+ * single byte left the server. That answer walks ENAIRE, MITECO, Open-Meteo and
+ * NOAA one after the other (#278), and ENAIRE's airspace alone has a p95 of
+ * 8,75 s measured in production — so the whole record, crew and checklist
+ * included, waited on the slowest third party it talks to. Mounted with
+ * `server:defer`, the page is sent without it and this component is fetched by
+ * the browser straight after, while a placeholder holds its room.
+ *
+ * Since #338 it serves two screens: the shoot's summary (the traffic light
+ * alone, `withSky` off) and «Rodando», the day's screen (all three).
+ *
+ * ## ONE island, THREE places on the screen, and that is on purpose
+ *
+ * The same answer feeds three panels: the viability panel (07), the hourly
+ * weather (12), painted from the `forecast` that viability carries so that one
+ * render stays ONE Open-Meteo call (#278, and the measured slack of
+ * `WEATHER_PER_MINUTE` assumes it), and the navigation satellites (14), painted
+ * from its `gnss` (#288) so they are not computed twice. Separate islands would
+ * each ask for viability, and with two web replicas behind the gateway no
+ * in-process memo could fold them into one. So this island renders panel 07
+ * where it sits, renders 12 and 14 inside `<template>`s, and a short inline
+ * script moves each into the slot the page left for it
+ * (`data-sky-slot="weather|gnss"` + `data-sky-shoot`). Scripts in an island's
+ * HTML run when Astro inserts it (it uses `createContextualFragment`), and the
+ * public web sends no `script-src` (`lib/security.ts`). The slots also carry
+ * `data-island-slot`, which is what `lib/island-refusal.ts` fills when the
+ * island is refused.
+ *
+ * ## Where the session comes from
+ *
+ * NOT from the props. Props travel encrypted in the island's URL, but the key is
+ * baked into the image and the URL sits in the HTML, so nothing secret goes
+ * there: the island reads `Astro.locals.session`, which the middleware sets for
+ * `/_server-islands/*` exactly as for `/studio` — same cookie, same gate, same
+ * closed-beta check. The props are identifiers and the shoot's own dates.
+ */
+import ShootGnssPanel from '@/components/ShootGnssPanel.astro';
+import ShootViabilityPanel from '@/components/ShootViabilityPanel.astro';
+import ShootWeatherPanel from '@/components/ShootWeatherPanel.astro';
+import { api, type ShootViability, type Tenant } from '@/lib/api';
+import { copyFor, gnssFor, weatherFor } from '@/lib/i18n/messages';
+
+interface Props {
+  shootId: string;
+  locationId: string;
+  date: string;
+  isNight: boolean;
+  hasCoords: boolean;
+  start: string | null;
+  end: string | null;
+  /** The shoot's height ceiling, for the extended weather's aloft reading (#287). */
+  maxHeight: number | null;
+  viabilityNumeral: string;
+  /**
+   * The weather and the satellites, painted into the page's slots (#338). The
+   * summary shows the traffic light alone and leaves no slots, so it asks for
+   * no templates: a template with no slot is a panel computed and thrown away.
+   * The day's screen, «Rodando», asks for both.
+   */
+  withSky?: boolean;
+  weatherNumeral?: string;
+  gnssNumeral?: string;
+}
+
+const {
+  shootId,
+  locationId,
+  date,
+  isNight,
+  hasCoords,
+  start,
+  end,
+  maxHeight,
+  viabilityNumeral,
+  withSky = false,
+  weatherNumeral = '',
+  gnssNumeral = '',
+} = Astro.props;
+const { token, locale } = Astro.locals.session;
+const copy = copyFor(locale, 'studioShoot');
+const weatherCopy = weatherFor(locale);
+const gnssCopy = gnssFor(locale);
+
+// `null` is «the panel could not be composed», which the panel says in words.
+const viability = await api
+  .get<ShootViability>(`/v1/shoots/${shootId}/viability`, token)
+  .catch(() => null);
+const weather = viability?.forecast ?? null;
+// The satellites over the shoot's hours (#288), from the SAME answer. `null`
+// reads as «we could not work it out», never as a clear sky.
+const gnss = viability?.gnss ?? null;
+// A 429 on the provider is not a failure and the weather panel says it in other
+// words (issue #88). It arrives as the weather ROW's reason, composed by the API.
+const weatherRow = viability?.layers.find((row) => row.layer === 'weather') ?? null;
+const ritmo: string | null =
+  weatherRow?.reason_key === 'viability.weather.rate_limited' ? weatherRow.reason : null;
+// The plan, ONLY when the answer served the free half of something (issue #306):
+// the notice has to name the plan that opens it. Asked only then, so during the
+// closed beta — when nothing is withheld — this island makes no extra call.
+const withheld = weather?.advanced_limited_by_plan === true || gnss?.terrain?.status === 'plan';
+const plan = withheld
+  ? ((await api.get<Tenant>('/v1/tenant', token).catch(() => null))?.plan ?? null)
+  : null;
+---
+
+<ShootViabilityPanel
+  viability={viability}
+  shootId={shootId}
+  locationId={locationId}
+  numeral={viabilityNumeral}
+  locale={locale}
+  copy={copy.viability}
+/>
+{withSky && (
+<>
+<template data-sky-template="weather">
+  <ShootWeatherPanel
+    plan={plan}
+    numeral={weatherNumeral}
+    shootId={shootId}
+    date={date}
+    isNight={isNight}
+    hasCoords={hasCoords}
+    weather={weather}
+    ritmo={ritmo}
+    start={start}
+    end={end}
+    locale={locale}
+    copy={weatherCopy}
+    maxHeight={maxHeight}
+  />
+</template>
+<template data-sky-template="gnss">
+  <ShootGnssPanel
+    numeral={gnssNumeral}
+    gnss={gnss}
+    plan={plan}
+    hasCoords={hasCoords}
+    locale={locale}
+    copy={gnssCopy}
+  />
+</template>
+</>
+)}
+<script is:inline data-sky-shoot={shootId}>
+  (function (script) {
+    if (!script) return;
+    var shoot = script.getAttribute('data-sky-shoot');
+    var templates = document.querySelectorAll('template[data-sky-template]');
+    for (var i = 0; i < templates.length; i++) {
+      var template = templates[i];
+      var name = template.getAttribute('data-sky-template');
+      var slot = document.querySelector(
+        '[data-sky-slot="' + name + '"][data-sky-shoot="' + shoot + '"]',
+      );
+      if (slot) slot.replaceWith(template.content);
+      template.remove();
+    }
+    script.remove();
+  })(document.currentScript);
+</script>

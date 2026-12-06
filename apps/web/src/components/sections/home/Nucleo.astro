@@ -1,0 +1,55 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import type { HomeCoreMessages } from '@/lib/i18n/messages';
+import { CORE_SOURCES } from '@/lib/quotations';
+
+/**
+ * El núcleo compartido: lo que hace que el producto valga con datos oficiales
+ * detrás. Cada tarjeta nombra su fuente — la credibilidad de esta sección es
+ * la atribución, no el adjetivo.
+ *
+ * **Y la tercera atribución es la que enseñó dónde está la frontera.** Decía
+ * «AESA · BOE · Reglamentos UE, con fuente y vigencia», y `test_i18n_frontier`
+ * la rechazó en el catálogo el primer día: nombra una gaceta. Tiene razón — los
+ * nombres de las publicaciones sobre las que se apoya el catálogo normativo no
+ * son copia de interfaz, y un «BOE» traducido no nombra nada. Así que esos
+ * nombres viven en `lib/quotations.ts` y aquí se juntan con la parte que SÍ es
+ * copia. La línea servida no cambia ni un carácter.
+ */
+interface Props {
+  copy: HomeCoreMessages;
+}
+
+const { copy } = Astro.props;
+
+const pieces = [
+  copy.engine,
+  copy.airspace,
+  { ...copy.assistant, source: `${CORE_SOURCES}${copy.assistant.source}` },
+];
+---
+
+<section class="border-border border-y">
+  <div class="section-padding container">
+    <p class="text-meta text-muted-foreground">// 02 · {copy.kicker}</p>
+    <h2 class="font-display mt-4 max-w-3xl text-4xl leading-[0.95] tracking-tight text-balance md:text-6xl">
+      {copy.heading}
+    </h2>
+    <p class="text-muted-foreground mt-4 max-w-2xl text-base leading-relaxed">
+      {copy.lead}
+    </p>
+
+    <div class="mt-12 grid gap-px overflow-hidden rounded-lg border md:grid-cols-3">
+      {
+        pieces.map((p, i) => (
+          <div class="bg-card p-6 md:p-8">
+            <p class="text-meta text-muted-foreground">{String(i + 1).padStart(2, '0')}</p>
+            <h3 class="font-display mt-3 text-xl tracking-tight md:text-2xl">{p.title}</h3>
+            <p class="text-muted-foreground mt-3 text-sm leading-relaxed">{p.text}</p>
+            <p class="text-meta-xs text-muted-foreground mt-6">{p.source}</p>
+          </div>
+        ))
+      }
+    </div>
+  </div>
+</section>

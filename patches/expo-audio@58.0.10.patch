@@ -1,0 +1,63 @@
+diff --git a/ios/AudioModule.swift b/ios/AudioModule.swift
+index 42ce9e8f213ebc243db25ef836456757b0daeb09..ffd0a2ccb113ba332f9eb621372dfe0ecd9c734f 100644
+--- a/ios/AudioModule.swift
++++ b/ios/AudioModule.swift
+@@ -5,6 +5,11 @@ public class AudioModule: Module {
+   private let registry = AudioComponentRegistry()
+ 
+   private let sessionQueue = DispatchQueue(label: "expo.modules.audio.session", qos: .userInitiated)
++  // Aerset patch: the recorder's blocking calls get a queue of their own. Expo runs every
++  // module's AsyncFunction on ONE shared serial queue, so a `prepareToRecord` that CoreAudio
++  // never answers (measured on the iOS 26.5 simulator under Xcode 27, 2026-10-02) used to
++  // stall every other Expo async call in the app (secure store, file system, audio mode).
++  private let recorderQueue = DispatchQueue(label: "expo.modules.audio.recorder", qos: .userInitiated)
+   private var sessionIsActive = false
+   private var audioSessionActivityKeepers = Set<String>()
+   private let audioEnabled = OSAllocatedUnfairLock(initialState: true)
+@@ -495,8 +500,11 @@ public class AudioModule: Module {
+         )
+         recordSessionActive(true)
+       }
++      .runOnQueue(recorderQueue)
+ 
+-      Function("record") { (recorder: AudioRecorder, options: RecordOptions?) in
++      // Aerset patch: `record()` starts CoreAudio's input and can block like `prepare`, so it
++      // leaves the JS thread too (it returns a promise now; the status is the same).
++      AsyncFunction("record") { (recorder: AudioRecorder, options: RecordOptions?) in
+         try checkPermissions()
+ 
+         switch (options?.atTime, options?.forDuration) {
+@@ -517,6 +525,7 @@ public class AudioModule: Module {
+           return try recorder.startRecording()
+         }
+       }
++      .runOnQueue(recorderQueue)
+ 
+       Function("pause") { recorder in
+         try checkPermissions()
+@@ -527,6 +536,7 @@ public class AudioModule: Module {
+         try checkPermissions()
+         recorder.stopRecording()
+       }
++      .runOnQueue(recorderQueue)
+ 
+       Function("getStatus") { recorder -> [String: Any] in
+         recorder.getRecordingStatus()
+diff --git a/ios/AudioRecorder.swift b/ios/AudioRecorder.swift
+index 198fe6dc95b564ff3916657f14ea67fc44d2e424..6767eace5e8f3e0afd22b6a0170f26ca3ec1a009 100644
+--- a/ios/AudioRecorder.swift
++++ b/ios/AudioRecorder.swift
+@@ -37,8 +37,12 @@ class AudioRecorder: SharedRef<AVAudioRecorder>, RecordingResultHandler {
+     ref.delegate = recordingDelegate
+   }
+ 
++  // Aerset patch: never take AVAudioRecorder's lock unless a recording was started. A
++  // `prepareToRecord` blocked inside CoreAudio holds that lock, and this getter is read
++  // SYNCHRONOUSLY from the JS thread (`recorder.isRecording`) and from `setAudioMode`:
++  // asking it then froze the whole JS thread.
+   var isRecording: Bool {
+-    ref.isRecording
++    currentState == .recording && ref.isRecording
+   }
+ 
+   var currentTime: Double {

@@ -1,0 +1,347 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ActionButton from '@/components/ActionButton.astro';
+import ActionPanel from '@/components/ActionPanel.astro';
+import Combobox, { type ComboboxOption } from '@/components/Combobox';
+import EmptyState from '@/components/EmptyState.astro';
+import Flash from '@/components/Flash.astro';
+import Notice from '@/components/Notice.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import Tag from '@/components/Tag.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import { api, type Client, type Project, type Tenant } from '@/lib/api';
+import {
+  bool,
+  errorMessage,
+  fieldChecked,
+  fieldValue,
+  labelIn,
+  optionsIn,
+  optStr,
+  type Submitted,
+  str,
+  submittedValues,
+} from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+
+const token = Astro.locals.session.token;
+/** In what language this person is being served (issue #226, migration 0096).
+ *  From the SESSION and never from the address: `/studio` carries no prefix. */
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioProjects');
+/** The statuses come from `lib/forms.ts` and never from this catalogue: they
+ *  mirror an `enums.py` vocabulary that four tests read out of that file with a
+ *  regex, so the translation sits beside the source list behind `optionsIn`. */
+const statuses = optionsIn('projectStatuses', locale);
+let error: string | null = null;
+/** What was TYPED in a POST that came back with an error (issue #255, wave 63).
+ *  One form and one intent on this screen, so an error can only be this
+ *  panel's. */
+let submitted: Submitted | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  try {
+    await api.post(
+      '/v1/projects',
+      {
+        title: str(fd, 'title'),
+        status: str(fd, 'status') || 'IDEA',
+        // Empty = no client, which is a legitimate state and not an oversight:
+        // there is own work, tests and spec work. Forcing it to be filled in is
+        // the sure way to fill the client book with «varios», «-» and «yo».
+        client_id: optStr(fd, 'client_id'),
+        client_confidential: bool(fd, 'client_confidential'),
+        logline: optStr(fd, 'logline'),
+      },
+      token,
+    );
+    return Astro.redirect('/studio/proyectos?ok=created');
+  } catch (e) {
+    error = errorMessage(e, locale);
+    submitted = submittedValues(fd);
+  }
+}
+
+const [projects, clients, tenant] = await Promise.all([
+  api.get<Project[]>('/v1/projects', token),
+  api.get<Client[]>('/v1/clients', token),
+  api.get<Tenant>('/v1/tenant', token),
+]);
+
+/**
+ * The project quota, said BEFORE the form gets filled in (review #164, B1).
+ *
+ * In Gratis the cap is **1**, so this is the screen where it is always hit —
+ * and it was the only one of the two that did not say so: `CREAR PROYECTO` came
+ * out enabled, with no counter, no notice and no link to `/precios`, and the cap
+ * arrived as a 402 after typing title, status, client and logline. A plan limit
+ * communicated as a failure reads like a broken product, and here it is on top
+ * of that the first action of a new account.
+ *
+ * The pattern is `/studio/clientes`'s, whole and not half done: counter, notice
+ * and a coherent button. And the number comes from the SAME `COUNTED` that
+ * rejects —it rides in `/v1/tenant`—, never from `projects.length`: today they
+ * would give the same and the day the list gets paginated, not; and to whoever
+ * sees «1/1» and gets a 402 you gave a bug, not a cap.
+ */
+const quota = tenant.usage.projects ?? { used: projects.length, limit: null };
+const atLimit = quota.limit !== null && quota.used >= quota.limit;
+
+// The empty option goes FIRST and is the one the combobox takes with no initial
+// value, just as a `<select>` would. Without it, creating a project would link
+// the first client of the list at random — the field is optional and has to be
+// able to stay empty without anybody having to think about it.
+const clientOptions: ComboboxOption[] = [
+  { value: '', label: copy.form.noClient },
+  ...clients.map((c) => ({
+    value: c.id,
+    label: c.name,
+    hint: c.tax_id ?? undefined,
+    keywords: c.contact_name ?? undefined,
+  })),
+];
+
+// How many projects still drag the client along as free text from before
+// migration 0065. Shown only if there is any: measured on 2026-08-12 they are
+// zero in local, stg and production, so normally this notice does not exist.
+const withoutCard = projects.filter((p) => p.client && !p.client_id).length;
+
+/** Whether the creation panel arrives open (issue #255): the `?nueva=1`
+ *  somebody asked for, or a POST that came back with an error and the typed
+ *  values still in the fields. One form and one intent on this screen, so there
+ *  is no `failedIntent` to tell two of them apart. */
+const panelOpen = Astro.url.searchParams.has('nueva') || error != null;
+
+/** What went wrong before landing here, if anything did (review #164, M5).
+ *  The project record writes it when it cannot be opened — see `lib/projects.ts`. */
+const loadError = Astro.url.searchParams.get('error');
+
+/** Hoisted because the Astro compiler refuses a `{{` opening an attribute
+ *  INSIDE an expression, which is where the empty state lives. See the same
+ *  note on `localizaciones/index.astro`. */
+const newProjectAction = { href: '?nueva=1#nueva', label: copy.form.label, open: panelOpen };
+---
+
+<Studio title={copy.title} section="proyectos">
+  <PageHeader n="01" kicker={copy.kicker} title={copy.title}>
+    <div slot="acciones" class="flex flex-wrap items-end justify-end gap-x-6 gap-y-3">
+      <div class="text-right">
+        {/* The counter goes where it already is in Clientes: top right and in
+            mono, which is where «cuánto me queda» is read without looking. */}
+        <p class="font-mono text-sm uppercase text-muted-foreground">
+          {quota.used}/{quota.limit ?? '∞'}{copy.countSuffix}
+        </p>
+        {/* While «Clientes» is not in the studio's row of sections, this is the
+            way to the client book from where it gets used. It stays a plain
+            link and not an `ActionButton`: that one opens a panel of THIS
+            screen, and its `+` would promise an alta that happens elsewhere. */}
+        <a href="/studio/clientes" class={`mt-1 ${studioButtonVariants({ variant: 'row' })}`}>
+          {copy.clientsLink} <span aria-hidden="true">&rarr;</span>
+        </a>
+      </div>
+      <ActionButton panel="nueva" label={copy.form.label} primary open={panelOpen} />
+    </div>
+  </PageHeader>
+  <Flash locale={locale} />
+
+  {
+    /* Why a project could not be opened, if that is how this list was reached
+       (review #164, M5). Written by `lib/projects.ts`. It goes HERE and not
+       inside the panel: the panel is `hidden` when closed, and an explanation
+       nobody sees is the silence this fixes. It is text coming from the URL:
+       painted as TEXT — Astro escapes the interpolation — and never as markup,
+       which is the same rule `rodajes/index.astro` follows for its half. */
+    loadError && (
+      <p class="mt-6 max-w-[60ch] rounded-md border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
+        {loadError}
+      </p>
+    )
+  }
+
+  {
+    atLimit && (
+      <Notice
+        class="mt-6"
+        tone="warn"
+        kicker={copy.limitKicker}
+        title={
+          quota.limit === 1
+            ? `${copy.limitTitleBeforeOne}${quota.limit}${copy.limitTitleAfterOne}`
+            : `${copy.limitTitleBeforeMany}${quota.limit}${copy.limitTitleAfterMany}`
+        }
+        description={copy.limitBody}
+        actionHref="/precios"
+        actionLabel={copy.limitAction}
+      />
+    )
+  }
+
+  {
+    withoutCard > 0 && (
+      <p class="mt-6 border border-border p-4 text-sm text-muted-foreground">
+        {withoutCard === 1
+          ? copy.handTypedOne
+          : `${copy.handTypedManyBefore}${withoutCard}${copy.handTypedManyAfter}`}
+      </p>
+    )
+  }
+
+  {/* The form under the header and at full width (#255). It was a 360 px
+      column that competed with the list always and, with no project yet, was
+      the only thing on a screen you opened to read. */}
+  <ActionPanel
+    id="nueva"
+    n="02"
+    title={copy.form.label}
+    open={panelOpen}
+    closeHref="/studio/proyectos"
+  >
+    {error && <p class="mb-6 border border-destructive p-3 font-mono text-sm text-destructive">{error}</p>}
+    <form method="POST">
+      <div>
+        <label for="title">{copy.form.title}</label>
+        <input
+          id="title"
+          name="title"
+          required
+          maxlength="200"
+          value={fieldValue(submitted, null, 'title')}
+        />
+      </div>
+      <div>
+        <label for="status">{copy.form.status}</label>
+        <select id="status" name="status">
+          {
+            statuses.map(([value, label]) => (
+              <option value={value} selected={fieldValue(submitted, null, 'status') === value}>
+                {label}
+              </option>
+            ))
+          }
+        </select>
+      </div>
+      <div>
+        <label id="client-label" for="client_id">{copy.form.client}</label>
+        {/* `client:load`, never `client:visible`: a form field cannot have a
+            moment in which it is visible and does not answer yet. And it is
+            the same reason it survives the panel — a closed panel is `hidden`,
+            so `visible` would leave the field inert until it was opened. */}
+        <Combobox
+          client:load
+          id="client_id"
+          labelId="client-label"
+          name="client_id"
+          value={fieldValue(submitted, null, 'client_id')}
+          options={clientOptions}
+          searchable={clients.length > 8}
+          searchPlaceholder={copy.form.searchPlaceholder}
+          emptyText={copy.form.emptyText}
+        />
+        <p class="mt-1 text-meta-xs text-muted-foreground">
+          {copy.form.optional}{' '}
+          <a href="/studio/clientes" class="underline underline-offset-4">{copy.form.createRecord}</a>
+        </p>
+      </div>
+      <label class="check col-span-full items-start whitespace-normal text-sm text-muted-foreground">
+        <input
+          type="checkbox"
+          id="client_confidential"
+          name="client_confidential"
+          class="mt-0.5"
+          checked={fieldChecked(submitted, null, 'client_confidential')}
+        />
+        <span>{copy.form.confidential}</span>
+      </label>
+      {/* The logline is a sentence, so it takes the whole row. */}
+      <div class="col-span-full">
+        <label for="logline">{copy.form.logline}</label>
+        <textarea id="logline" name="logline" rows="3">{fieldValue(submitted, null, 'logline')}</textarea>
+      </div>
+      {/* Coherent with the notice above: without the `disabled` the button
+          invites filling in the form to get a 402. And hiding it, no: whoever
+          is at the cap has to see that the action exists and why it is not
+          available. Same criterion as `/studio/clientes`. */}
+      <div class="col-span-full">
+        <button type="submit" class="btn-primary" disabled={atLimit}>{copy.form.submit}</button>
+      </div>
+    </form>
+  </ActionPanel>
+
+  <div class="mt-10">
+    <section>
+      {
+        projects.length === 0 ? (
+          <EmptyState
+            title={copy.emptyTitle}
+            description={copy.emptyBody}
+            action={newProjectAction}
+          />
+        ) : (
+          <table class="table-stack table-stack-actions">
+            <thead>
+              <tr>
+                <th>{copy.columns.title}</th>
+                <th>{copy.columns.status}</th>
+                <th>{copy.columns.client}</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {projects.map((p) => (
+                <tr>
+                  <td data-label={copy.columns.title}>
+                    <a href={`/studio/proyectos/${p.id}`} class="hover:text-foreground">
+                      {p.title}
+                    </a>
+                    {p.logline && <p class="mt-1 text-sm text-muted-foreground">{p.logline}</p>}
+                  </td>
+                  <td data-label={copy.columns.status}>
+                    <Tag label={labelIn('projectStatuses', p.status, locale)} />
+                  </td>
+                  <td data-label={copy.columns.client} class="text-muted-foreground">
+                    {p.client_id && p.client_name ? (
+                      <a href={`/studio/clientes/${p.client_id}`} class="hover:text-foreground">
+                        {p.client_name}
+                      </a>
+                    ) : p.client ? (
+                      // The text from before. Shown as it is and in grey, with
+                      // its tag beside: it is not a card, and saying otherwise
+                      // would make one believe that client is already grouped.
+                      <span class="inline-flex flex-wrap items-center gap-2">
+                        {p.client}
+                        <Tag tone="mute" label={copy.noRecordTag} />
+                      </span>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
+                  <td>
+                    {/* Planning the next shoot is the frequent act on a project;
+                        opening it to edit the logline is the rare one. Both are
+                        offered here so neither costs a detour. */}
+                    <div class="flex flex-wrap items-center gap-2 md:justify-end">
+                      <a href={`/studio/rodajes?proyecto=${p.id}#nueva`} class="btn-row">
+                        {copy.addShoot}
+                      </a>
+                      {/* The storyboard lived only inside the record, and with
+                          the list in front there was no trace of it: the screen
+                          existed and could not be found. */}
+                      <a href={`/studio/proyectos/${p.id}/storyboard`} class="btn-row">
+                        {copy.storyboard}
+                      </a>
+                      <a href={`/studio/proyectos/${p.id}`} class="btn-row">
+                        {copy.open}
+                      </a>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )
+      }
+    </section>
+  </div>
+</Studio>

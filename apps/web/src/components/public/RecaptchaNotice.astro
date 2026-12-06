@@ -1,0 +1,49 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import type { Locale } from '@/lib/i18n';
+import { chromeFor } from '@/lib/i18n/messages';
+
+/**
+ * What a public form says about reCAPTCHA, under its button.
+ *
+ * Google lets the floating badge be hidden only if the page says this instead, so
+ * the global style and the sentence travel together. The script that does the
+ * check rides here too: a page with this notice is a page with such a form.
+ */
+interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+const copy = chromeFor(locale).botCheck;
+---
+
+<p class="mt-4 max-w-[52ch] text-xs leading-relaxed text-muted-foreground">
+  {copy.before}{' '}
+  <a
+    href="https://policies.google.com/privacy"
+    target="_blank"
+    rel="noopener noreferrer"
+    class="underline underline-offset-4">{copy.privacy}</a
+  >{' '}
+  {copy.between}{' '}
+  <a
+    href="https://policies.google.com/terms"
+    target="_blank"
+    rel="noopener noreferrer"
+    class="underline underline-offset-4">{copy.terms}</a
+  >{' '}
+  {copy.after}
+</p>
+
+<style is:global>
+  .grecaptcha-badge {
+    visibility: hidden;
+  }
+</style>
+
+<script>
+  import { watchRecaptchaForms } from '@/lib/recaptcha-client';
+
+  watchRecaptchaForms();
+</script>

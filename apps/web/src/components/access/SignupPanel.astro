@@ -1,0 +1,84 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import SignInProviders from '@/components/SignInProviders.astro';
+import { devAuthBypassActive, PRIVATE_PREVIEW } from '@/lib/config';
+import { type Locale, pathIn } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+
+interface Props {
+  locale: Locale;
+}
+const { locale } = Astro.props;
+const t = copyFor(locale, 'signup');
+
+const PLANES_DE_PAGO = new Set(['BASIC', 'PRO', 'EXPERT']);
+const plan = (Astro.url.searchParams.get('plan') ?? '').toUpperCase();
+
+/**
+ * What goes in the slot of `Access.astro` on `/signup`, in one locale.
+ *
+ * ## `?plan=` and `next`, unchanged and unprefixed
+ *
+ * `?plan=` comes from the pricing page — which now exists in two languages, and
+ * this is where that matters: `/en/precios` links here with the same parameter,
+ * and the destination is the same `/studio/ajustes`. The studio carries NO
+ * language prefix (decision 2 of #226: its language is the person's, and since
+ * migration 0096 the sign-up hook writes it from `Accept-Language`), so this
+ * value must not go through `pathIn`.
+ *
+ * It is validated against the paid plans instead of forwarding whatever
+ * arrives: `next` ends in a redirect, and an unchecked parameter is where an
+ * open redirector with our face on it slips in.
+ */
+const next = PLANES_DE_PAGO.has(plan) ? `/studio/ajustes?plan=${plan}` : '/studio';
+---
+
+{
+  /* The beta is said HERE, before the Google button (wave 23, from the sweep):
+     this screen let the account be handed over and the closed door was found out
+     later, on /acceso-limitado. Whoever arrives invited or from the waiting list
+     gets in all the same; whoever does not finds out before giving anything. */
+  PRIVATE_PREVIEW && (
+    <p class="border-border text-muted-foreground max-w-[36ch] border px-3.5 py-2.5 text-sm leading-relaxed">
+      {t.betaBefore} <strong class="text-foreground">{t.betaStrong}</strong>
+      {t.betaMiddle}{' '}
+      {/* The waiting list does not exist in English yet: `pathIn` leaves the
+          link on the Spanish one instead of minting a 404. */}
+      <a href={pathIn(locale, '/lista-de-espera')} class="text-foreground underline underline-offset-4"
+        >{t.betaLinkLabel}</a
+      >{t.betaAfter}
+    </p>
+  )
+}
+<p class="max-w-[36ch] text-sm leading-relaxed text-muted-foreground">{t.lead}</p>
+
+<ul class="flex flex-col gap-2 font-mono text-[14px] uppercase tracking-[0.08em] text-muted-foreground">
+  {
+    t.included.map((item) => (
+      <li class="flex items-baseline gap-3">
+        <span class="block size-1.5 shrink-0 translate-y-[-1px] bg-white" />
+        {item}
+      </li>
+    ))
+  }
+</ul>
+
+{
+  devAuthBypassActive ? (
+    <p class="border border-border px-3.5 py-2.5 font-mono text-[14px] uppercase tracking-[0.08em] text-muted-foreground">
+      DEV_AUTH_BYPASS {t.bypassNotice}{' '}
+      <a href={next} class="text-foreground underline underline-offset-4">
+        {t.bypassCta}
+      </a>
+    </p>
+  ) : (
+    <SignInProviders next={next} verb={t.providersVerb} />
+  )
+}
+
+<p class="font-mono text-[14px] uppercase leading-relaxed tracking-[0.08em] text-muted-foreground">
+  {t.haveAccountBefore}{' '}
+  <a href={pathIn(locale, '/login')} class="text-foreground underline underline-offset-4"
+    >{t.haveAccountCta}</a
+  >
+</p>

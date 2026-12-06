@@ -1,0 +1,194 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatDecimals } from '@numbers';
+import { avatarDataUri } from '@/components/spots/avatar';
+import { toneFor } from '@/components/spots/difficulty';
+import Marketing from '@/layouts/Marketing.astro';
+import { SIGNUP_CTA } from '@/lib/alta';
+import { api } from '@/lib/api';
+import { formatDate } from '@/lib/dates';
+import { localeFromPath } from '@/lib/i18n';
+import { chromeFor } from '@/lib/i18n/messages';
+
+/**
+ * An author's public page.
+ *
+ * ## It exists because somebody switched it on, not because we deployed
+ *
+ * Three conditions and the API decides them: address chosen, byline chosen and
+ * switch on. Any one missing returns 404 — the same 404 as an invented address,
+ * and that is on purpose: a 403 would confirm that the account exists and has
+ * the profile off, which is already information about somebody who asked not to
+ * appear.
+ *
+ * ## What is shown and what is not
+ *
+ * The byline, the bio, the level and the published spots. Not the email, not
+ * the account name, not the organisation: the level is reputation and showing
+ * it makes sense. There is nothing else to hide since #77 — the community
+ * stopped having a wallet.
+ *
+ * The spots link to their page, which still asks for an account (decision of
+ * 2026-08-04). That is the funnel and not an oversight — but the card carries
+ * the verdict and the rating so the page is worth something without signing in.
+ *
+ * ## The verdict compels the attribution
+ *
+ * The classification of each spot is painted, so the same rule as on the map
+ * applies here: name ENAIRE and MITECO and say that this is not legal advice.
+ * The attribution to MITECO is an obligation of its licence, and this page is
+ * one a search engine is going to index.
+ */
+interface AuthorSpot {
+  slug: string;
+  name: string;
+  difficulty: string;
+  verification: string;
+  rating_avg: number | null;
+  rating_count: number;
+  created_at: string;
+}
+
+interface Author {
+  handle: string;
+  display_name: string;
+  bio: string | null;
+  level_name: string;
+  points_total: number;
+  member_since: string | null;
+  spots: AuthorSpot[];
+}
+
+const { handle } = Astro.params;
+
+let author: Author | null = null;
+try {
+  author = await api.get<Author>(`/v1/public/spots/authors/${encodeURIComponent(handle ?? '')}`);
+} catch {
+  /* 404 below: does not exist, not switched on, or no byline. Either way. */
+}
+
+if (!author) {
+  return new Response(null, { status: 404 });
+}
+
+const locale = localeFromPath(Astro.url.pathname);
+const dateFmt = (iso: string) => formatDate(iso, 'monthYear', locale);
+
+// The signup CTA label is named by KEY since #226: `alta.ts` decides the door
+// and the address, and the catalogue supplies the word.
+const signupLabel = chromeFor(locale).signupCta[SIGNUP_CTA.key];
+---
+
+<Marketing
+  title={`${author.display_name} · spots de vuelo en Aerset`}
+  description={author.bio ??
+    `Los puntos de vuelo con dron que ${author.display_name} ha compartido con la comunidad de Aerset.`}
+>
+  <div class="container section-padding">
+    {/* ───────────────────────────────────────────────── the person ── */}
+    <header class="flex flex-wrap items-start gap-6">
+      <img
+        src={avatarDataUri(author.handle, author.display_name, { size: 112 })}
+        alt=""
+        width="96"
+        height="96"
+        class="size-24 shrink-0 rounded-full"
+      />
+      <div class="min-w-0 flex-1">
+        <p class="text-meta text-muted-foreground">// Comunidad Aerset</p>
+        <h1 class="font-display mt-3 text-4xl tracking-tight md:text-5xl">
+          {author.display_name}
+        </h1>
+        <p class="text-meta mt-2 text-muted-foreground">@{author.handle}</p>
+        {author.bio && <p class="mt-4 max-w-[60ch] text-lg text-muted-foreground">{author.bio}</p>}
+        <p class="text-meta mt-5 flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+          <span class="text-foreground">{author.level_name}</span>
+          <span>{author.points_total} puntos</span>
+          <span>
+            {author.spots.length} spot{author.spots.length === 1 ? '' : 's'}
+          </span>
+          {author.member_since && <span>desde {dateFmt(author.member_since)}</span>}
+        </p>
+      </div>
+    </header>
+
+    {/* ──────────────────────────────────────────────── their spots ── */}
+    <section class="mt-14">
+      <h2 class="text-meta text-muted-foreground">// Lo que ha compartido</h2>
+
+      {
+        author.spots.length === 0 ? (
+          <p class="mt-4 text-muted-foreground">Todavía no ha publicado ningún spot.</p>
+        ) : (
+          <div class="mt-4 grid gap-px overflow-hidden rounded-lg border border-border bg-border md:grid-cols-2 lg:grid-cols-3">
+            {author.spots.map((spot) => {
+              const tono = toneFor(spot.difficulty);
+              return (
+                <a
+                  href={`/studio/spots/${spot.slug}`}
+                  class="group bg-card p-5 transition-colors hover:bg-accent"
+                >
+                  <p class="text-meta flex items-center gap-2 text-muted-foreground">
+                    <span
+                      aria-hidden="true"
+                      class="inline-block size-2.5 shrink-0 rounded-full"
+                      style={`background-color:${tono.color}`}
+                    />
+                    {tono.label}
+                  </p>
+                  <p class="font-display mt-3 text-xl tracking-tight group-hover:underline">
+                    {spot.name}
+                  </p>
+                  {/* The rating carries NO locale, and that is measured rather
+                      than pending: this page has no English version —there is no
+                      `pages/en/u/`— so `localeFromPath` can only ever answer
+                      `es` here, and the sentence around the figure is Spanish
+                      copy written inline. Passing the locale would be a
+                      parameter that cannot change anything today and would read
+                      as though this page were translated. When an English `/u/`
+                      exists, the figure moves WITH the copy, not before it. */}
+                  <p class="text-meta mt-3 text-muted-foreground">
+                    {spot.rating_count > 0
+                      ? `${formatDecimals(spot.rating_avg)} / 5 · ${spot.rating_count} ${spot.rating_count === 1 ? 'valoración' : 'valoraciones'}`
+                      : 'Sin valorar todavía'}
+                    {spot.verification === 'verified' ? ' · Verificado' : ''}
+                  </p>
+                </a>
+              );
+            })}
+          </div>
+        )
+      }
+
+      <p class="text-meta-xs mt-4 text-muted-foreground">
+        La ficha completa de un spot —cómo se llega, obstáculos, zonas UAS y fotos— pide cuenta.
+      </p>
+    </section>
+
+    {/* ────────────────────────────────────────────────── the call ── */}
+    <section class="border-border mt-14 rounded-lg border p-6 md:p-8">
+      <h2 class="font-display text-2xl tracking-tight md:text-3xl">
+        Tú también puedes poner tus spots en el mapa
+      </h2>
+      <p class="text-muted-foreground mt-3 max-w-[60ch]">
+        Aerset comprueba el espacio aéreo de cada punto contra las fuentes oficiales y lo deja
+        publicado al momento. Súbelos, gana puntos y firma con tu nombre.
+      </p>
+      <div class="mt-6 flex flex-wrap gap-3">
+        <a href={SIGNUP_CTA.href} class="btn-primary">{signupLabel}</a>
+        <a href="/" class="btn-line">Ver el mapa</a>
+      </div>
+    </section>
+
+    {/* The same warning as the map, and for the same reason: an airspace
+        verdict is painted here, and the attribution to MITECO is an
+        obligation of its licence. */}
+    <p class="text-meta-xs mt-10 max-w-[85ch] text-muted-foreground">
+      La clasificación de cada spot se calcula con las zonas UAS de ENAIRE (servAIS, ED-318), los
+      espacios protegidos de MITECO/IEPNB y la distancia al aeródromo más cercano, y solo cubre
+      España. No es asesoramiento legal y no sustituye a comprobar el espacio aéreo antes de cada
+      vuelo. Los spots los sube la comunidad y nacen sin verificar.
+    </p>
+  </div>
+</Marketing>

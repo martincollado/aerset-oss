@@ -1,0 +1,478 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ActionButton from '@/components/ActionButton.astro';
+import ActionPanel from '@/components/ActionPanel.astro';
+import EmptyState from '@/components/EmptyState.astro';
+import Flash from '@/components/Flash.astro';
+import ListPanel from '@/components/ListPanel.astro';
+import Notice from '@/components/Notice.astro';
+import {
+  type Occurrence,
+  type OccurrenceHandler,
+  type OccurrenceVocabulary,
+  readHandler,
+  readOccurrences,
+  readVocabulary,
+  restrictedProjection,
+  termLabel,
+} from '@/components/occurrences/model';
+import PageHeader from '@/components/PageHeader.astro';
+import SectionHeader from '@/components/SectionHeader.astro';
+import Tag from '@/components/Tag.astro';
+import Studio from '@/layouts/Studio.astro';
+import {
+  api,
+  getOccurrenceHandler,
+  getOccurrenceVocabulary,
+  listOccurrences,
+  type Member,
+  type OccurrenceFilters,
+  occurrenceQuery,
+  setOccurrenceHandler,
+} from '@/lib/api';
+import { formatDate } from '@/lib/dates';
+import { errorMessage, fieldValue, optStr, type Submitted, submittedValues } from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * INCIDENCIAS — the studio's occurrence reports (issue #239, F1 and F2).
+ *
+ * ## What this screen is for, and the sentence it may never say
+ *
+ * It holds what went differently on a flight so that somebody can see it happen
+ * twice. It does **not** rule on whether an occurrence has to be notified, and
+ * it does not say the pilot did anything wrong: the report is written by a
+ * person, the paperwork that follows is the operator's own errand, and this
+ * screen says exactly that and stops (#223, and §4 of the dossier).
+ *
+ * ## THE PROJECTION IS THE PRODUCT, and it is said out loud
+ *
+ * Decision 1 of #239: whoever wrote a report and whoever the studio has named to
+ * manage them read it whole; the rest of the team reads the row without what
+ * identifies anybody — no private account, no author, and no pilot or aircraft
+ * off the linked flight (decision 2). **That is served by the API**, which is
+ * where a frontier belongs; what this screen adds is the sentence saying so,
+ * because a protection nobody can see is a protection nobody trusts, and on this
+ * table that decides whether anything gets written down at all.
+ *
+ * The screen never infers the frontier from a role of its own: it reads which
+ * projection arrived (`restrictedProjection`, i.e. the API's own `identified`)
+ * and paints that.
+ *
+ * ## The vocabularies are READ and not held
+ *
+ * The sections, the classes, the phases and the statuses come from
+ * `GET /v1/occurrences/vocabulary` in the reader's language. A list of statuses
+ * written into the web would be a second authority on what the endpoint accepts,
+ * and the day the two disagree the refusal lands on somebody writing up a bad
+ * day. A value the vocabulary does not know is printed RAW rather than dropped —
+ * the rule the event timeline already follows one screen over.
+ *
+ * ## The four filters are the CSV's, literally
+ *
+ * They travel as a query string to `GET /v1/occurrences` and the export button
+ * carries the SAME string to `export.csv`, so «lo que veo» and «lo que me
+ * descargo» cannot answer differently. That is also why the export is a plain
+ * link and not a form: it is a GET of the address this page is already on.
+ *
+ * ## Naming the person who manages the reports comes BEFORE the first row
+ *
+ * That is why the panel is on this screen and not buried in Ajustes: the studio
+ * has to be able to say who that is, and until it does, the answer is whoever
+ * administers the studio — which the panel says, because a default nobody chose
+ * is not a decision.
+ */
+
+const token = Astro.locals.session.token;
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'occurrence');
+
+let error: string | null = null;
+/** What was CHOSEN in a POST that came back with an error (issue #255). One
+ *  field on this screen, and it is a `<select>`: without this the panel reopens
+ *  showing the handler that is stored, i.e. quietly undoing the choice that had
+ *  just been made and telling the reader nothing about it. */
+let submitted: Submitted | null = null;
+
+/**
+ * The POST of this screen is ONE thing: naming the person who manages the
+ * reports. Writing a report happens on `/studio/incidencias/nuevo`, which is a
+ * screen of its own because the form is long and lands on the report it created.
+ *
+ * Post/Redirect/Get like the other twenty studio screens: a reload of the answer
+ * must not re-send the naming.
+ */
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  try {
+    await setOccurrenceHandler(optStr(fd, 'handler_user_id'), token);
+    return Astro.redirect('/studio/incidencias?ok=saved');
+  } catch (e) {
+    error = errorMessage(e, locale);
+    submitted = submittedValues(fd);
+  }
+}
+
+/**
+ * The four narrowings, read off the address. They are read as strings and handed
+ * to the API as they arrived: what a status or a section may be is the API's
+ * vocabulary, and a second copy of it here is the drift this screen exists
+ * without.
+ */
+const params = Astro.url.searchParams;
+const filters: OccurrenceFilters = {
+  since: params.get('since'),
+  until: params.get('until'),
+  status: params.get('status'),
+  section: params.get('section'),
+};
+const filtersOn = Object.values(filters).some((value) => Boolean(value));
+const query = occurrenceQuery(filters);
+
+/**
+ * Four reads, none of which may take the screen down on its own.
+ *
+ * The listing is the one this page exists for, so its failure is a named state
+ * and not an empty table. The other three degrade: with no vocabulary the values
+ * are printed as they are stored, with no handler the panel says nobody has been
+ * named, and with no member list the panel says it could not read who is in the
+ * studio and offers no dropdown of names it does not have.
+ *
+ * **A refused FILTER is not a broken screen.** `GET /v1/occurrences` answers 422
+ * for a status this build does not know, so that failure lands here as `null`
+ * and paints the unavailable state — which is honest: what could not be read is
+ * the listing under those filters.
+ */
+let rows: Occurrence[] | null = null;
+try {
+  rows = readOccurrences(await listOccurrences(token, filters));
+} catch {
+  rows = null;
+}
+
+const [rawVocabulary, rawHandler, members] = await Promise.all([
+  getOccurrenceVocabulary(token).catch(() => null),
+  getOccurrenceHandler(token).catch(() => null),
+  api.get<Member[]>('/v1/tenant/members', token).catch(() => null),
+]);
+
+const vocabulary: OccurrenceVocabulary = readVocabulary(rawVocabulary);
+const handler: OccurrenceHandler | null = readHandler(rawHandler);
+
+/** What the handler panel puts in front of the name. `null` is «nobody named»
+ *  and it is a different sentence from «we could not read it». */
+const handlerName = handler?.handler_user_id
+  ? (members?.find((member) => member.user_id === handler.handler_user_id)?.name ??
+    members?.find((member) => member.user_id === handler.handler_user_id)?.email ??
+    handler.handler_user_id)
+  : null;
+
+const dash = copy.unknownValue;
+
+/** The instant of the occurrence. It carries the clock — there is no separate
+ *  day field on the wire — so it is painted with the hour: on this table the
+ *  hour is half of what identifies which flight somebody is talking about. */
+function whenText(value: string | null): string {
+  return value ? formatDate(value, 'dayMonthTime', locale) : dash;
+}
+
+/** The linked flight, as this row may show it: date and place, never the pilot
+ *  and never the aircraft (decision 2 of #239). */
+function flightText(row: Occurrence): string {
+  if (!row.flight_date && !row.flight_place) return dash;
+  const parts = [
+    row.flight_date ? formatDate(`${row.flight_date}T00:00:00`, 'dayMonthYear', locale) : null,
+    row.flight_place,
+  ].filter((part): part is string => Boolean(part));
+  return parts.length > 0 ? parts.join(' · ') : dash;
+}
+
+/**
+ * Whether the panel that names the handler arrives open (issue #255).
+ *
+ * The `?responsable=1` somebody asked for, the POST that failed — and the case
+ * that was already written into this screen before the panel existed: **nobody
+ * has actually CHOSEN**, which includes there being a name because it fell back
+ * to whoever administers the studio. Decision 1 of #239 wants that named before
+ * the first row, and a panel somebody has to discover is a decision nobody
+ * takes. That is why this one opens on its own and «Nuevo cliente» does not.
+ */
+const handlerOpen =
+  Astro.url.searchParams.has('responsable') ||
+  error != null ||
+  handlerName === null ||
+  handler?.is_default === true;
+
+/** The filter panel opens when a filter is on: a narrowed table whose controls
+ *  are folded away is a table that looks wrong and cannot be explained. */
+const filtersPanelOpen = Astro.url.searchParams.has('filtrar') || filtersOn;
+
+/** Hoisted, like every other action of this wave: the compiler refuses a `{{`
+ *  opening an attribute inside an expression. This one has no fragment on
+ *  purpose — writing a report is another SCREEN, not a panel of this one, so
+ *  `EmptyState` paints it as a plain primary link with no `aria-controls`. */
+const newReportAction = { href: '/studio/incidencias/nuevo', label: copy.newAction };
+---
+
+<Studio title={copy.title} section="incidencias">
+  <PageHeader n="01" kicker={copy.kicker} title={copy.heading}>
+    {/* «Escribir un parte» stays a plain link and is NOT an `ActionButton`:
+        it goes to a screen of its own —the form is long and it lands on the
+        report it created— and `ActionButton` names a panel of THIS page.
+        «Exportar el histórico» is a link too, and for a harder reason: it is a
+        GET of the address this page is already on, with the same four filters,
+        so the file and the table cannot describe different rows. */}
+    <div slot="acciones" class="flex flex-wrap items-center gap-3">
+      <ActionButton panel="filtrar" label={copy.filters.heading} open={filtersPanelOpen} />
+      <ActionButton panel="responsable" label={copy.handler.heading} open={handlerOpen} />
+      {
+        rows !== null && rows.length > 0 && (
+          <a href={`/studio/incidencias/historico.csv${query}`} class="btn-line">
+            {copy.exports.csv}
+          </a>
+        )
+      }
+      <a href="/studio/incidencias/nuevo" class="btn-primary">{copy.newAction}</a>
+    </div>
+  </PageHeader>
+
+  <Flash locale={locale} />
+
+  <p class="mt-4 max-w-[70ch] text-sm text-muted-foreground">{copy.lead}</p>
+
+  {
+    error && (
+      <p class="mt-6 border border-destructive p-3 font-mono text-sm text-destructive">{error}</p>
+    )
+  }
+
+  {/* The frontier, said before the table and not after it. */}
+  <Notice class="mt-6" tone="info" title={copy.restrictedNote} />
+
+  {/* Naming who manages the reports used to be a 380 px column beside the
+      table, which on this screen was the worst version of the shape: with no
+      report yet, a page you opened to READ what went differently was a form
+      about who reads it and a gap (#255). */}
+  <ActionPanel
+    id="responsable"
+    n="02"
+    title={copy.handler.heading}
+    open={handlerOpen}
+    closeHref="/studio/incidencias"
+  >
+    <p class="max-w-[60ch] text-sm text-muted-foreground">{copy.handler.lead}</p>
+    <p class="mt-4 text-sm text-foreground">
+      {
+        handlerName
+          ? `${copy.handler.currentBefore}${handlerName}${copy.handler.currentAfter}`
+          : copy.handler.byDefault
+      }
+    </p>
+    {/* The two facts are two sentences: WHO reads the reports today, and that
+        nobody has chosen them. A fallback printed as if it were a decision is
+        the whole failure this panel exists to prevent. */}
+    {
+      handlerName && handler?.is_default && (
+        <p class="mt-1 text-meta-xs text-muted-foreground">{copy.handler.byDefault}</p>
+      )
+    }
+    {/* Without the CURRENT handler the select would preselect the first
+        member and saving would name them (2026-10-02 sweep): an unread
+        handler is the same «could not read» as unread members. */}
+    {
+      members === null || rawHandler === null ? (
+        <p class="mt-4 text-sm text-muted-foreground">{copy.handler.unavailable}</p>
+      ) : (
+        <form method="POST" class="mt-6">
+          {/* The only field of the panel's two-column form: the whole row, never
+              half of it with a hole beside it (ADR-058). */}
+          <div class="col-span-full">
+            <label for="handler_user_id">{copy.handler.label}</label>
+            {/* A native `<select>` and not the combobox island: a studio has a
+                handful of members, so there is nothing to search, and this is
+                the one control on the screen that has to survive with no
+                JavaScript at all. */}
+            <select id="handler_user_id" name="handler_user_id">
+              {members.map((member) => (
+                <option
+                  value={member.user_id}
+                  selected={
+                    fieldValue(
+                      submitted,
+                      null,
+                      'handler_user_id',
+                      handler?.handler_user_id ?? '',
+                    ) === member.user_id
+                  }
+                >
+                  {member.name || member.email}
+                </option>
+              ))}
+            </select>
+            <p class="mt-1 text-meta-xs text-muted-foreground">{copy.handler.help}</p>
+          </div>
+          <div class="col-span-full">
+            <button type="submit" class="btn-primary">{copy.handler.submit}</button>
+          </div>
+        </form>
+      )
+    }
+  </ActionPanel>
+
+  {/* The filters are a GET form: the address IS the state, so a narrowed table
+      can be pasted, reloaded and exported without going through this page's
+      POST. `data-astro-reload` because `ClientRouter` intercepts a GET
+      submission and can drop the query — the trap #101 already wrote down. */}
+  <ActionPanel
+    id="filtrar"
+    n="03"
+    title={copy.filters.heading}
+    open={filtersPanelOpen}
+    closeHref="/studio/incidencias"
+  >
+    <form method="GET" action="/studio/incidencias" data-astro-reload>
+      <div>
+        <label for="since">{copy.filters.sinceLabel}</label>
+        <input id="since" name="since" type="date" value={filters.since ?? ''} />
+      </div>
+      <div>
+        <label for="until">{copy.filters.untilLabel}</label>
+        <input id="until" name="until" type="date" value={filters.until ?? ''} />
+      </div>
+      <div>
+        <label for="status">{copy.filters.statusLabel}</label>
+        <select id="status" name="status">
+          <option value="" selected={!filters.status}>{copy.filters.anyStatus}</option>
+          {
+            (vocabulary.status ?? []).map((term) => (
+              <option value={term.value} selected={filters.status === term.value}>
+                {term.label}
+              </option>
+            ))
+          }
+        </select>
+      </div>
+      <div>
+        <label for="section">{copy.filters.sectionLabel}</label>
+        <select id="section" name="section">
+          <option value="" selected={!filters.section}>{copy.filters.anySection}</option>
+          {
+            (vocabulary.section ?? []).map((term) => (
+              <option value={term.value} selected={filters.section === term.value}>
+                {term.label}
+              </option>
+            ))
+          }
+        </select>
+      </div>
+      <div class="col-span-full flex flex-wrap items-center gap-3">
+        <button type="submit" class="btn-primary">{copy.filters.submit}</button>
+        {
+          filtersOn && (
+            <a href="/studio/incidencias?filtrar=1" class="btn-row">
+              {copy.filters.clear}
+            </a>
+          )
+        }
+      </div>
+    </form>
+  </ActionPanel>
+
+  <div class="mt-10">
+    <section>
+      <SectionHeader n="04" label={copy.heading} />
+      {
+        rows === null ? (
+          <div class="mt-6">
+            <EmptyState title={copy.unavailableTitle} description={copy.unavailableBody} />
+          </div>
+        ) : rows.length === 0 ? (
+          <div class="mt-6">
+            /* The way out was a `btn-row` under the sentence — the quiet
+               paint of a row action for the only thing there is to do on an
+               empty screen. It is the component's `action` now (#255). */
+            <EmptyState
+              title={copy.emptyTitle}
+              description={filtersOn ? copy.filters.activeNote : copy.emptyBody}
+              action={newReportAction}
+            />
+          </div>
+        ) : (
+          <>
+            <p class="mt-4 font-mono text-sm uppercase text-muted-foreground">
+              {copy.countBefore}{rows.length}{copy.countAfter}
+            </p>
+            {filtersOn && (
+              <p class="mt-2 max-w-[70ch] text-meta-xs text-muted-foreground">
+                {copy.filters.activeNote}
+              </p>
+            )}
+            <ListPanel class="mt-4">
+              <table class="table-stack table-stack-actions">
+                <thead>
+                  <tr>
+                    <th>{copy.columns.date}</th>
+                    <th>{copy.columns.place}</th>
+                    <th>{copy.columns.kind}</th>
+                    <th>{copy.columns.occurrenceClass}</th>
+                    <th>{copy.columns.phase}</th>
+                    <th>{copy.columns.status}</th>
+                    <th>{copy.columns.flight}</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <tr>
+                      <td data-label={copy.columns.date} class="font-mono text-sm">
+                        {whenText(row.occurred_at)}
+                      </td>
+                      <td data-label={copy.columns.place}>{row.place ?? dash}</td>
+                      <td data-label={copy.columns.kind}>
+                        {/* The annex's own heading for the section, served by the
+                            API. Never a blank: a section we do not recognise is a
+                            list that grew, not a hole. */}
+                        {row.section_label ?? termLabel(vocabulary.section, row.section) ?? dash}
+                      </td>
+                      <td data-label={copy.columns.occurrenceClass}>
+                        {termLabel(vocabulary.occurrence_class, row.occurrence_class) ?? dash}
+                      </td>
+                      <td data-label={copy.columns.phase}>
+                        {termLabel(vocabulary.flight_phase, row.flight_phase) ?? dash}
+                      </td>
+                      <td data-label={copy.columns.status}>
+                        {termLabel(vocabulary.status, row.status) ?? dash}
+                      </td>
+                      <td data-label={copy.columns.flight} class="text-sm text-muted-foreground">
+                        {flightText(row)}
+                      </td>
+                      <td>
+                        <div class="flex flex-wrap items-center gap-2 md:justify-end">
+                          {/* Said on the ROW and not only in the notice above:
+                              somebody reading a list of four wants to know which
+                              of them they are seeing whole. A CHIP and not the
+                              sentence — the sentence is four lines wide inside a
+                              table cell and buries the row it explains — with the
+                              whole of it in the `title`. */}
+                          {restrictedProjection(row) && (
+                            <span title={copy.privateHidden}>
+                              <Tag tone="mute" label={copy.restrictedTag} />
+                            </span>
+                          )}
+                          <a href={`/studio/incidencias/${row.id}`} class="btn-row">{copy.open}</a>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </ListPanel>
+            <p class="mt-4 max-w-[70ch] text-meta-xs text-muted-foreground">
+              {copy.exports.csvHint}
+            </p>
+          </>
+        )
+      }
+    </section>
+  </div>
+</Studio>

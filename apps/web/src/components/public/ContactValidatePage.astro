@@ -1,0 +1,107 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { CONTACT_EMAIL } from '@/lib/constants';
+import { type Locale, pathIn } from '@/lib/i18n';
+import { type ContactValidateState, copyFor } from '@/lib/i18n/messages';
+
+/**
+ * The body of `/contacto/validar`, in one locale. Issue #226.
+ *
+ * The markup came out of `pages/contacto/validar.astro` **without moving a
+ * character** and its copy into `lib/i18n/{es,en}.ts` without editing a word.
+ *
+ * ## The state names are DATA and are not translated
+ *
+ * `ok`, `ya_estaba`, `caducado` and `invalido` are the vocabulary of
+ * `app_contact_validate` (migration 0085) and travel in the JSON. What is
+ * translated is what each verdict SAYS.
+ *
+ * ## The way back is localised and the token never is
+ *
+ * `pathIn` resolves `/contacto` in the locale of the page, so whoever is told
+ * to write again lands on the form in the language they have been reading. The
+ * token stays where it was — in the body of the `POST` and never in a
+ * redirection — because it is a credential and would otherwise end up in the
+ * history, in the `Referer` and in every access log on the way.
+ */
+interface Props {
+  locale: Locale;
+  state: string | null;
+  failure: boolean;
+  token: string;
+}
+
+const { locale, state, failure, token } = Astro.props;
+const t = copyFor(locale, 'contactValidate');
+const copy = state ? t.states[state as ContactValidateState] : null;
+const canRetry = state === 'caducado' || state === 'invalido';
+const backToForm = pathIn(locale, '/contacto');
+---
+
+<section class="section-padding">
+  <div class="container max-w-[46rem]">
+    <p class="text-meta text-muted-foreground">
+      <span>// </span>{t.kicker}
+    </p>
+
+    {
+      copy ? (
+        <>
+          <h1 class="mt-5 font-display text-4xl leading-[0.95] tracking-tight md:text-6xl">
+            {copy.heading} <span class="text-chrome">{copy.accent}</span>
+          </h1>
+          <p class="mt-6 max-w-[52ch] leading-relaxed text-muted-foreground">{copy.body}</p>
+          {canRetry && (
+            <a href={backToForm} class="btn-line mt-8 inline-flex">
+              {t.writeAgain}
+            </a>
+          )}
+        </>
+      ) : failure ? (
+        <>
+          <h1 class="mt-5 font-display text-4xl leading-[0.95] tracking-tight md:text-6xl">
+            {t.failureHeadingA}<br />{t.failureHeadingB}
+          </h1>
+          <p class="mt-6 max-w-[52ch] leading-relaxed text-muted-foreground">
+            {t.failureBefore}{' '}
+            <a
+              href={`mailto:${CONTACT_EMAIL}`}
+              class="text-foreground underline underline-offset-4"
+            >
+              {CONTACT_EMAIL}
+            </a>
+            {t.failureAfter}
+          </p>
+          <form method="POST" class="mt-8">
+            <input type="hidden" name="token" value={token} />
+            <button type="submit" class="btn-line">{t.retry}</button>
+          </form>
+        </>
+      ) : (
+        <>
+          <h1 class="mt-5 font-display text-4xl leading-[0.95] tracking-tight md:text-6xl">
+            {t.askHeadingLead} <span class="text-chrome">{t.askHeadingAccent}</span>
+          </h1>
+          <p class="mt-6 max-w-[52ch] leading-relaxed text-muted-foreground">
+            {t.askBody}
+          </p>
+          <form method="POST" class="mt-8">
+            <input type="hidden" name="token" value={token} />
+            <button type="submit" class="btn-primary" disabled={!token}>
+              {t.askSubmit}
+            </button>
+          </form>
+          {!token && (
+            <p class="mt-4 max-w-[52ch] text-sm leading-relaxed text-muted-foreground">
+              {t.noTokenBefore}{' '}
+              <a href={backToForm} class="text-foreground underline underline-offset-4">
+                {t.noTokenLinkLabel}
+              </a>
+              {t.noTokenAfter}
+            </p>
+          )}
+        </>
+      )
+    }
+  </div>
+</section>

@@ -1,0 +1,379 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatDecimals, type NumberLocale } from '@numbers';
+import Kicker from '@/components/Kicker.astro';
+import ActivityMap from '@/components/panel/ActivityMap.astro';
+import type { BarChartSpec } from '@/components/panel/FleetCharts';
+import FleetCharts from '@/components/panel/FleetCharts';
+import FlightLocationsMap from '@/components/panel/FlightLocationsMap';
+import { asHours, type FlightStats } from '@/components/panel/flight-stats';
+import Tag from '@/components/Tag.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import type { StudioPanelFleetMessages } from '@/lib/i18n/messages';
+
+/**
+ * THE PANEL'S «VUELOS» SECTION (issue #245, phase 4 «Flota»).
+ *
+ * Parity with the `Overview` of open-dronelog, over OUR data. What is copied with
+ * pride: the annual activity map, the splits by aircraft, battery, duration and
+ * hour, the locations map and the two top threes. What is deliberately NOT copied:
+ * thresholds by «days» with no aeronautical reason behind them, and pilot levels —
+ * #247 decided there are none.
+ *
+ * ## The figures come with their ORIGIN, which is half the value of the section
+ *
+ * A height, a speed and a distance from home can only come from a flight that
+ * carries a record: a row typed by hand has a date, a duration and nothing else.
+ * So the maxima and the average speed carry «solo vuelos con registro» with the
+ * count they rest on, and the height carries the sentence that it is measured over
+ * the TAKE-OFF point (ADR-026). A figure without its origin is an assertion.
+ *
+ * ## What is an ISLAND and what is not
+ *
+ * The activity map is 371 server-rendered `<span>`s: a year of squares has no
+ * behaviour, so it ships as HTML with no JavaScript at all. The four charts and the
+ * locations map ARE behaviour — a cursor readout, a pan, two layer switches — so
+ * they hydrate. Their copy travels as PROPERTIES and is never imported inside the
+ * island: an island that imports `lib/i18n/messages` drags `es.ts` AND `en.ts` into
+ * the browser bundle, marketing copy included, because the properties of an object
+ * are not tree-shaken (`SpotsMap` writes that down).
+ *
+ * `client:visible` and not `client:load`, and that is the one performance decision
+ * on this screen: this section is at the FOOT of the panel — below the warnings,
+ * the deadlines and the next shoot — so on arrival it is off screen, and the first
+ * paint of the panel must not wait for uPlot and MapLibre to be parsed. What is on
+ * screen when somebody arrives is what has to be fast.
+ */
+
+interface Props {
+  stats: FlightStats;
+  /** In what convention every figure here is written (issue #178). */
+  locale: NumberLocale;
+  /** The two letters MapLibre's own controls are spoken in. */
+  mapLocale: string;
+  copy: StudioPanelFleetMessages;
+  /** The window the API was asked about, so the year's grid covers it whole. */
+  from: string;
+  to: string;
+}
+
+const { stats, locale, mapLocale, copy, from, to } = Astro.props;
+
+const dash = copy.unknownValue;
+const figure = (value: number | null, decimals = 0) =>
+  formatDecimals(value, decimals, dash, locale);
+/** Minutes → `X h YY min`, the one shape flight time is printed in. */
+const hours = (minutes: number | null) => asHours(minutes, copy.hourUnit, copy.minuteUnit) ?? dash;
+/** Metres → kilometres. The total is thousands of kilometres and a figure in
+ *  metres there is a number nobody reads; the per-flight ones stay in metres,
+ *  which is the unit they are decided in. */
+const km = (metres: number | null) =>
+  metres === null ? dash : `${formatDecimals(metres / 1000, 1, dash, locale)} km`;
+
+const logged = stats.totals.loggedFlights;
+/**
+ * The label that says the maxima rest on a SUBSET.
+ *
+ * With both figures it is «742 de 1000 con registro», which says the same thing as
+ * the long sentence and says it as a PROPORTION, which is what a reader is
+ * actually asking. Without them it falls back to naming the subset, which is the
+ * half that matters — and it has to stay short: the tag is `whitespace-nowrap`, so
+ * a long one would push the page sideways at 375 px, which `DESIGN.md` forbids
+ * outright (wide content scrolls inside its own container, the body never does).
+ */
+const loggedNote =
+  logged === null || stats.totals.flights === null
+    ? copy.loggedOnly
+    : `${figure(logged)}${copy.loggedCountBefore}${figure(stats.totals.flights)}${copy.loggedCountAfter}`;
+
+/** The four charts, built here because the island must not know a wire name. */
+const bandLabel = (fromMin: number, toMin: number | null) =>
+  toMin === null
+    ? `${copy.bandOpenBefore}${fromMin} ${copy.bandUnit}`
+    : `${fromMin}–${toMin} ${copy.bandUnit}`;
+
+const charts: BarChartSpec[] = [
+  {
+    title: copy.chartAircraft,
+    labels: stats.byAircraft.map((row) => row.name),
+    values: stats.byAircraft.map((row) => row.flights),
+    notes: stats.byAircraft.map((row) =>
+      row.equipmentId === null ? copy.unpaired : hours(row.durationMin),
+    ),
+    emptyLabel: copy.chartEmpty,
+  },
+  {
+    title: copy.chartBattery,
+    labels: stats.byBattery.map((row) => row.name),
+    values: stats.byBattery.map((row) => row.flights),
+    // The serial is the join the record makes, so it is what the readout adds: a
+    // battery the inventory does not hold says so instead of vanishing.
+    notes: stats.byBattery.map((row) =>
+      row.equipmentId === null ? copy.unpaired : (row.serial ?? hours(row.durationMin)),
+    ),
+    emptyLabel: copy.chartEmpty,
+  },
+  {
+    title: copy.chartDuration,
+    labels: stats.byDuration.map((band) => bandLabel(band.fromMin, band.toMin)),
+    values: stats.byDuration.map((band) => band.flights),
+    notes: stats.byDuration.map(() => null),
+    emptyLabel: copy.chartEmpty,
+  },
+  {
+    title: copy.chartHour,
+    labels: stats.byHour.map((slot) => `${slot.hour}${copy.hourSuffix}`),
+    values: stats.byHour.map((slot) => slot.flights),
+    notes: stats.byHour.map(() => null),
+    emptyLabel: copy.chartEmpty,
+    // Twenty-four labels at 10 px collide; every third is the most that fits and
+    // still reads as a clock.
+    labelEvery: 3,
+  },
+];
+
+const CELL = 'bg-card p-5';
+const HAIRLINE = 'overflow-hidden rounded-lg border border-border bg-border';
+
+/**
+ * The cards, as TYPED rows and not as tuples.
+ *
+ * Written this way because a mixed tuple (`[string, number | null, string, number]`)
+ * widens to a union inside `.map`, and then every use needs a cast — three casts on
+ * a card is three places a wrong unit can be attached to a figure with the compiler
+ * agreeing.
+ *
+ * The unit symbols (`m`, `km`, `km/h`) are deliberately NOT in the catalogue: they
+ * are SI and identical in every language, and a value duplicated per locale is a
+ * value that drifts per locale (the rule `lib/i18n/messages.ts` writes down for the
+ * store URL and the class lists).
+ */
+const totalCells: { label: string; value: string }[] = [
+  { label: copy.totalFlights, value: figure(stats.totals.flights) },
+  { label: copy.totalTime, value: hours(stats.totals.durationMin) },
+  { label: copy.totalDistance, value: km(stats.totals.distanceM) },
+  { label: copy.totalPhotos, value: figure(stats.totals.photos) },
+  {
+    label: copy.totalVideo,
+    // The record's own `details.videoTime` is NOT what it is called (CLAUDE.md
+    // measured 7.155 against a flight of 1.349 s), so what the API publishes is
+    // `video_seconds`, summed over the frames that were recording. Printed as a
+    // duration because that is what it is.
+    value: stats.totals.videoSeconds === null ? dash : hours(stats.totals.videoSeconds / 60),
+  },
+];
+
+const maxCells: { label: string; value: number | null; unit: string; decimals: number }[] = [
+  { label: copy.maxHeight, value: stats.maxima.altitudeM, unit: 'm', decimals: 1 },
+  { label: copy.maxSpeed, value: stats.maxima.speedKmh, unit: 'km/h', decimals: 1 },
+  { label: copy.maxFromHome, value: stats.maxima.distanceFromHomeM, unit: 'm', decimals: 0 },
+];
+
+const averageCells: { label: string; value: string }[] = [
+  { label: copy.averageDuration, value: hours(stats.averages.durationMin) },
+  { label: copy.averageDistance, value: `${figure(stats.averages.distanceM)} m` },
+  { label: copy.averageSpeed, value: `${figure(stats.averages.speedKmh, 1)} km/h` },
+];
+
+/** The two top threes, in the order the section prints them. */
+const tops = [
+  { label: copy.topLongest, rows: stats.top.longest, byTime: true },
+  { label: copy.topFurthest, rows: stats.top.furthest, byTime: false },
+];
+---
+
+<p class="mt-4 max-w-[68ch] text-sm text-muted-foreground">{copy.lead}</p>
+
+{/* // Totals. It carries its kicker like every other block of the section: it was
+    the only one without one, and a row of five unlabelled figures under a
+    paragraph reads as part of the paragraph. */}
+<Kicker class="mt-6" label={copy.totalsLabel} />
+<div class={`mt-3 grid gap-px sm:grid-cols-2 lg:grid-cols-5 ${HAIRLINE}`}>
+  {
+    totalCells.map(({ label, value }) => (
+      <div class={CELL}>
+        <p class="text-meta text-muted-foreground">{label}</p>
+        <p class="mt-2 font-display text-2xl">{value}</p>
+      </div>
+    ))
+  }
+</div>
+
+{/* // Maxima and averages, side by side: the same three quantities read one way
+    over the whole year and another over one flight, and putting them apart makes
+    the reader hold one of them in their head. */}
+<div class="mt-8 grid gap-8 lg:grid-cols-2">
+  <div>
+    <div class="flex flex-wrap items-baseline justify-between gap-3">
+      <Kicker label={copy.maximaLabel} />
+      <Tag tone="mute" label={loggedNote} />
+    </div>
+    <div class={`mt-3 grid gap-px sm:grid-cols-3 ${HAIRLINE}`}>
+      {
+        maxCells.map(({ label, value, unit, decimals }) => (
+          <div class={CELL}>
+            <p class="text-meta text-muted-foreground">{label}</p>
+            <p class="mt-2 font-display text-2xl">
+              {figure(value, decimals)}
+              <span class="ml-1 font-mono text-sm text-muted-foreground">{unit}</span>
+            </p>
+          </div>
+        ))
+      }
+    </div>
+    <p class="mt-3 max-w-[60ch] text-sm text-muted-foreground">{copy.heightNote}</p>
+  </div>
+
+  <div>
+    <Kicker label={copy.averagesLabel} />
+    <div class={`mt-3 grid gap-px sm:grid-cols-3 ${HAIRLINE}`}>
+      {
+        averageCells.map(({ label, value }) => (
+          <div class={CELL}>
+            <p class="text-meta text-muted-foreground">{label}</p>
+            <p class="mt-2 font-display text-2xl">{value}</p>
+          </div>
+        ))
+      }
+    </div>
+  </div>
+</div>
+
+{/* // The year */}
+<div class="mt-10">
+  <Kicker label={copy.activityLabel} />
+  <div class="mt-3 rounded-lg border border-border bg-card p-5">
+    <ActivityMap
+      days={stats.activity.byDay}
+      from={from}
+      to={to}
+      copy={{
+        less: copy.activityLess,
+        more: copy.activityMore,
+        weekdays: copy.weekdays,
+        months: copy.months,
+        flightOne: copy.flightOne,
+        flightMany: copy.flightMany,
+        noFlights: copy.noFlightsThatDay,
+      }}
+    />
+  </div>
+  <p class="mt-3 max-w-[68ch] text-sm text-muted-foreground">{copy.activityNote}</p>
+</div>
+
+{/* // The four splits */}
+<div class="mt-10">
+  <Kicker label={copy.chartsLabel} />
+  <div class="mt-3">
+    <FleetCharts client:visible charts={charts} locale={locale} unit={copy.chartUnit} />
+  </div>
+</div>
+
+{/* // Where */}
+<div class="mt-10">
+  <Kicker label={copy.locationsLabel} />
+  <div class="mt-3">
+    <FlightLocationsMap
+      client:visible
+      cells={stats.locations}
+      locale={mapLocale}
+      copy={{
+        heat: copy.locationsHeat,
+        points: copy.locationsPoints,
+        empty: copy.locationsEmpty,
+        flightOne: copy.flightOne,
+        flightMany: copy.flightMany,
+        cellNote: copy.locationsCell,
+      }}
+    />
+  </div>
+  <p class="mt-3 max-w-[68ch] text-sm text-muted-foreground">{copy.locationsNote}</p>
+</div>
+
+{/* // The ones that stand out. Both lists offer the replay only where there IS
+    telemetry: a link that lands on «este vuelo no tiene telemetría» is a link that
+    should not have been offered. */}
+{
+  (stats.top.longest.length > 0 || stats.top.furthest.length > 0) && (
+    <div class="mt-10">
+      <Kicker label={copy.topLabel} />
+      <div class="mt-4 grid gap-6 lg:grid-cols-2">
+        {tops
+          .filter((top) => top.rows.length > 0)
+          .map((top) => (
+            <div>
+              <p class="text-meta text-muted-foreground">{top.label}</p>
+              <ul class={`mt-2 grid gap-px ${HAIRLINE}`}>
+                {top.rows.slice(0, 3).map((row) => (
+                  <li class="flex flex-wrap items-baseline justify-between gap-3 bg-card p-4">
+                    <span class="min-w-0">
+                      <span class="font-mono text-sm">{row.flownOn ?? dash}</span>
+                      {row.name && <span class="ml-2 text-sm">{row.name}</span>}
+                    </span>
+                    <span class="flex items-baseline gap-3">
+                      <span class="font-mono text-sm text-muted-foreground">
+                        {top.byTime ? hours(row.durationMin) : `${figure(row.maxDistanceM)} m`}
+                      </span>
+                      {row.hasTelemetry && (
+                        <a
+                          href={`/studio/vuelos/${row.id}/reproducir`}
+                          data-astro-prefetch="false"
+                          class={studioButtonVariants({ variant: 'row' })}
+                        >
+                          {copy.topReplay}
+                          <span aria-hidden="true">→</span>
+                        </a>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+      </div>
+    </div>
+  )
+}
+
+{/* // Per pilot. A tally and NOT a rating: #247 decided there are no pilot levels
+    and no signatures, so this table counts and says nothing else. */}
+{
+  stats.byPilot.length > 0 && (
+    <div class="mt-10">
+      <Kicker label={copy.pilotsLabel} />
+      <ul class={`mt-3 grid gap-px ${HAIRLINE}`}>
+        <li class="flex items-baseline justify-between gap-4 bg-card px-4 py-2">
+          <span class="text-meta text-muted-foreground">{copy.pilotName}</span>
+          <span class="flex gap-6">
+            <span class="text-meta text-muted-foreground">{copy.pilotFlights}</span>
+            <span class="text-meta w-28 text-right text-muted-foreground">{copy.pilotTime}</span>
+          </span>
+        </li>
+        {stats.byPilot.map((row) => (
+          <li class="flex items-baseline justify-between gap-4 bg-card px-4 py-3">
+            <span class="min-w-0 truncate">{row.name}</span>
+            <span class="flex gap-6 font-mono text-sm">
+              <span>{figure(row.flights)}</span>
+              {/* `whitespace-nowrap` and 7 rem: «203 h 55 min» broke onto two lines
+                  at 6 rem, so a column of times had rows of two different heights
+                  — which is exactly what a right-aligned figure column is for. */}
+              <span class="w-28 text-right whitespace-nowrap text-muted-foreground">
+                {hours(row.durationMin)}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p class="mt-3 max-w-[68ch] text-sm text-muted-foreground">{copy.pilotsNote}</p>
+    </div>
+  )
+}
+
+{
+  stats.asOf && (
+    <p class="text-meta mt-8 text-muted-foreground">
+      {copy.asOfBefore}
+      <span class="font-mono">{stats.asOf.slice(0, 10)}</span>
+    </p>
+  )
+}

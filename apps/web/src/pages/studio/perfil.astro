@@ -1,0 +1,23 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * `/studio/perfil` — the URL people type.
+ *
+ * The community profile lives in `/studio/spots` next to what you have
+ * contributed, because the level means nothing beside a number and everything
+ * beside the spots that produced it. But nobody guesses that route: what gets
+ * typed is «perfil», and this 404 was in the server logs before this redirect
+ * existed.
+ *
+ * **And with `#perfil` since 2026-08-07.** «Tus aportaciones» now has its own
+ * entry in the row of sections, so this route stopped being the door to that
+ * screen —that would be the same page twice under two names— and is only the
+ * door to IDENTITY: the «cómo firmas» block, which is what somebody looks for
+ * when they type «perfil». The anchor leaves it in front.
+ *
+ * 302 and not 301: if one day the profile separates from the contributions, a
+ * permanent redirect already cached in browsers would be impossible to
+ * withdraw.
+ */
+return Astro.redirect('/studio/spots#perfil', 302);
+---

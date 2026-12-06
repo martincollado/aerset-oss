@@ -1,0 +1,353 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ActionButton from '@/components/ActionButton.astro';
+import ActionPanel from '@/components/ActionPanel.astro';
+import EmptyState from '@/components/EmptyState.astro';
+import Kicker from '@/components/Kicker.astro';
+import Notice from '@/components/Notice.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import SectionHeader from '@/components/SectionHeader.astro';
+import Tag from '@/components/Tag.astro';
+import Studio from '@/layouts/Studio.astro';
+import { api, type Client, type ClientProject } from '@/lib/api';
+import { backToClientList } from '@/lib/clients';
+import {
+  bool,
+  errorMessage,
+  fieldChecked,
+  fieldValue,
+  labelIn,
+  optStr,
+  type Submitted,
+  str,
+  submittedValues,
+} from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+
+const token = Astro.locals.session.token;
+/** In what language this person is being served (issue #226, migration 0096).
+ *  From the SESSION and never from the address: `/studio` carries no prefix. */
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioClient');
+const { id } = Astro.params;
+let error: string | null = null;
+/**
+ * WHICH form failed, so only that panel comes back open (issue #255).
+ *
+ * The record's own form is not a panel and does not need a name here; what does
+ * is the deletion, whose confirmation lives in a panel that is closed by
+ * default. Reopening every panel on any error would put the destructive one back
+ * on screen because saving a phone number went wrong.
+ */
+let failed: string | null = null;
+/**
+ * What was TYPED in the record's form when saving failed (issue #255, wave 63).
+ *
+ * **Scoped to the intent that failed**, and here that matters more than on a
+ * list screen: an error saving the record must not repopulate anything from the
+ * delete confirmation, and an error deleting must not rewrite the record's
+ * fields from a submission that carried an `intent` and an `unlink` and nothing
+ * else. Without it, the record's form came back showing what is STORED — i.e.
+ * quietly undoing the phone number that had just been corrected, on the screen
+ * that is telling somebody their save did not go through.
+ */
+let submitted: Submitted | null = null;
+let saved = Astro.url.searchParams.has('saved');
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const intent = str(fd, 'intent');
+  try {
+    if (intent === 'delete') {
+      // `unlink` only travels when the person has ticked it in this same page's
+      // confirmation. Without it the API answers 409 with the count in view,
+      // which is the brake — unlinking is a decision, not a side effect.
+      const unlink = bool(fd, 'unlink') ? '?unlink=true' : '';
+      await api.del(`/v1/clients/${id}${unlink}`, token);
+      return Astro.redirect(
+        `/studio/clientes?ok=deleted${str(fd, 'name') ? `&que=${encodeURIComponent(str(fd, 'name'))}` : ''}`,
+      );
+    }
+    await api.patch(
+      `/v1/clients/${id}`,
+      {
+        name: str(fd, 'name'),
+        tax_id: optStr(fd, 'tax_id'),
+        contact_name: optStr(fd, 'contact_name'),
+        contact_email: optStr(fd, 'contact_email'),
+        contact_phone: optStr(fd, 'contact_phone'),
+        address: optStr(fd, 'address'),
+        notes: optStr(fd, 'notes'),
+        show_in_portfolio: bool(fd, 'show_in_portfolio'),
+      },
+      token,
+    );
+    return Astro.redirect(`/studio/clientes/${id}?saved`);
+  } catch (e) {
+    error = errorMessage(e, locale);
+    failed = intent;
+    if (intent !== 'delete') submitted = submittedValues(fd);
+    saved = false;
+  }
+}
+
+let client: Client;
+try {
+  client = await api.get<Client>(`/v1/clients/${id}`, token);
+} catch (e) {
+  // Failing to OPEN a record is not nothing having happened. See
+  // `backToClientList` (review #164, M5).
+  return Astro.redirect(backToClientList(e, locale));
+}
+
+const projects = await api.get<ClientProject[]>(`/v1/clients/${id}/projects`, token);
+
+// The delete confirmation lives in the PAGE ITSELF and not in a browser
+// `confirm()`: a native dialog is crossed with Enter without reading it, and what
+// has to be read here is how many projects are left with no client. See DESIGN.md.
+//
+// Since wave 61 it is an `ActionPanel` and no longer a section of a sidebar: the
+// asking happens in the header and the confirmation opens underneath it, at full
+// width. What did NOT change is the two-step shape — the header's button is a
+// GET that deletes nothing, and the destructive one is inside, where the click
+// that opened this was not.
+const confirmando = Astro.url.searchParams.has('borrar') || failed === 'delete';
+const nombrados = projects.filter((p) => !p.client_confidential).length;
+---
+
+<Studio title={client.name} section="clientes">
+  <PageHeader
+    n="01"
+    kicker={copy.kicker}
+    title={client.name}
+    section="clientes"
+    trail={[{ label: client.name }]}
+    tight
+  >
+    <div slot="acciones" class="flex flex-wrap items-center gap-3">
+      {
+        client.show_in_portfolio ? (
+          <Tag tone="accent" label={copy.namedTag} />
+        ) : (
+          <Tag tone="mute" label={copy.notNamedTag} />
+        )
+      }
+      {/* NOT primary, and it is the only action there is: the filled button is
+          for the thing a screen exists for, and no record exists in order to be
+          deleted. Saving lives at the foot of the form, which is where the
+          typing ends. */}
+      <ActionButton panel="borrar" label={copy.dangerCta} open={confirmando} />
+    </div>
+  </PageHeader>
+
+  <ActionPanel
+    id="borrar"
+    n="02"
+    title={copy.dangerLabel}
+    open={confirmando}
+    closeHref={`/studio/clientes/${id}`}
+  >
+    {/* The error goes INSIDE the panel (issue #255). This screen posts one
+        single intent —`delete`—, so an error can only be this panel's. */}
+    {error && <p class="mb-6 border border-destructive p-3 font-mono text-sm text-destructive">{error}</p>}
+    {/* The panel lays its own form out in columns, so what a field says about
+        itself is only how many it takes. Here everything is prose and buttons,
+        so everything takes the row. */}
+    <form method="POST">
+      <p class="col-span-full max-w-[70ch] text-sm text-muted-foreground">
+        {
+          projects.length === 0 ? (
+            <>{copy.deleteNoProjects}</>
+          ) : (
+            <>
+              <strong class="text-foreground">
+                {projects.length === 1
+                  ? copy.deleteSomeStrongOne
+                  : `${copy.deleteSomeStrongManyBefore}${projects.length}${copy.deleteSomeStrongManyAfter}`}
+              </strong>{' '}
+              {projects.length === 1 ? copy.deleteSomeOne : copy.deleteSomeMany}
+            </>
+          )
+        }
+      </p>
+      <input type="hidden" name="intent" value="delete" />
+      <input type="hidden" name="name" value={client.name} />
+      {projects.length > 0 && <input type="hidden" name="unlink" value="1" />}
+      <div class="col-span-full flex flex-wrap items-center gap-3">
+        <button type="submit" class="btn-danger">
+          {projects.length === 0 ? copy.deleteConfirm : copy.deleteConfirmUnlink}
+        </button>
+        <a href={`/studio/clientes/${id}`} class="btn-line">{copy.cancel}</a>
+      </div>
+    </form>
+  </ActionPanel>
+  {
+    saved && (
+      <p class="mt-6 border border-ok p-3 font-mono text-sm uppercase text-ok" role="status">
+        {copy.saved}
+      </p>
+    )
+  }
+
+  {/* The CIF/NIF warning travels INSIDE the 200 and never blocks saving: a check
+      digit says that something does not add up, not WHAT does not, and whoever
+      holds the document knows more than the algorithm. See `identity.py`.
+
+      Its sentence is the API's and is painted as it arrives — only the kicker
+      above it is ours, which is why only the kicker is in the catalogue. */}
+  {
+    client.warnings.map((w) => (
+      <Notice class="mt-6" tone="warn" kicker={copy.warningKicker} title={w.mensaje} />
+    ))
+  }
+
+  {/* `max-w-4xl` and not the page's whole width: the 380 px the sidebar gave
+      back are width for the WORK below, not for a `<input>` of 1.100 px. A text
+      field wider than the string it holds is harder to scan, not easier. What
+      does take the width is «Sus trabajos», which used to be a column of one. */}
+  <div class="mt-10">
+    <form method="POST" class="max-w-4xl space-y-5">
+      <div>
+        <label for="name">{copy.name}</label>
+        <input
+          id="name"
+          name="name"
+          value={fieldValue(submitted, client, 'name')}
+          required
+          maxlength="200"
+        />
+      </div>
+      <div class="grid gap-5 md:grid-cols-2">
+        <div>
+          <label for="tax_id">{copy.taxId}</label>
+          <input
+            id="tax_id"
+            name="tax_id"
+            value={fieldValue(submitted, client, 'tax_id')}
+            maxlength="30"
+            autocomplete="off"
+          />
+        </div>
+        <div>
+          <label for="contact_name">{copy.contactName}</label>
+          <input
+            id="contact_name"
+            name="contact_name"
+            value={fieldValue(submitted, client, 'contact_name')}
+            maxlength="200"
+          />
+        </div>
+      </div>
+      <div class="grid gap-5 md:grid-cols-2">
+        <div>
+          <label for="contact_email">{copy.email}</label>
+          <input
+            id="contact_email"
+            name="contact_email"
+            value={fieldValue(submitted, client, 'contact_email')}
+            maxlength="255"
+            inputmode="email"
+          />
+        </div>
+        <div>
+          <label for="contact_phone">{copy.phone}</label>
+          <input
+            id="contact_phone"
+            name="contact_phone"
+            value={fieldValue(submitted, client, 'contact_phone')}
+            maxlength="30"
+            inputmode="tel"
+          />
+        </div>
+      </div>
+      {/* The two long fields side by side from `lg` up, which is where the
+          sidebar used to be: two boxes of four lines read better than two of
+          three and five stacked, and neither of them wants the whole width. */}
+      <div class="grid gap-5 lg:grid-cols-2">
+        <div>
+          <label for="address">{copy.address}</label>
+          <textarea id="address" name="address" rows="4">{fieldValue(submitted, client, 'address')}</textarea>
+        </div>
+        <div>
+          <label for="notes">{copy.notes}</label>
+          <textarea id="notes" name="notes" rows="4">{fieldValue(submitted, client, 'notes')}</textarea>
+        </div>
+      </div>
+
+      <div class="border border-border p-5">
+        <Kicker n="03" label={copy.portfolioLabel} />
+        <label class="check mt-4 items-start whitespace-normal text-sm text-muted-foreground">
+          <input
+            type="checkbox"
+            id="show_in_portfolio"
+            name="show_in_portfolio"
+            class="mt-0.5"
+            checked={fieldChecked(submitted, client, 'show_in_portfolio')}
+          />
+          <span>{copy.portfolioCheck}</span>
+        </label>
+        <p class="mt-3 text-sm text-muted-foreground">
+          {copy.portfolioBody}
+          {
+            client.show_in_portfolio &&
+              projects.length > 0 &&
+              (nombrados === projects.length ? (
+                <>
+                  {' '}
+                  {copy.namedInAllBefore}{' '}
+                  <strong class="text-foreground">
+                    {projects.length === 1
+                      ? copy.namedInAllOne
+                      : `${copy.namedInAllManyBefore}${projects.length}${copy.namedInAllManyAfter}`}
+                  </strong>
+                  {copy.namedInAllAfter}
+                </>
+              ) : (
+                <>
+                  {' '}
+                  {copy.namedInSomeBefore}{' '}
+                  <strong class="text-foreground">
+                    {nombrados}{copy.namedInSomeMiddle}{projects.length}
+                  </strong>{' '}
+                  {copy.namedInSomeAfter}
+                </>
+              ))
+          }
+        </p>
+      </div>
+
+      <div class="flex gap-4">
+        <button type="submit" class="btn-primary">{copy.save}</button>
+      </div>
+    </form>
+  </div>
+
+  {/* Sus trabajos. It was a column of 380 px painting one project per row; with
+      the sidebar gone it is a grid, so eight projects are eight cards on two
+      lines instead of a list you scroll. Measured at 1.440, 1.024 and 375 px. */}
+  <section class="mt-14">
+    <SectionHeader
+      n="04"
+      label={`${copy.workLabelBefore}${projects.length}${copy.workLabelAfter}`}
+    />
+    {
+      projects.length === 0 ? (
+        <EmptyState class="mt-4" title={copy.workEmpty} />
+      ) : (
+        <ul class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {projects.map((p) => (
+            <li class="border border-border bg-card p-5">
+              <a href={`/studio/proyectos/${p.id}`} class="block hover:text-foreground">
+                {p.title}
+              </a>
+              <div class="mt-3 flex flex-wrap items-center gap-2">
+                <Tag label={labelIn('projectStatuses', p.status, locale)} />
+                {p.client_confidential && <Tag tone="mute" label={copy.confidential} />}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )
+    }
+  </section>
+</Studio>

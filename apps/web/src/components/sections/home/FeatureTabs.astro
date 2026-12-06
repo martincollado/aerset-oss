@@ -1,0 +1,319 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * The tabbed showcase of the home page: one tab per capability, each with a REAL
+ * screen, what it does, what it does NOT do, its plan and its sources.
+ *
+ * Born inside «Antes de despegar» (#307) and moved out here on 2026-10-01 when
+ * «Rodando» (#341) needed the same idiom: two copies of the same tabs, the same
+ * ARIA script and the same CSS would have drifted the first time one of them was
+ * fixed. The sections keep what is theirs —their copy, which screens, which plan
+ * each capability is in— and hand it down already composed; this file only paints.
+ *
+ * ## The block it comes from
+ *
+ * shadcnblocks `feature175`: a bordered region with vertical tab triggers on one
+ * side and a wide panel —title, body, preview image— on the other. Ported to the
+ * brand and to Astro rather than installed: the block is a React `<Tabs>`, and
+ * here that would be an island hydrated to switch between pictures. What it
+ * keeps is its idiom; what it drops is its `text-gray-700` and its `shadow-xl`
+ * on the active trigger — the active tab is marked by INK and BACKGROUND, like
+ * every switch of this product.
+ *
+ * ## One DOM, two layouts, and the phone one is the one without JavaScript
+ *
+ * Every panel is always in the markup. With no script, or below `md`, they are
+ * stacked cards with their static picture: that is the phone's layout and also
+ * the no-JavaScript one, so it cannot break. From `md` up the script below marks
+ * the root `data-enhanced`, the tab list appears and only the chosen panel is
+ * shown. A hidden panel is `display: none`, and a `loading="lazy"` image under
+ * `display: none` is never fetched, so a desktop pays for ONE picture.
+ *
+ * **Nothing 3D is loaded here, on any device** (owner's rule, 2026-09-23).
+ *
+ * ## Widths are the container's (owner, 2026-10-01)
+ *
+ * The region fills the section's column; the tab list is a fixed track of the
+ * grid and the panel takes the rest (`minmax(0, 1fr)`, `min-w-0`). Inside a
+ * panel, the four facts are a two-column grid from `lg` and one column below —
+ * no card floats at a `max-w` of its own.
+ */
+
+export interface FeatureFrame {
+  light: { small: string; large: string };
+  dark: { small: string; large: string };
+}
+
+/** One row of «En qué plan»: a capability's name and the pill beside it. */
+export interface FeaturePlanRow {
+  label: string;
+  pill: string;
+  /** `true` paints the pill in ink: it is a paid rung. `false` is the quiet grey. */
+  paid: boolean;
+}
+
+export interface FeatureTabItem {
+  key: string;
+  title: string;
+  summary: string;
+  /** Empty = not painted. */
+  badge: string;
+  does: string;
+  doesNot: string;
+  sources: string;
+  imageAlt: string;
+  plans: FeaturePlanRow[];
+  frame: FeatureFrame;
+}
+
+interface Props {
+  /** Prefix of every id, so two instances on one page never collide. */
+  id: string;
+  tabsLabel: string;
+  labels: { does: string; doesNot: string; plans: string; sources: string };
+  items: FeatureTabItem[];
+}
+
+const { id, tabsLabel, labels, items } = Astro.props;
+
+/** The box of every capture, 16:10, so switching tabs never moves the page. */
+const FRAME_W = 1600;
+const FRAME_H = 1000;
+/**
+ * Stacked below `md` (the page's gutter is 1,5 rem a side, the card's 1,25);
+ * next to a 20 rem tab list from `md`; capped by the 80 rem container.
+ */
+const SIZES =
+  '(min-width: 1280px) 52rem, (min-width: 768px) calc(100vw - 25rem), calc(100vw - 5.5rem)';
+const srcset = (f: { small: string; large: string }) => `${f.small} 800w, ${f.large} 1600w`;
+---
+
+<div data-feature-tabs class="feature-tabs border-border mt-12 overflow-hidden rounded-lg border">
+  <div
+    role="tablist"
+    aria-label={tabsLabel}
+    aria-orientation="vertical"
+    data-feature-tablist
+    class="feature-tablist border-border bg-muted/40 hidden min-w-0 flex-col gap-1 border-r p-2"
+  >
+    {
+      items.map((item, i) => (
+        <button
+          type="button"
+          role="tab"
+          id={`${id}-tab-${item.key}`}
+          aria-controls={`${id}-panel-${item.key}`}
+          aria-selected={i === 0 ? 'true' : 'false'}
+          tabindex={i === 0 ? 0 : -1}
+          data-feature-tab
+          class="feature-tab w-full rounded-md px-4 py-3 text-left"
+        >
+          <span class="flex flex-wrap items-center gap-2">
+            <span class="font-display text-base leading-tight tracking-tight">{item.title}</span>
+            {item.badge && (
+              <span class="feature-badge text-meta-2xs rounded-full border px-2 py-0.5">
+                {item.badge}
+              </span>
+            )}
+          </span>
+          <span class="feature-summary mt-1 block text-sm leading-snug">{item.summary}</span>
+        </button>
+      ))
+    }
+  </div>
+
+  <div class="feature-panels min-w-0">
+    {
+      items.map((item, i) => (
+        <article
+          role="tabpanel"
+          id={`${id}-panel-${item.key}`}
+          aria-labelledby={`${id}-tab-${item.key}`}
+          data-feature-panel
+          data-active={i === 0 ? '' : undefined}
+          class="feature-panel border-border min-w-0 p-5 md:p-8"
+        >
+          <h3 class="font-display flex flex-wrap items-center gap-3 text-2xl tracking-tight md:text-3xl">
+            <span>{item.title}</span>
+            {item.badge && (
+              <span class="text-meta-2xs text-foreground border-foreground rounded-full border px-2 py-0.5">
+                {item.badge}
+              </span>
+            )}
+          </h3>
+          <p class="text-muted-foreground mt-2 text-base leading-relaxed">{item.summary}</p>
+
+          {/* The pair is switched by the `dark` class on <html>, the one the
+              theme toggle writes: `<picture>` only knows the media query, and
+              this site's theme is a choice, not a query. The hidden one is
+              `display: none`, so it is never fetched. Below `md` only the 800 w
+              file is offered: a 3x phone would otherwise pick the 1600 w one for
+              a 300 CSS px card whose text nobody reads at that size. */}
+          <div class="border-border bg-muted mt-6 overflow-hidden rounded-lg border">
+            <picture class="block dark:hidden">
+              <source media="(max-width: 47.99rem)" srcset={item.frame.light.small} />
+              <img
+                src={item.frame.light.large}
+                srcset={srcset(item.frame.light)}
+                sizes={SIZES}
+                width={FRAME_W}
+                height={FRAME_H}
+                alt={item.imageAlt}
+                loading="lazy"
+                decoding="async"
+                class="block aspect-[16/10] w-full object-cover object-top"
+              />
+            </picture>
+            <picture class="hidden dark:block">
+              <source media="(max-width: 47.99rem)" srcset={item.frame.dark.small} />
+              <img
+                src={item.frame.dark.large}
+                srcset={srcset(item.frame.dark)}
+                sizes={SIZES}
+                width={FRAME_W}
+                height={FRAME_H}
+                alt={item.imageAlt}
+                loading="lazy"
+                decoding="async"
+                class="block aspect-[16/10] w-full object-cover object-top"
+              />
+            </picture>
+          </div>
+
+          <dl class="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+            <div class="min-w-0">
+              <dt class="text-meta text-muted-foreground">{labels.does}</dt>
+              <dd class="mt-2 text-sm leading-relaxed">{item.does}</dd>
+            </div>
+            <div class="border-border min-w-0 border-l-2 pl-4">
+              <dt class="text-meta text-muted-foreground">{labels.doesNot}</dt>
+              <dd class="mt-2 text-sm leading-relaxed">{item.doesNot}</dd>
+            </div>
+            <div class="min-w-0">
+              <dt class="text-meta text-muted-foreground">{labels.plans}</dt>
+              <dd class="mt-2">
+                <ul class="flex flex-col gap-2">
+                  {item.plans.map((row) => (
+                    <li class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
+                      <span class="min-w-0">{row.label}</span>
+                      <span
+                        class:list={[
+                          'text-meta-2xs rounded-full border px-2 py-0.5 whitespace-nowrap',
+                          row.paid
+                            ? 'border-foreground text-foreground'
+                            : 'border-border text-muted-foreground',
+                        ]}
+                      >
+                        {row.pill}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </dd>
+            </div>
+            <div class="min-w-0">
+              <dt class="text-meta text-muted-foreground">{labels.sources}</dt>
+              <dd class="text-meta-xs text-muted-foreground mt-2 leading-relaxed">{item.sources}</dd>
+            </div>
+          </dl>
+        </article>
+      ))
+    }
+  </div>
+</div>
+
+<style>
+  /* Stacked cards: every panel visible, separated by a hairline. This is the
+     phone's layout and the one without JavaScript. */
+  .feature-panel + .feature-panel {
+    border-top-width: 1px;
+  }
+
+  /* The active trigger is INK and BACKGROUND, never a colour: the same rule as
+     every switch of this product (DESIGN.md). */
+  .feature-tab {
+    color: var(--foreground);
+  }
+  .feature-tab:hover {
+    background: var(--accent);
+  }
+  .feature-tab:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+  }
+  .feature-summary {
+    color: var(--muted-foreground);
+  }
+  .feature-badge {
+    border-color: currentColor;
+  }
+  .feature-tab[aria-selected='true'] {
+    background: var(--foreground);
+    color: var(--background);
+  }
+  .feature-tab[aria-selected='true'] .feature-summary {
+    color: color-mix(in oklab, var(--background) 78%, var(--foreground));
+  }
+
+  @media (min-width: 48rem) {
+    .feature-tabs[data-enhanced] {
+      display: grid;
+      grid-template-columns: minmax(0, 20rem) minmax(0, 1fr);
+    }
+    .feature-tabs[data-enhanced] .feature-tablist {
+      display: flex;
+    }
+    .feature-tabs[data-enhanced] .feature-panel {
+      border-top-width: 0;
+    }
+    .feature-tabs[data-enhanced] .feature-panel:not([data-active]) {
+      display: none;
+    }
+  }
+</style>
+
+<script>
+  /**
+   * The tabs, from `md` up. Vertical ARIA tabs: the arrows move between them,
+   * Home and End go to the ends, and moving is choosing (the panels are
+   * pictures, not forms, so there is nothing to lose by showing one). Below
+   * `md` the CSS ignores `data-enhanced` and every panel stays on the page.
+   */
+  for (const root of document.querySelectorAll<HTMLElement>('[data-feature-tabs]')) {
+    const tabs = [...root.querySelectorAll<HTMLButtonElement>('[data-feature-tab]')];
+    const panels = [...root.querySelectorAll<HTMLElement>('[data-feature-panel]')];
+    if (tabs.length === 0 || tabs.length !== panels.length) continue;
+
+    const select = (index: number, focus: boolean) => {
+      tabs.forEach((tab, i) => {
+        const on = i === index;
+        tab.setAttribute('aria-selected', String(on));
+        tab.tabIndex = on ? 0 : -1;
+        panels[i].toggleAttribute('data-active', on);
+      });
+      if (focus) tabs[index].focus();
+    };
+
+    tabs.forEach((tab, i) => {
+      tab.addEventListener('click', () => select(i, false));
+      tab.addEventListener('keydown', (event) => {
+        const last = tabs.length - 1;
+        const next =
+          event.key === 'ArrowDown' || event.key === 'ArrowRight'
+            ? (i + 1) % tabs.length
+            : event.key === 'ArrowUp' || event.key === 'ArrowLeft'
+              ? (i + last) % tabs.length
+              : event.key === 'Home'
+                ? 0
+                : event.key === 'End'
+                  ? last
+                  : null;
+        if (next === null) return;
+        event.preventDefault();
+        select(next, true);
+      });
+    });
+
+    root.dataset.enhanced = '';
+  }
+</script>

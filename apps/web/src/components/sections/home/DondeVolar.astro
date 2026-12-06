@@ -1,0 +1,56 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * «¿Dónde quieres volar?» on the public home (issue #314): the hook into the
+ * spot recommender, which lives in the studio. A search typed here lands on
+ * `/studio/volar` with the place in the address; without a session the studio's
+ * own redirect goes through the login and keeps it.
+ *
+ * Its own block and not a field inside `Comunidad`: that section hides itself
+ * while there are few spots, and the hook has to be there from the first day.
+ * And it SAYS the door is the studio's, invitation-only during the closed beta
+ * — a search box that ends on a login nobody can pass would be the CTA to a
+ * closed door DESIGN.md forbids. No map, no island: a form.
+ */
+import type { HomeCommunityMessages } from '@/lib/i18n/messages';
+
+interface Props {
+  copy: HomeCommunityMessages;
+  waitlistHref: string;
+}
+const { copy, waitlistHref } = Astro.props;
+---
+
+<section class="border-border border-t" id="donde-volar">
+  <div class="container section-padding grid items-center gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+    <div>
+      <h2 class="font-display text-4xl leading-[0.95] tracking-tight text-balance md:text-6xl">
+        {copy.flyLabel}
+      </h2>
+      <p class="text-muted-foreground mt-4 max-w-xl text-lg">{copy.flyLead}</p>
+    </div>
+    <div>
+      <form method="GET" action="/studio/volar" class="flex flex-wrap gap-3">
+        <label for="home-fly" class="sr-only">{copy.flyLabel}</label>
+        <input
+          id="home-fly"
+          name="lugar"
+          required
+          autocomplete="off"
+          placeholder={copy.flyPlaceholder}
+          class="border-input bg-background min-w-0 flex-1 basis-56 rounded-md border px-4 py-3 text-base"
+        />
+        <button
+          type="submit"
+          class="bg-foreground text-background rounded-md px-5 py-3 font-mono text-xs uppercase tracking-[0.08em]"
+        >
+          {copy.flySearch}
+        </button>
+      </form>
+      <p class="text-muted-foreground mt-3 text-sm">
+        {copy.flyDoor}
+        <a href={waitlistHref} class="text-foreground underline underline-offset-4">{copy.flyWaitlist}</a>
+      </p>
+    </div>
+  </div>
+</section>

@@ -1,0 +1,139 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: Release
+# Per-service releases of the Community images (docs/releases.md). Same scheme as Lightwake: every
+# service has its own SemVer line and its own annotated tag `<service>-vX.Y.Z`; the version comes from
+# the conventional commits that touch the service's paths (scripts/next_version.py, release.toml).
+#
+#   - Run by hand (Actions → Release → Run workflow, on main). Dry run by default: it prints the plan
+#     and changes nothing. With dry_run off it tags the head of main once per service and writes each
+#     GitHub Release with git-cliff notes (scripts/release_notes.sh).
+#   - A tag pushed by hand gets its Release from the `notes` job.
+#
+# Tags are immutable: the repository's tag ruleset (.github/rulesets/tags.json) forbids moving or
+# deleting a `*-v*` tag, so a version is spent the moment it is tagged. That is why the plan refuses
+# an image whose Dockerfile copies what this tree lacks, and a tree without scripts/oss-image-check.sh
+# (the image publisher, in the private deployment repository, refuses such a tag).
+# This repository builds no image and holds no secret: images are built elsewhere from these tags.
+
+on:
+  push:
+    tags: ["postgres-v*", "api-v*", "mcp-v*", "worker-v*", "agent-v*", "web-v*"]
+  workflow_dispatch:
+    inputs:
+      services:
+        description: "Comma list to release exactly these (empty: every service with commits since its tag)."
+        type: string
+        default: ""
+      versions:
+        description: "Overrides, e.g. api=1.0.0,web=1.0.0 (also adds the service). Empty: from the commits."
+        type: string
+        default: ""
+      dry_run:
+        description: "Only print the plan; tag nothing."
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: Plan, tag and release
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Only from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::run the release from main, not ${GITHUB_REF}"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        # The repo's scripts target its own Python (.python-version), never the runner's system python3.
+        with:
+          python-version: "3.15.2"
+          activate-environment: true
+      - name: Plan
+        env:
+          SERVICES: ${{ inputs.services }}
+          VERSIONS: ${{ inputs.versions }}
+        run: |
+          set -euo pipefail
+          # api=1.0.0,web=1.0.0 -> VERSION_API=1.0.0 VERSION_WEB=1.0.0 for next_version.py
+          known=" $(python3 -c 'import tomllib; print(" ".join(tomllib.load(open("release.toml", "rb"))["services"]))') "
+          IFS=',' read -ra pairs <<<"$VERSIONS"
+          for pair in "${pairs[@]}"; do
+            pair=$(tr -d '[:space:]' <<<"$pair"); [ -n "$pair" ] || continue
+            [[ "$pair" =~ ^([a-z]+)=v?([0-9]+\.[0-9]+\.[0-9]+)$ ]] || { echo "::error::bad override: $pair"; exit 1; }
+            # A typo (aip=1.0.0) would be ignored and api tagged at the computed version for good.
+            [[ "$known" == *" ${BASH_REMATCH[1]} "* ]] || { echo "::error::unknown service in versions: ${BASH_REMATCH[1]}"; exit 1; }
+            export "VERSION_${BASH_REMATCH[1]^^}=${BASH_REMATCH[2]}"
+          done
+          rc=0; python3 scripts/next_version.py plan > plan.tsv || rc=$?
+          [ "$rc" -le 1 ] || exit "$rc"
+          if [ ! -s plan.tsv ]; then echo "nothing to release" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          {
+            echo "### Release plan (main @ ${GITHUB_SHA::7})"
+            echo "| service | version | since | commits | bump |"
+            echo "|---|---|---|---|---|"
+            awk -F'\t' '{printf "| %s | %s | %s | %s | %s |\n", $1, $2, $3, $4, $5}' plan.tsv
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat plan.tsv
+      - name: The images of the plan can be built from this tree
+        run: |
+          set -euo pipefail
+          [ -s plan.tsv ] || exit 0
+          mapfile -t planned < <(cut -f1 plan.tsv)
+          python3 scripts/next_version.py dockerfile-check "${planned[@]}"
+          [ -x scripts/oss-image-check.sh ] || { echo "::error::scripts/oss-image-check.sh is missing: the image publisher refuses a tag without it"; exit 1; }
+      - name: Tags and Releases
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [ -s plan.tsv ] || exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # A tag pushed with the workflow token starts no other workflow, so the Releases are
+          # written here too.
+          while IFS=$'\t' read -r svc ver _; do
+            tag="$svc-v$ver"
+            if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+              echo "tag $tag exists"
+            else
+              git tag -a "$tag" -m "Release $svc v$ver" "$GITHUB_SHA"
+              git push origin "refs/tags/$tag"
+            fi
+            scripts/release_notes.sh "$tag"
+          done < plan.tsv
+
+  notes:
+    name: GitHub Release of a pushed tag
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        # The repo's scripts target its own Python (.python-version), never the runner's system python3.
+        with:
+          python-version: "3.15.2"
+          activate-environment: true
+      - name: Notes and Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release_notes.sh "$GITHUB_REF_NAME"

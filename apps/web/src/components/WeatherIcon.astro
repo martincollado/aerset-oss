@@ -1,0 +1,265 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * A weather glyph, drawn here rather than pulled from an icon set.
+ *
+ * WHY IT IS HAND-DRAWN. Every weather icon pack on npm is rounded, filled and
+ * cheerful — a yellow sun with a smile is the opposite of this brand, and it
+ * would be the only thing on the page with a border radius. These are flat,
+ * monochrome and geometric: one 24x24 grid, one stroke width, square caps, so a
+ * clear sky and a thunderstorm read as the same family at 16px. They inherit
+ * `currentColor`, which is what lets the same glyph sit in a muted metadata
+ * line and inside a `text-destructive` concern without a second variant.
+ *
+ * WHAT IT MAY AND MAY NOT SAY. A glyph describes what the SKY is doing. It
+ * never says whether the flight is on: there is no tick, no cross, and no glyph
+ * keyed to `worst`. The verdict is the engine's, it is already on screen as
+ * text, and a second visual channel repeating it would be an invitation to read
+ * the icon instead of the reason.
+ *
+ * IT NEVER REPLACES TEXT. The SVG is `aria-hidden`, and every caller keeps the
+ * label beside it (`label` renders that label here so the WMO mapping lives in
+ * one place). With images or CSS off the page loses nothing.
+ *
+ * SILENCE OVER A GUESS. An unmapped or null code renders NOTHING — not a
+ * fallback sun. WMO 4677 has codes this product has no business drawing, and an
+ * icon that is wrong is worse than an icon that is absent.
+ */
+import type { WeatherMessages } from '@/lib/i18n/messages';
+
+type Glyph =
+  | 'clear'
+  | 'partly'
+  | 'cloud'
+  | 'fog'
+  | 'drizzle'
+  | 'rain'
+  | 'snow'
+  | 'storm'
+  | 'wind'
+  | 'frost'
+  | 'night';
+
+interface Props {
+  /** WMO 4677 code, straight from `days[].weather_code`. */
+  code?: number | null;
+  /** A glyph named directly, for states no weather code reports (night). */
+  glyph?: Glyph | null;
+  /** A concern's `factor` KEY as the engine spells it, e.g. `GUSTS`. Never the
+   *  word: the caller prints that from the catalogue beside this glyph. */
+  factor?: string | null;
+  size?: number;
+  /** Render the sky label beside the glyph. Requires `labels`. */
+  label?: boolean;
+  /**
+   * The eleven sky states in the reader's language (issue #226, phase 2).
+   *
+   * REQUIRED and with no default, even though only the `label` branch prints
+   * one: a default would be a language chosen by a component that has no
+   * session to read it from, which is exactly the silent fall back this
+   * catalogue exists to make impossible. The three callers all have the
+   * screen's slice in hand.
+   */
+  labels: WeatherMessages['sky'];
+  class?: string;
+}
+
+const {
+  code = null,
+  glyph = null,
+  factor = null,
+  size = 18,
+  label = false,
+  labels,
+  class: className = '',
+} = Astro.props;
+
+// WMO 4677, only the codes that actually reach a Spanish forecast. Grouped
+// deliberately coarser than the code list: 1 "mainly clear" and 2 "partly
+// cloudy" share a glyph because drawing a bare sun for "mainly clear" would
+// promise a cleaner sky than the number does, and the freezing variants (56/57,
+// 66/67) share the glyph of their liquid twin because what falls out of the
+// cloud is the same — the temperature that makes it freezing is already a
+// column in the table, and a separate glyph for it would not survive at 16px.
+// Showers (80-82, 85/86) fold into rain and snow for the same reason.
+const CODE_GLYPH: Record<number, Glyph> = {
+  0: 'clear',
+  1: 'partly',
+  2: 'partly',
+  3: 'cloud',
+  45: 'fog',
+  48: 'fog',
+  51: 'drizzle',
+  53: 'drizzle',
+  55: 'drizzle',
+  56: 'drizzle',
+  57: 'drizzle',
+  61: 'rain',
+  63: 'rain',
+  65: 'rain',
+  66: 'rain',
+  67: 'rain',
+  80: 'rain',
+  81: 'rain',
+  82: 'rain',
+  71: 'snow',
+  73: 'snow',
+  75: 'snow',
+  77: 'snow',
+  85: 'snow',
+  86: 'snow',
+  95: 'storm',
+  96: 'storm',
+  99: 'storm',
+};
+
+// The factor KEYS the permit-side assessment emits (`flight_conditions.Factor`).
+// This names WHICH factor is being talked about; the severity beside it is the
+// engine's and stays in the text and the colour. Visibility borrows the fog
+// glyph on purpose — low visibility in a forecast IS haze or fog. Cold gets the
+// bare asterisk rather than the snow glyph: at the 14px a concern line uses, a
+// cloud with something small underneath it is a smudge, and a cold day is not a
+// snowing day anyway.
+//
+// These were `Viento`, `Rachas`, … until 2026-08-24 (issue #226): the same word
+// was doing duty as the lookup key and as the caption, so the vocabulary could
+// not be translated without the icons silently disappearing. The words live in
+// `WeatherMessages.factors` now and this map joins on the key.
+const FACTOR_GLYPH: Record<string, Glyph> = {
+  WIND: 'wind',
+  GUSTS: 'wind',
+  RAIN: 'rain',
+  VISIBILITY: 'fog',
+  COLD: 'frost',
+  HEAT: 'clear',
+  // #287: both are about the wind, up where the aircraft flies, so both borrow
+  // the wind glyph; the heading beside it is what tells them apart.
+  WIND_ALOFT: 'wind',
+  SHEAR: 'wind',
+};
+
+type Shape = { d: string } | { cx: number; cy: number; r: number };
+
+// One cloud, reused by every state that has a cloud in it, so the six wet
+// glyphs differ only in what falls out of it and never in their silhouette.
+const CLOUD =
+  'M6.75 15.5 A3.75 3.75 0 0 1 7.2 8.05 A4.8 4.8 0 0 1 16.4 9.2 A3.3 3.3 0 0 1 16.9 15.5 Z';
+// The same cloud at 0.72, precomputed rather than applied as a transform: a
+// scaled group would scale the stroke with it and break the one rule that keeps
+// these readable as a family.
+const CLOUD_SM =
+  'M10.96 19.49 A2.7 2.7 0 0 1 11.28 14.13 A3.46 3.46 0 0 1 17.91 14.95 A2.38 2.38 0 0 1 18.27 19.49 Z';
+
+const GLYPHS: Record<Glyph, Shape[]> = {
+  // Rays start at radius 6.4 and end at 9.6: short enough that the gap to the
+  // disc survives at 16px, where the whole ray is barely two pixels long.
+  clear: [
+    { cx: 12, cy: 12, r: 3.8 },
+    { d: 'M12 2.4V5.6' },
+    { d: 'M12 18.4V21.6' },
+    { d: 'M2.4 12H5.6' },
+    { d: 'M18.4 12H21.6' },
+    { d: 'M5.2 5.2L7.5 7.5' },
+    { d: 'M18.8 5.2L16.5 7.5' },
+    { d: 'M5.2 18.8L7.5 16.5' },
+    { d: 'M18.8 18.8L16.5 16.5' },
+  ],
+  // Sun and cloud are placed side by side, not overlapped: with `fill: none`
+  // there is nothing to mask the cloud with, so crossing strokes would read as
+  // a scribble at this size.
+  partly: [
+    { cx: 7.4, cy: 7.8, r: 2.7 },
+    { d: 'M7.4 1V3.2' },
+    { d: 'M0.6 7.8H2.8' },
+    { d: 'M2.59 2.99L4.15 4.55' },
+    { d: 'M12.21 2.99L10.65 4.55' },
+    { d: CLOUD_SM },
+  ],
+  cloud: [{ d: CLOUD }],
+  // Four staggered rules. Also the visibility glyph: low visibility in a
+  // forecast is this.
+  fog: [
+    { d: 'M3.5 7.5H16.5' },
+    { d: 'M6.5 11.5H20.5' },
+    { d: 'M3.5 15.5H14.5' },
+    { d: 'M9.5 19.5H20.5' },
+  ],
+  // Two short vertical ticks against rain's three long slants: the difference
+  // between drizzle and rain is a real planning difference, so it gets a real
+  // difference in the glyph.
+  drizzle: [{ d: CLOUD }, { d: 'M9.5 17.9V20.6' }, { d: 'M14.5 17.9V20.6' }],
+  rain: [
+    { d: CLOUD },
+    { d: 'M8.5 18L7.5 21.2' },
+    { d: 'M12 18L11 21.2' },
+    { d: 'M15.5 18L14.5 21.2' },
+  ],
+  // One asterisk rather than a scatter of small ones: three strokes hold their
+  // shape at 16px where six would fill in.
+  snow: [
+    { d: CLOUD },
+    { d: 'M12 16.2V22.6' },
+    { d: 'M9.2 17.8L14.8 21' },
+    { d: 'M9.2 21L14.8 17.8' },
+  ],
+  storm: [{ d: CLOUD }, { d: 'M13.9 16.4L9.9 20.5H12.7L11.1 22.9' }],
+  wind: [
+    { d: 'M3 8h9.6a2.1 2.1 0 1 0-2.1-2.5' },
+    { d: 'M3 12.2h13.2a2.4 2.4 0 1 1-2.4 2.9' },
+    { d: 'M3 16.4h7.4' },
+  ],
+  frost: [{ d: 'M12 5V19' }, { d: 'M6.94 6.94L17.06 17.06' }, { d: 'M6.94 17.06L17.06 6.94' }],
+  night: [{ d: 'M20.5 13.2A8.6 8.6 0 1 1 10.8 3.5 6.7 6.7 0 0 0 20.5 13.2z' }],
+};
+
+// An explicit glyph wins, then the sky code, then the factor. Anything the maps
+// do not know resolves to null and this component renders nothing at all —
+// including the wrapper, so a caller's margin does not leave a gap where an
+// icon was not drawn.
+const resolved: Glyph | null =
+  glyph ??
+  (code != null ? CODE_GLYPH[code] : undefined) ??
+  (factor ? FACTOR_GLYPH[factor] : undefined) ??
+  null;
+
+const shapes = resolved ? GLYPHS[resolved] : null;
+---
+
+{
+  shapes != null &&
+    resolved != null &&
+    (label ? (
+      <span class={`flex items-center gap-1.5 ${className}`}>
+        <svg
+          class="shrink-0"
+          width={size}
+          height={size}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="square"
+          stroke-linejoin="miter"
+          aria-hidden="true"
+        >
+          {shapes.map((s) => ('d' in s ? <path d={s.d} /> : <circle cx={s.cx} cy={s.cy} r={s.r} />))}
+        </svg>
+        <span>{labels[resolved]}</span>
+      </span>
+    ) : (
+      <svg
+        class={`shrink-0 ${className}`}
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.5"
+        stroke-linecap="square"
+        stroke-linejoin="miter"
+        aria-hidden="true"
+      >
+        {shapes.map((s) => ('d' in s ? <path d={s.d} /> : <circle cx={s.cx} cy={s.cy} r={s.r} />))}
+      </svg>
+    ))
+}

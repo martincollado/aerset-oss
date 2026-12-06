@@ -1,0 +1,86 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import WaitlistConfirmPage from '@/components/public/WaitlistConfirmPage.astro';
+import Public from '@/layouts/Public.astro';
+import { localizedPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+import { runWaitlistConfirm } from '@/lib/waitlist-form';
+
+/**
+ * The second round of the signup. Issue #155. And since #176, the Van
+ * Westendorp survey too: four prices and three segment questions, optional, one
+ * single time, below the «ya estás dentro» — which does not depend on it.
+ *
+ * The survey is shown with `ok` AND with `ya_estaba`: whoever reopens the mail
+ * days later can still answer, and if they already answered, the database
+ * function replies `ya_contestada` without touching anything (the first wins).
+ *
+ * ## The GET does not confirm: it shows a button
+ *
+ * It is the decision most felt here and the easiest to undo by accident. Many
+ * corporate mailboxes run a scanner that OPENS every link of an incoming mail
+ * before delivering it. With a `GET` that confirmed, the confirmation would be
+ * given by that robot — and a confirmation a robot can give does not prove the
+ * one thing the double round exists to prove: that there is a person in that
+ * mailbox who wants this.
+ *
+ * So the link brings you here and here there is a `POST` with `checkOrigin` on,
+ * like any other mutation in the repository. It costs one click.
+ *
+ * **The unsubscribe page does the opposite on purpose** — there the scanner's
+ * click costs somebody stopping a mail that is recovered by signing up again,
+ * and here it would cost putting on the list somebody who did not say yes. The
+ * two failures are not worth the same, so the two pages do not behave the same.
+ *
+ * ## And the token does not travel in the redirection
+ *
+ * There is no PRG after confirming: the result is painted in the same POST. A
+ * `redirect` would have to carry the token in the URL to be able to repaint, and
+ * that token is a credential — it would end up in the history, in the `Referer`
+ * and in any access log it passed through.
+ *
+ * ## 2026-08-21: the copy moved and the page gained an English twin
+ *
+ * Copy to `lib/i18n/{es,en}.ts`, markup to
+ * `components/public/WaitlistConfirmPage.astro`, work to `lib/waitlist-form.ts`
+ * — none of the three editing a word. The vocabulary of migrations 0067 and
+ * 0073 did not move: it is data.
+ *
+ * **And the Van Westendorp study did not move either.** It stays where it was,
+ * in Spanish, in every language: it is a research instrument and translating it
+ * changes what #176 measures. That is the owner's ruling of that day and it is
+ * why this page could not come out with the other four in the previous batch.
+ * What the English twin adds around it is one line saying so.
+ */
+export const prerender = false;
+
+const here = '/lista-de-espera/confirmar';
+const t = copyFor('es', 'waitlistConfirm');
+const { token, state, failure, survey, surveyError, values } = await runWaitlistConfirm(
+  Astro,
+  'es',
+);
+---
+
+<Public
+  title={t.title}
+  description={t.description}
+  alternates={[
+    {
+      locale: 'es',
+      href: new URL(localizedPath('es', here), Astro.site ?? Astro.url).href,
+      isDefault: true,
+    },
+    { locale: 'en', href: new URL(localizedPath('en', here), Astro.site ?? Astro.url).href },
+  ]}
+>
+  <WaitlistConfirmPage
+    locale="es"
+    token={token}
+    state={state}
+    failure={failure}
+    survey={survey}
+    surveyError={surveyError}
+    values={values}
+  />
+</Public>

@@ -1,0 +1,51 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * The `// NN  Nombre` kicker: the most recognisable habit of the system.
+ *
+ * **The numeral is NOT dimmed, and that is accessibility and not taste.** It
+ * carried `text-muted-foreground/70`, which over `--background` measures **2,81:1
+ * in light** (4,24:1 in dark) with the type at 10 px — `.text-meta` is
+ * `0.625rem` —, when WCAG AA asks for 4,5:1. Without the alpha they are 5,04 and
+ * 7,66. It is literally the anti-pattern `DESIGN.md` enumerates, and here it came
+ * out multiplied by the studio's 33 screens, because this component is of them all.
+ *
+ * And there is no «dimmed» variant to create: `--muted-foreground` IS the floor
+ * of the light theme. Since issue #200 (2026-08-13) the floor is set by `--muted`
+ * and not by white —the same grey has to hold up over both backgrounds—, so the
+ * token went down to `oklch(0.541)`: 5,04:1 over `--background` and 4,62:1 over
+ * `--muted`/`--accent`, with 0,7% of light to spare. The distinction between the
+ * numeral and the name is made by the double slash and the gap, which is the
+ * shape `DESIGN.md` writes. *(The light figures were 2,71 / 4,74 / 4,73:1 before
+ * that issue; the alpha broke the rule then and still breaks it now.)*
+ *
+ * ## Why it accepts the tag
+ *
+ * A kicker is usually a `<p>` and that is the default. The exception is the label
+ * of a `<fieldset>`, which has to be a real `<legend>`: it is what ties the group
+ * of checkboxes to its name for a screen reader, and swapping it for a paragraph
+ * that looks the same looks the same and leaves the group with no name. Before
+ * issue #200 the studio's only two `<legend>` (`spots/nuevo` and
+ * `spots/[slug]/editar`) wrote the kicker by hand for this reason, that is, the
+ * absence of this property was the reason two screens stayed outside the
+ * component.
+ *
+ * It is NOT a generic `as`: the list is closed to the two tags this kicker can
+ * be. An `as: string` invites slipping in an `<h2>`, which is what these screens
+ * had and what `volar.astro` already removed — a kicker is not a heading, it is
+ * the label of the section that does carry one.
+ */
+interface Props {
+  n?: string;
+  label: string;
+  /** `legend` only inside a `<fieldset>`. See above. */
+  as?: 'p' | 'legend';
+  class?: string;
+}
+
+const { n, label, as: Etiqueta = 'p', class: className = '' } = Astro.props;
+---
+
+<Etiqueta class={`text-meta text-muted-foreground ${className}`}>
+  {n && <span>// {n}&nbsp;&nbsp;</span>}{label}
+</Etiqueta>

@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# LOCAL DEVELOPMENT ONLY: a PostgreSQL 18 + PostGIS + pgvector for `uv run pytest` and for running the
+# API and the web from source (see README.md). The passwords below are the published development ones
+# and the port is bound to loopback: never expose this database, and never use this file to host Aerset.
+# To host Aerset, use deploy/compose.yml.
+services:
+  postgres:
+    # PID 1 is tini and not the postmaster (PG18 treats a failed untracked child as a crash).
+    init: true
+    build:
+      context: ./infra/db
+    environment:
+      POSTGRES_USER: aerset
+      POSTGRES_PASSWORD: aerset
+      POSTGRES_DB: aerset
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      # PG 18 expects the mount at /var/lib/postgresql (the data lives in a subdirectory).
+      - pgdata:/var/lib/postgresql
+      # Creates the non-superuser application roles; without them RLS is inert.
+      - ./infra/db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aerset"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

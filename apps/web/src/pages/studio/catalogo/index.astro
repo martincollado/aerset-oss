@@ -1,0 +1,308 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import PageHeader from '@/components/PageHeader.astro';
+import Pagination from '@/components/Pagination.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import { api, type Equipment, type EquipmentModel, type EquipmentModelsPage } from '@/lib/api';
+import { isAircraft, ownedByModel, SHELVES, shelfFor } from '@/lib/catalogue';
+import { copyFor, paginationFor } from '@/lib/i18n/messages';
+import {
+  CATALOGUE_PAGE_SIZE,
+  hrefForPage,
+  offsetOf,
+  PAGE_PARAM,
+  pageCount,
+  parsePage,
+} from '@/lib/pagination';
+import { getSession } from '@/lib/session';
+
+/**
+ * The catalogue as a SHOP WINDOW of the kit (issue #276, owner 2026-09-22: «solo
+ * salen drones, en una lista infinita y poco intuitiva… un botón que sea agregar
+ * a mi equipo»).
+ *
+ * ## What changed, and why it is a grid
+ *
+ * It used to show aircraft only — 31 of the 71 rows — in a list inside its own
+ * scroll box, next to one record. Batteries, controllers, filters, cameras and
+ * gimbals, almost all with a transparent photo, were in the catalogue and nowhere
+ * on screen. Now every row is a card on its SHELF (`lib/catalogue.ts::SHELVES`),
+ * filtered by shelf, brand and a free search, and each card carries the two
+ * things somebody comes here to do: look at the record (`/studio/catalogo/<id>`)
+ * and add it to the studio's kit (`…/anadir`).
+ *
+ * ## Server-rendered, and the filters live in the URL
+ *
+ * No island: a shelf is a link, the search and the brand are a GET form. So a
+ * filtered view can be shared and the back button walks the filters, and the
+ * screen works before any script runs.
+ *
+ * ## Paginated by address, and the API does the slicing (issue #298)
+ *
+ * `?pagina=N` next to the filters, 24 cards a page (`lib/pagination.ts` says why
+ * 24). The page, the filters and the order are resolved by
+ * `GET /v1/equipment-models/page`, which also answers the two things drawn
+ * AROUND the page: the shelf counts —over the whole filtered set, never the
+ * page— and every brand for the picker. So this screen no longer downloads the
+ * catalogue to show a third of it. `GET /v1/equipment-models` (the whole list)
+ * stays as it was for the record page, the add flow and the phone.
+ *
+ * A filter change drops the page on purpose: the search form, the brand picker
+ * and the shelf chips build their addresses without `pagina`, so pressing a
+ * shelf from page 3 lands on page 1 of that shelf. A page past the end
+ * redirects to the last one that exists.
+ *
+ * ## The search form reloads, like every GET form of the studio
+ *
+ * `data-astro-reload`: `ClientRouter` can intercept a GET form's submit and drop
+ * the query — measured on `bolsa/index.astro` and `incidencias/index.astro`, so
+ * every GET form of the studio carries the attribute. On THIS form, in `astro
+ * dev` on 2026-09-23, the query happened to survive without it; the attribute is
+ * the convention, not a fix of a failure seen here.
+ *
+ * ## «In your kit» counts by `catalog_model_id`
+ *
+ * The inventory is read once and counted per catalogue row. It is a courtesy,
+ * not a gate: a failed read leaves the badges off rather than claiming zero.
+ */
+const session = await getSession(Astro);
+const token = session?.token;
+const locale = session?.locale ?? 'es';
+const copy = copyFor(locale, 'studioCatalogue');
+const pagerCopy = paginationFor(locale);
+
+// The record used to be `?m=<id>` on this page. A bookmark or a shared link of
+// that shape lands on the record's own address now instead of on the grid. The
+// shape is checked and not the row: the record page answers its own 404, and
+// this screen no longer reads the whole catalogue to find out.
+const legacy = Astro.url.searchParams.get('m');
+if (legacy && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(legacy)) {
+  return Astro.redirect(`/studio/catalogo/${legacy}`, 301);
+}
+
+const q = (Astro.url.searchParams.get('q') ?? '').trim();
+const shelfSlug = Astro.url.searchParams.get('tipo');
+const shelf = shelfFor(shelfSlug);
+const brand = (Astro.url.searchParams.get('marca') ?? '').trim();
+const page = parsePage(Astro.url.searchParams.get(PAGE_PARAM));
+
+const query = new URLSearchParams({
+  limit: String(CATALOGUE_PAGE_SIZE),
+  offset: String(offsetOf(page, CATALOGUE_PAGE_SIZE)),
+});
+if (shelf) query.set('category', shelf);
+if (brand) query.set('brand', brand);
+if (q) query.set('q', q);
+
+const [result, equipment] = await Promise.all([
+  api.get<EquipmentModelsPage>(`/v1/equipment-models/page?${query}`, token).catch(() => null),
+  api.get<Equipment[]>('/v1/equipment', token).catch(() => null),
+]);
+const owned = equipment ? ownedByModel(equipment) : new Map<string, number>();
+
+const total = result?.total ?? 0;
+const pages = pageCount(total, CATALOGUE_PAGE_SIZE);
+// A page past the end (a filter narrowed under an old link, a hand-typed
+// number): the last page that exists, not an empty grid under «página 9 de 3».
+if (result && page > pages) {
+  return Astro.redirect(hrefForPage('/studio/catalogo', Astro.url.search, pages), 302);
+}
+
+const brands = result?.brands ?? [];
+// The chips count the rows matching the search and the brand on each shelf, over
+// the WHOLE filtered set (the API ignores the shelf for them), so a chip says how
+// many you would see if you pressed it — never how many are on this page.
+const shelfCounts = result?.shelf_counts ?? {};
+const countOf = (category: string | null) =>
+  category
+    ? (shelfCounts[category as keyof typeof shelfCounts] ?? 0)
+    : Object.values(shelfCounts).reduce((sum, n) => sum + (n ?? 0), 0);
+const shown: EquipmentModel[] = result?.items ?? [];
+
+/** The URL of this screen with one filter changed and the others kept. Never the
+ *  page: a different filter starts on its first page. */
+function hrefWith(change: { shelfSlug?: string | null }): string {
+  const qs = new URLSearchParams();
+  if (q) qs.set('q', q);
+  if (brand) qs.set('marca', brand);
+  const t = change.shelfSlug === undefined ? shelfSlug : change.shelfSlug;
+  if (t) qs.set('tipo', t);
+  const s = qs.toString();
+  return s ? `/studio/catalogo?${s}` : '/studio/catalogo';
+}
+
+/** The two or three figures that tell rows of one shelf apart. Units are data. */
+function keySpecs(m: EquipmentModel): string[] {
+  const out = [`${m.weight_g} g`];
+  if (isAircraft(m.category)) {
+    out.push(m.eas_class ?? copy.fields.unmarked);
+    if (m.flight_time_min) out.push(`${m.flight_time_min} min`);
+  }
+  if (m.year_released) out.push(String(m.year_released));
+  return out;
+}
+
+const filtered = Boolean(q || brand || shelf);
+const countLine = total === 1 ? copy.resultsOne : `${total}${copy.resultsManyAfter}`;
+---
+
+<Studio title={copy.title} section="catalogo">
+  <PageHeader n="01" kicker={copy.kicker} title={copy.title} />
+
+  {/* `data-astro-reload`: see the header. */}
+  <form method="GET" action="/studio/catalogo" data-astro-reload class="mt-8 flex flex-wrap items-end gap-3">
+    {shelf && shelfSlug && <input type="hidden" name="tipo" value={shelfSlug} />}
+    <div class="w-full min-w-0 sm:w-auto sm:flex-1 sm:max-w-[420px]">
+      <label for="catalogue-search" class="sr-only">{copy.searchLabel}</label>
+      <input
+        id="catalogue-search"
+        type="search"
+        name="q"
+        value={q}
+        placeholder={copy.searchPlaceholder}
+        class="w-full"
+      />
+    </div>
+    <div class="w-full sm:w-auto">
+      <label for="catalogue-brand" class="sr-only">{copy.brandLabel}</label>
+      <select id="catalogue-brand" name="marca">
+        <option value="">{copy.allBrands}</option>
+        {brands.map((b) => <option value={b} selected={b === brand}>{b}</option>)}
+      </select>
+    </div>
+    <button type="submit" class={studioButtonVariants({ variant: 'outline' })}>{copy.search}</button>
+    {
+      filtered && (
+        <a href="/studio/catalogo" class={studioButtonVariants({ variant: 'quiet' })}>
+          {copy.clearFilter}
+        </a>
+      )
+    }
+  </form>
+
+  {/* The shelves. The CURRENT one is filled — ink, not a shade of grey
+      (DESIGN.md) — and carries aria-current, so it reads without colour. */}
+  <nav aria-label={copy.shelvesLabel} class="mt-6 flex flex-wrap gap-2">
+    {
+      [{ slug: null, category: null }, ...SHELVES].map((s) => {
+        const current = (s.category ?? null) === shelf;
+        const n = countOf(s.category);
+        return (
+          <a
+            href={hrefWith({ shelfSlug: s.slug })}
+            aria-current={current ? 'page' : undefined}
+            class={`inline-flex min-h-9 items-center gap-2 rounded-md border px-3 font-mono text-xs uppercase tracking-[0.08em] transition-colors pointer-coarse:min-h-11 ${
+              current
+                ? 'border-foreground bg-foreground text-background'
+                : 'border-control-border bg-control text-foreground hover:border-foreground/60'
+            } ${n === 0 && !current ? 'opacity-50' : ''}`}
+          >
+            {s.category ? copy.shelves[s.category as keyof typeof copy.shelves] : copy.shelves.all}
+            <span class="tabular-nums">{n}</span>
+          </a>
+        );
+      })
+    }
+  </nav>
+
+  {/* «71 modelos · página 1 de 3». The count is the WHOLE filtered set; the page
+      part only appears when there is more than one. */}
+  {
+    result && (
+      <p class="mt-6 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+        {countLine}
+        {pages > 1 && (
+          <>
+            {' · '}
+            {pagerCopy.pageBefore}
+            <span class="tabular-nums">{page}</span>
+            {pagerCopy.pageOf}
+            <span class="tabular-nums">{pages}</span>
+          </>
+        )}
+      </p>
+    )
+  }
+
+  {
+    shown.length === 0 ? (
+      <p class="mt-4 border border-border p-6 text-muted-foreground">
+        {!result
+          ? copy.unavailable
+          : q
+            ? `${copy.noMatchBefore}${q}${copy.noMatchAfter}`
+            : filtered
+              ? copy.noMatchFilters
+              : copy.empty}
+      </p>
+    ) : (
+      <ul class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+        {shown.map((m) => {
+          const mine = owned.get(m.id) ?? 0;
+          return (
+            <li class="group flex flex-col rounded-lg border border-border bg-card transition-colors hover:border-foreground/40">
+              <a href={`/studio/catalogo/${m.id}`} class="flex flex-1 flex-col p-4">
+                <span class="relative flex h-36 items-center justify-center">
+                  {m.has_image ? (
+                    <img
+                      src={`/api/catalogo/${m.id}/imagen`}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      class="max-h-full max-w-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                  ) : (
+                    <span class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                      {copy.noPhoto}
+                    </span>
+                  )}
+                  {/* The two marks ride ON the photo, top corners, so no card
+                      grows a line for them and every footer stays at the same
+                      height — the owner's «lista caótica» was exactly that. */}
+                  {mine > 0 && (
+                    <span class="absolute top-0 left-0 rounded-sm bg-foreground px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] text-background">
+                      {copy.owned} · <span class="tabular-nums">{mine}</span>
+                    </span>
+                  )}
+                  {m.has_model && (
+                    <span class="absolute top-0 right-0 rounded-sm border border-border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
+                      {copy.has3d}
+                    </span>
+                  )}
+                </span>
+                <span class="mt-4 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                  {m.brand}
+                </span>
+                <span class="mt-1 text-lg leading-snug text-balance">{m.model}</span>
+                <span class="mt-2 text-sm tabular-nums text-muted-foreground">{keySpecs(m).join(' · ')}</span>
+              </a>
+              {/* One action, full width, same place on every card. */}
+              <div class="border-t border-border p-3">
+                <a
+                  href={`/studio/catalogo/${m.id}/anadir`}
+                  class={`w-full ${studioButtonVariants({ variant: 'outline' })}`}
+                >
+                  <span aria-hidden="true">+</span>
+                  {mine > 0 ? copy.addAnother : copy.addToKit}
+                </a>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    )
+  }
+
+  <Pagination page={page} pages={pages} path="/studio/catalogo" search={Astro.url.search} copy={pagerCopy} />
+
+  <p class="mt-10 border-t border-border pt-6 text-sm text-muted-foreground">
+    {copy.notThereBefore}
+    <a href="/studio/equipo?nueva=1#nueva" class="text-foreground underline underline-offset-4">
+      {copy.notThereByHand}
+    </a>{' '}
+    <a href="/studio/equipo/proponer" class="text-foreground underline underline-offset-4">
+      {copy.notTherePropose}
+    </a>.
+  </p>
+</Studio>

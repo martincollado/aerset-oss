@@ -1,0 +1,101 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ThemeToggle from '@/components/ThemeToggle.astro';
+import Base from '@/layouts/Base.astro';
+
+/**
+ * Chrome for a tenant's public portfolio (/p/*).
+ *
+ * Deliberately free of Aerset product navigation: this page belongs to the
+ * tenant and is shown to their clients. The only platform trace is a discreet
+ * credit in the footer.
+ */
+
+interface Props {
+  title: string;
+  description?: string;
+  tenantName?: string;
+  tenantSlug?: string;
+  /** Cover of the card when sharing. The tenant's or none; never ours. */
+  ogImage?: string | null;
+  /**
+   * What that cover SHOWS, when it is not the portfolio's own (wave 66).
+   *
+   * The default below describes the shop window, which is right for
+   * `/p/<slug>` and wrong for a single piece: there the image is THAT piece's
+   * thumbnail and the title names it, so the alt was the only tag still
+   * describing something else. It is the text a screen reader announces and
+   * what some clients print under the card.
+   */
+  ogImageAlt?: string;
+  /**
+   * The PUBLIC address of this page, which is not the one the server sees: the
+   * middleware rewrites `/` to `/p/<slug>` and to `/p/_domain`. It is composed
+   * by `canonicalTenantUrl` in the page, which is what knows which portfolio
+   * and which piece it is about. See issue #165.
+   */
+  canonical?: string;
+}
+
+const {
+  title,
+  description,
+  tenantName,
+  tenantSlug,
+  ogImage = null,
+  ogImageAlt,
+  canonical,
+} = Astro.props;
+---
+
+{/*
+  No platform og: the card when sharing is the tenant's, not ours. The image is
+  theirs —the thumbnail they published— or none; and `siteName` stops saying
+  Aerset, which was the only tag where our brand still hung from their shop
+  window after the image had been removed for that very reason. A link to
+  `/p/...` pasted into WhatsApp announced «Aerset».
+*/}
+<Base
+  title={title}
+  description={description}
+  ogImage={ogImage}
+  ogImageAlt={ogImageAlt ?? (tenantName ? `${tenantName} — portfolio` : undefined)}
+  siteName={tenantName}
+  canonical={canonical}
+>
+  {
+    tenantName && (
+      <header class="border-border border-b">
+        <div class="mx-auto flex max-w-[1200px] items-center justify-between gap-6 px-6 py-5">
+          <a
+            href={tenantSlug ? `/p/${tenantSlug}` : '#'}
+            class="font-display text-xl tracking-tight"
+          >
+            {tenantName}
+          </a>
+          <div class="flex items-center gap-4">
+            <span class="text-meta text-muted-foreground">
+              // Portfolio
+            </span>
+            <ThemeToggle />
+          </div>
+        </div>
+      </header>
+    )
+  }
+
+  <main class="flex-1">
+    <slot />
+  </main>
+
+  <footer class="border-border border-t">
+    <div
+      class="text-meta text-muted-foreground mx-auto flex max-w-[1200px] flex-col gap-3 px-6 py-8 md:flex-row md:items-center md:justify-between"
+    >
+      <span>{tenantName ?? ''}</span>
+      <a href="/" class="hover:text-foreground transition-colors duration-[120ms]">
+        Hecho con Aerset
+      </a>
+    </div>
+  </footer>
+</Base>

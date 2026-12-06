@@ -1,0 +1,323 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import MeridianAction from '@/components/MeridianAction.astro';
+import { formatDate } from '@/lib/dates';
+import type { FunnelZones } from '@/lib/gis-funnel';
+import { type Locale, pathIn } from '@/lib/i18n';
+import type { ProductFunnelMessages } from '@/lib/i18n/messages';
+
+/**
+ * «Un punto. Cinco capas. Una orientación.» — el embudo GIS de `/producto`
+ * (issue #106).
+ *
+ * Es lo que más nos diferencia y lo que peor se explicaba: `/producto` decía
+ * «el mapa te enseña si el punto cae en zona UAS» en una línea del recorrido y
+ * ahí se acababa. Esta sección abre esa línea capa por capa, con los datos de
+ * verdad de la primera.
+ *
+ * ## No sale de shadcnblocks, y esta vez el bloque EXISTE
+ *
+ * Precedente de `bento` (#100) y `team` (#114): se buscó antes de escribir.
+ * `pnpm dlx shadcn@latest search @shadcnblocks -q funnel` da **1.010
+ * resultados** y uno solo es un embudo de verdad, `chart-card21` («A funnel
+ * visualization showing progressive conversion through stages with decreasing bar
+ * widths»). Abierto entero, y no sirve por una razón que no es de gusto: dibuja
+ * el embudo como BARRAS QUE SE ESTRECHAN en proporción a un número, y aquí no
+ * hay ningún número que se estreche — las cinco capas no filtran una población,
+ * cada una AÑADE un hecho sobre el mismo punto. Pintar un 62% entre «zonas UAS»
+ * y «espacios protegidos» sería inventar una métrica. Además rotula el interior
+ * de cada barra con `text-white` fijo, que en tema claro es un rótulo invisible.
+ *
+ * Las otras dos formas cercanas del kit tampoco: `feature243` es un proceso
+ * HORIZONTAL con la geometría escrita a fuego para cuatro pasos
+ * (`-top-[174px]`, `index == 3 ? 'hidden'`) y con el cuerpo en
+ * `text-muted-foreground/70`, o sea el alfa que `DESIGN.md` mide a 2,81:1;
+ * `timeline5` apila tarjetas de `py-32` y `timeline2` trae imágenes de
+ * `cloudfront.net`, que es lo que la CSP de `lib/security.ts` no admite. Así que
+ * se compone con el registro de la página: numeral meta, filetes de un pelo,
+ * monoespaciada para lo que se transcribe y un cierre oscuro.
+ *
+ * ## Estático en el navegador y VIVO en el servidor
+ *
+ * La primera capa son los polígonos que ENAIRE publica de verdad, pedidos en el
+ * frontmatter de la página (`lib/gis-funnel.ts`, que explica por qué es la única
+ * de las cinco y por qué el resto no puede serlo). Aquí no se monta ninguna isla:
+ * la sección **no añade ni una petición del navegador ni un byte de JavaScript**,
+ * y sus dos acciones son `MeridianAction`, que es marcado estático: ni siquiera
+ * hay un componente de React al que no hidratar.
+ *
+ * ## Sin `.text-chrome`, y es una decisión
+ *
+ * `DESIGN.md` da una palabra cromada por pantalla como máximo y `/producto` ya
+ * gasta cuatro. Una quinta no destacaría nada: confirmaría que la página dejó de
+ * destacar. El titular de esta sección es un titular.
+ *
+ * ## `.text-meta-2xs` es para una ATRIBUCIÓN, no para una explicación
+ *
+ * Esa clase son **8 px en versal y con tracking ancho**, y `DESIGN.md` la acota
+ * a «atribuciones, fechas de juego de datos, letra pequeña». La primera versión
+ * de esta sección puso ahí las siete frases que EXPLICAN algo —por qué la caja
+ * es de 0,05°, por qué no hay mapa, qué no se consulta en cada capa— y el
+ * resultado, mirado a 1440 px, son dos renglones de versal de 8 px que nadie
+ * lee: la misma familia que el alfa sobre un dato operativo, con el tamaño en
+ * vez del contraste. Las explicaciones van en caja baja a 12 px
+ * (`text-xs`), y en el registro meta se quedan las dos cosas que de verdad son
+ * de ese registro: la FUENTE de cada capa (`.text-meta-xs`, el mismo que ya
+ * usan los pasos del recorrido de arriba) y la fecha con la que ENAIRE publicó
+ * sus polígonos. Las dos etiquetas de estado siguen en `.text-meta-2xs` porque
+ * son dos palabras, que es exactamente para lo que sirve.
+ *
+ * ## Las dos etiquetas de estado se marcan por TINTA y FONDO, nunca por color
+ *
+ * «En vivo» y «Sin comprobar aquí» son la misma decisión que los interruptores de
+ * capa del mapa de `/datos` y que el pulgar del asistente: en este producto el
+ * rojo, el ámbar y el verde ya significan algo sobre un vuelo, y `--ok` está
+ * reservado a estado operativo. Que una capa se pregunte o no se pregunte aquí no
+ * es estado operativo de nada.
+ */
+interface Props {
+  copy: ProductFunnelMessages;
+  locale: Locale;
+  /** El numeral lo pone quien coloca la sección (`DESIGN.md`, #114). */
+  numeral: string;
+  /**
+   * La capa viva, o `null` cuando hoy no se sabe. Una lista VACÍA es una tercera
+   * respuesta y no la misma: «no consta» con su fecha, que no es «no lo sé».
+   */
+  zones: FunnelZones | null;
+  /**
+   * Las dos cifras que dos de las capas estáticas piden prestadas a
+   * `/v1/public/stats`, ya formateadas. `null` cuando la API no contesta, y
+   * entonces la línea no se pinta: un hueco donde iba un número se lee como un
+   * fallo de carga (la disciplina de `lib/stats.ts`).
+   */
+  protectedAreas: string | null;
+  aerodromes: string | null;
+  /** `REQ_AUTHORIZATION` → «Requiere autorización». La tabla de ENAIRE, no otra. */
+  zoneKinds: Readonly<Record<string, string>>;
+}
+
+const { copy, locale, numeral, zones, protectedAreas, aerodromes, zoneKinds } = Astro.props;
+
+/**
+ * Lo que dos de las capas estáticas enseñan del trabajo YA hecho.
+ *
+ * Emparejado por posición con `copy.layers`, y con `null` donde no hay cifra que
+ * dar: los NOTAM y el terreno no se guardan en ninguna tabla nuestra, así que un
+ * contador ahí sería un número inventado.
+ */
+const LOADED: readonly (string | null)[] = [
+  null,
+  protectedAreas && `${protectedAreas}${copy.loadedAreasSuffix}`,
+  null,
+  aerodromes && `${aerodromes}${copy.loadedAerodromesSuffix}`,
+  null,
+];
+
+/**
+ * La orientación, en la rama que corresponda a lo que ENAIRE contestó.
+ *
+ * Se COMPONE de la respuesta viva y no se escribe: una frase fija que dijera
+ * «las cinco zonas de arriba piden autorización» mentiría el día que el servicio
+ * devolviera otra cosa, y sería además la afirmación que la #223 quita. Las tres
+ * ramas comparten la cola, que es la que nombra el hueco y devuelve la
+ * comprobación.
+ */
+const orientation =
+  zones === null
+    ? copy.orientationUnknown
+    : zones.zones.length === 0
+      ? copy.orientationNone
+      : `${copy.orientationCountedBefore}${zones.zones.length}${copy.orientationCountedAfter}`;
+
+/** Las fechas de ENAIRE, ya escritas. Distintas, porque pueden discrepar. */
+const updated = (zones?.updated ?? []).map((iso) => formatDate(iso, 'dayMonthYear', locale));
+
+const BADGE = 'text-meta-2xs rounded-full px-2.5 py-1 whitespace-nowrap';
+---
+
+<section id="embudo" class="border-border border-t">
+  <div class="section-padding container">
+    <p class="text-meta text-muted-foreground">// {numeral} · {copy.kicker}</p>
+    <h2
+      class="font-display mt-4 max-w-3xl text-4xl leading-[0.95] tracking-tight text-balance md:text-6xl"
+    >
+      {copy.heading}
+    </h2>
+    <p class="text-muted-foreground mt-6 max-w-2xl text-base leading-relaxed md:text-lg">
+      {copy.lead}
+    </p>
+
+    <div class="mt-12 grid gap-6 md:mt-16 lg:grid-cols-3 lg:gap-10">
+      {/* La ENTRADA del embudo. Pegada arriba en pantalla ancha: las cinco capas
+          se leen CONTRA este punto, y perderlo de vista al bajar es perder el
+          sujeto de la frase (la regla de composición de la #100). */}
+      <div class="bg-card rounded-lg border p-6 lg:sticky lg:top-24 lg:self-start md:p-8">
+        <p class="text-meta text-muted-foreground">{copy.pointLabel}</p>
+        <p class="font-display mt-3 text-2xl tracking-tight">{copy.pointName}</p>
+        {/* Mono, por lo que dice `DESIGN.md`: esto se transcribe, y ahí un 0 no
+            se confunde con una O. */}
+        <p class="text-foreground mt-2 font-mono text-sm">{copy.pointCoords}</p>
+        <p class="text-muted-foreground mt-6 text-xs leading-relaxed">{copy.boxNote}</p>
+        <p class="text-muted-foreground mt-3 text-xs leading-relaxed">{copy.noMapNote}</p>
+      </div>
+
+      {/* Las cinco capas. Filete en el elemento y no `gap-px` sobre el fondo:
+          son cinco hoy y el antipatrón de `DESIGN.md` dice que una rejilla «de
+          tamaño fijo» casi nunca lo es. */}
+      <ol class="lg:col-span-2">
+        {
+          copy.layers.map((layer, index) => {
+            const live = index === 0;
+            const loaded = LOADED[index];
+            return (
+              <li class="border-border border-t pt-6 pb-6 last:pb-0">
+                <div class="flex flex-wrap items-baseline gap-x-4 gap-y-2">
+                  <p class="text-meta text-muted-foreground">
+                    {String(index + 1).padStart(2, '0')}
+                  </p>
+                  <h3 class="font-display flex-1 text-xl tracking-tight md:text-2xl">
+                    {layer.name}
+                  </h3>
+                  <span
+                    class={`${BADGE} ${live ? 'bg-foreground text-background' : 'text-muted-foreground border-border border'}`}
+                  >
+                    {live ? copy.liveBadge : copy.notCheckedBadge}
+                  </span>
+                </div>
+
+                <p class="text-muted-foreground mt-3 max-w-2xl text-sm leading-relaxed">
+                  {layer.asks}
+                </p>
+
+                {
+                  live && (
+                    <div class="mt-5">
+                      {zones === null ? (
+                        <p class="border-border text-muted-foreground max-w-2xl rounded-lg border border-dashed px-4 py-3 text-sm leading-relaxed">
+                          {copy.zonesUnknown}
+                        </p>
+                      ) : zones.zones.length === 0 ? (
+                        <p class="border-border text-muted-foreground max-w-2xl rounded-lg border border-dashed px-4 py-3 text-sm leading-relaxed">
+                          {copy.zonesNone}
+                        </p>
+                      ) : (
+                        <>
+                          <p class="text-meta-xs text-muted-foreground">{copy.bandLabel}</p>
+                          <ul class="mt-2">
+                            {zones.zones.map((zone) => (
+                              <li class="border-border flex flex-col gap-1 border-t py-2.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-6">
+                                <span class="text-sm leading-snug">{zone.name}</span>
+                                <span class="text-muted-foreground flex shrink-0 flex-wrap items-baseline gap-x-3 font-mono text-xs">
+                                  {zone.kind && (
+                                    <span class="text-foreground">
+                                      {zoneKinds[zone.kind] ?? zone.kind}
+                                    </span>
+                                  )}
+                                  {zone.lower_limit && zone.upper_limit && (
+                                    <span>
+                                      {zone.lower_limit} → {zone.upper_limit}
+                                    </span>
+                                  )}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                          {updated.length > 0 && (
+                            <p class="text-meta-xs text-muted-foreground mt-3">
+                              {copy.updatedLabel} {updated.join(' · ')}
+                            </p>
+                          )}
+                          <p class="text-muted-foreground mt-3 max-w-2xl text-xs leading-relaxed">
+                            {copy.boxNotPointNote}
+                          </p>
+                        </>
+                      )}
+                    </div>
+                  )
+                }
+
+                {loaded && <p class="text-foreground mt-4 font-mono text-xs">{loaded}</p>}
+
+                {/* La atribución viaja con SU dato: cada capa se puede leer sola,
+                    así que cada una repite de dónde sale (la regla de la #100). */}
+                <p class="text-meta-xs text-muted-foreground mt-4">{layer.source}</p>
+                {layer.note && (
+                  <p class="text-muted-foreground mt-2 max-w-2xl text-xs leading-relaxed">
+                    {layer.note}
+                  </p>
+                )}
+              </li>
+            );
+          })
+        }
+      </ol>
+    </div>
+
+    {/* La SALIDA del embudo, a ancho completo y en bloque oscuro: es lo que la
+        sección existe para producir, así que sale de la competición por el
+        espacio (la regla de jerarquía de la #100). */}
+    <div class="dark bg-background text-foreground mt-10 rounded-lg border p-6 md:mt-14 md:p-10">
+      <p class="text-meta text-muted-foreground">{copy.orientationLabel}</p>
+      <p class="mt-4 max-w-3xl text-base leading-relaxed md:text-lg">{orientation}</p>
+      <p class="text-muted-foreground mt-4 max-w-3xl text-sm leading-relaxed">
+        {copy.orientationTail}
+      </p>
+
+      {/* Las acciones AGRUPADAS y las dos con marco, porque las dos van hacia
+          algo (regla (b) y (d) de la jerarquía). El glifo dice a dónde: `→`
+          dentro del producto, `↗` al salir de él, y va `aria-hidden` en su propio
+          `<span>` para que no se lo lea el lector de pantalla.
+
+          **Las dos van con `MeridianAction` y no con `<Button asChild>`, y eso es
+          una MEDIDA.** La primera versión escribió `ghost` con el
+          `className="border-control-border"` que `CtaFinal` y el hero ya usan, y
+          `action_inventory --check` pasó en verde mientras la página servía **un
+          `<a>` PELADO, sin una sola clase**: `Button` solo honra `asChild` en la
+          rama SIN tema de Meridian (`ghost`, `link`), donde monta `Slot.Root`, y
+          en un `.astro` sin `client:` los hijos no son elementos de React, así
+          que `Slot` no tiene a quién clonarle nada.
+
+          La oleada 77 lo cambió a `variant="secondary"`, que sí sale enmarcado, y
+          la 78 midió lo que esa forma sirve: `<button><span><a href>…</a></span>
+          </button>`. Un interactivo dentro de otro — HTML inválido, DOS paradas de
+          tabulador para una acción y un `<button>` que al pulsarlo no hace nada.
+          `MeridianAction` escribe las mismas clases del kit sobre un `<a>` de
+          verdad y añade el anillo cónico del propio kit (el que monta cuando
+          WebGL falla), así que además se ve el marco que aquí nunca llegó a
+          dibujarse. Sigue sin montar ninguna isla y sin un byte de JavaScript.
+
+          El punto ciego que dejó pasar las dos versiones también está cerrado:
+          `--check` lee el FUENTE, y ahora `action-frames.test.ts` lee el HTML
+          SERVIDO del build, que es donde se ve la diferencia. */}
+      <div class="mt-8 flex flex-col items-start gap-3 sm:flex-row sm:items-center">
+        <MeridianAction href={pathIn(locale, '/studio/volar')} variant="secondary">
+          {copy.pointCta}<span aria-hidden="true">→</span>
+        </MeridianAction>
+        <MeridianAction
+          href={zones?.viewerUrl ?? 'https://drones.enaire.es/'}
+          variant="secondary"
+          target="_blank"
+        >
+          {copy.viewerCta}<span aria-hidden="true">↗</span>
+        </MeridianAction>
+      </div>
+
+      {/* Un CTA a una puerta cerrada es peor que decir que la puerta está
+          cerrada (`DESIGN.md`): la beta es por invitación y se dice aquí, debajo
+          del botón que entra. */}
+      <p class="text-muted-foreground mt-5 max-w-2xl text-xs leading-relaxed">
+        {copy.doorNote}
+      </p>
+      {/* La atribución de ENAIRE que manda la respuesta (`attribution`) NO se
+          pinta aquí, y es una decisión: la fuente ya está nombrada en su propia
+          capa —«ENAIRE servAIS (ED-318)», en los dos idiomas— y que la última
+          palabra la tiene el visor oficial ya lo dice la cola de la orientación,
+          también en los dos. La constante que sirve la API es CASTELLANA y no
+          toma idioma (`geo.py::ENAIRE_ATTRIBUTION`), así que pintarla aquí
+          dejaría la única frase castellana de `/en/producto` justo debajo del
+          botón que abre ese visor. `DESIGN.md` pide nombrar fuente y fecha: las
+          dos están arriba, con la fecha de ENAIRE y no con la nuestra. */}
+    </div>
+  </div>
+</section>

@@ -1,0 +1,358 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import BrandMark from '@/components/icons/BrandMark.astro';
+import '@/styles/global.css';
+import loginScene960Avif from '@/assets/derived/login-scene-960.avif?url';
+import loginScene960Webp from '@/assets/derived/login-scene-960.webp?url';
+import loginScene1440Avif from '@/assets/derived/login-scene-1440.avif?url';
+import loginScene1440Webp from '@/assets/derived/login-scene-1440.webp?url';
+// The access stage, PRE-DERIVED. See `scripts/optimize_images.mjs` for the
+// measurement; the short version is that `<Image>` from `astro:assets` on an
+// SSR page is not a build-time transform, it is an `/_image?…` call per
+// visitor — and in production that address answered 500 (`MissingSharp`),
+// because the runtime image ships `dist` and no `node_modules`. These are the
+// same three widths the old `srcset` asked for, encoded once on a laptop.
+//
+// `?url` and not a plain import: Vite emits the file as an asset and hands
+// back its hashed address under `/_astro/`, which is the ONE surface this site
+// serves `immutable` and therefore the one Cloud CDN keeps at the edge.
+import loginScene1792Avif from '@/assets/derived/login-scene-1792.avif?url';
+import loginScene1792Webp from '@/assets/derived/login-scene-1792.webp?url';
+import Analytics from '@/components/Analytics.astro';
+import SelectEnhancer from '@/components/SelectEnhancer.astro';
+import SentryMeta from '@/components/SentryMeta.astro';
+import SocialMeta from '@/components/SocialMeta.astro';
+import { type Locale, localeFromPath, pathIn } from '@/lib/i18n';
+import { sharedFor } from '@/lib/i18n/messages';
+
+interface Props {
+  /** Goes into the <title>. */
+  title: string;
+  /**
+   * For the search engine and for the card when sharing. It has a default
+   * because these pages had NO description at all: whoever pasted the /login
+   * link into a chat saw the image and the title, and a gap underneath.
+   */
+  description?: string;
+  /** The small label above the headline on the right. */
+  step: string;
+  /** Headline of the access column, in two parts: the second goes in accent. */
+  headA: string;
+  headB: string;
+  /**
+   * The same page in the other locales, for `<link rel="alternate" hreflang>`.
+   *
+   * Same shape and same reason as `Marketing.astro`: the tag lives in `<head>`,
+   * which only a layout owns, so a page cannot inject it and the prop has to be
+   * here. `x-default` is emitted for the default locale on top of its own tag.
+   */
+  alternates?: readonly { locale: string; href: string; isDefault?: boolean }[];
+  /**
+   * The language of THIS document, when the address cannot answer it.
+   *
+   * **One page passes it and it is `/acceso-limitado`**, which has a single
+   * address and always will: it is reached only by redirection — Better Auth's
+   * `onAPIError.errorURL` is a fixed global string and the middleware sends a
+   * live session here — so there is no `/en/…` twin to read a segment off, and
+   * inventing one would be an address `middleware.ts` does not recognise, since
+   * it decides by raw path prefix. That page therefore CHOOSES what to show,
+   * from the session's locale or from `Accept-Language`, which is rule A6
+   * verbatim: by that header a language is offered, never redirected to.
+   *
+   * It overrides rather than defaults so the frontier stays where it was: an
+   * access page that HAS an address with a language in it keeps reading it from
+   * there, and `astro check` will not let a page pass a locale it does not have.
+   */
+  locale?: Locale;
+}
+
+/**
+ * The locale of THIS document, read from the first path segment.
+ *
+ * `<html lang>` was `es` on the hard, which was correct while `/login` and
+ * `/signup` existed in one language and became a lie the moment they existed in
+ * two: a screen reader picks its voice from here and a crawler picks the
+ * language of the page from here.
+ *
+ * Read from the ADDRESS and not from the person, and that IS the frontier: an
+ * access page is public, indexable and linkable, so its language is in its URL.
+ * The account preference (`user."preferredLanguage"`, migration 0096) governs
+ * what comes AFTER the door — the studio and the mails — which have no URL to
+ * carry a language and no crawler to tell.
+ *
+ * **And there is exactly one page on the other side of that frontier**, which is
+ * why the `locale` prop exists: `/acceso-limitado` is reached only by
+ * redirection, so it has no address to read and it CHOOSES. The two
+ * `/invitacion` screens are not that case and stay Spanish — they sit at `/`
+ * with no prefix and resolve to Spanish exactly as before, with the measurement
+ * of why the link cannot carry a language written in `invitacion/[id].astro`.
+ */
+const locale = Astro.props.locale ?? localeFromPath(Astro.url.pathname);
+const shell = sharedFor(locale).access;
+
+/**
+ * Where the wordmark goes, in the locale of the page that paints it.
+ *
+ * It was `/` on the hard, in both headers, and the measurement of the served
+ * HTML is what found it: on `/en/signup` the Aerset lockup took the reader to
+ * the SPANISH home. Exactly the bug the second batch found in `brand-logo.tsx`,
+ * in the one layout that does not use it — and invisible until an access page
+ * existed in a second language.
+ */
+const home = pathIn(locale, '/');
+
+const { title, description = shell.description, step, headA, headB, alternates = [] } = Astro.props;
+
+/**
+ * The front door to the studio: /login and /signup.
+ *
+ * ## Why it does not use `Base`
+ *
+ * `Base` brings the marketing header, the footer and the theme switch. All of
+ * it is surplus here: on an access page there is only one thing to do, and every
+ * navigation link is an exit we did not want to offer.
+ *
+ * ## Why it is fixed dark
+ *
+ * The lime accent only works over black: over the paper of the light theme it
+ * measures 2,83:1 and that is why the theme itself replaces it with a muted
+ * green. A login is a full-screen moment, not a work surface, so it keeps the
+ * version that hits. It is also the only page of the studio where the theme
+ * preference is ignored — deliberate, and only here.
+ */
+---
+
+<!doctype html>
+<html lang={locale} class="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <SentryMeta />
+    <title>{title} · Aerset</title>
+    <SocialMeta title={`${title} · Aerset`} description={description} locale={locale} />
+    {
+      alternates.map((alt) => (
+        <>
+          <link rel="alternate" hreflang={alt.locale} href={alt.href} />
+          {alt.isDefault && <link rel="alternate" hreflang="x-default" href={alt.href} />}
+        </>
+      ))
+    }
+    {/* The signup funnel is what matters most to measure, so this page
+        counts too. It does not mount <ClientRouter />, and that is why
+        `Analytics` also fires on the normal load of the document. */}
+    <Analytics />
+  </head>
+  <body class="min-h-dvh bg-background text-foreground antialiased lg:h-dvh lg:overflow-hidden">
+    <main class="grid min-h-dvh grid-cols-1 lg:h-dvh lg:grid-cols-[2fr_1fr]">
+      <!-- ── STAGE (2/3). Hidden below lg: it is atmosphere, and on a phone it
+           would only get between the thumb and the button. ── -->
+      <section
+        class="relative hidden grid-rows-[auto_1fr_auto] overflow-hidden border-r border-border p-10 lg:grid"
+      >
+        <!-- Drone aerial: the left half of the shot was left calm on purpose
+             so that the headline lands there without fighting the rock. `z-0`,
+             and NOT `-z-10`: `position: relative` with no `z-index` of its own
+             does not create a stacking context, so a negative z here does not
+             stay «detrás del contenido de la sección» — it goes behind the
+             `<body>` background, which is opaque black, and the photo vanishes
+             altogether. It was like that and the screen came out black. With
+             `z-0` the image paints over the section background and under the
+             content, which carries `relative z-10`. -->
+        <!-- `absolute` on the PICTURE and not only on the `<img>` inside it, and
+             it is not cosmetic: absolutely positioned children are NOT grid
+             items, but `<picture>` was one — the thing out of flow was its
+             `<img>`, so the picture measured 0px and **ate the first row**.
+             Measured in the browser: `grid-template-rows` resolved to
+             `0px 301.25px 336.75px 50px`, i.e. FOUR rows for the three
+             declared, and the `1fr` fell to the `<header>`, which carries an
+             OPAQUE `bg-background` — 301px of solid black over the photo, with
+             the wordmark floating in the middle of nowhere. It was never a
+             black image in front: it was the header stretched. -->
+        <picture class="absolute inset-0 z-0">
+          <source
+            type="image/avif"
+            srcset={`${loginScene960Avif} 960w, ${loginScene1440Avif} 1440w, ${loginScene1792Avif} 1792w`}
+            sizes="66vw"
+          />
+          <img
+            src={loginScene1440Webp}
+            srcset={`${loginScene960Webp} 960w, ${loginScene1440Webp} 1440w, ${loginScene1792Webp} 1792w`}
+            sizes="66vw"
+            alt=""
+            width="1792"
+            height="2400"
+            loading="lazy"
+            decoding="async"
+            class="absolute inset-0 z-0 h-full w-full object-cover"
+          />
+        </picture>
+        <!-- FLAT veil, not a gradient: the brand forbids the gradient. 86%
+             measured PIXEL BY PIXEL over the real render (canvas, not by eye):
+             headline 13,7:1, paragraph and label in fg-dim ~5,3:1 — real margin
+             over the AA minimum of 4.5:1, not the edge 4,55:1 the 80% gave. -->
+        <div class="absolute inset-0 z-0 bg-background/85"></div>
+
+        <!-- No band of their own. Header and footer used to carry an opaque
+             `bg-background` strip, sized off a token (`fg-mute`, 2,18:1) that no
+             longer exists, and it drew two black bars across the photo (owner,
+             2026-11-16: «se ve mal»). The WORST case without it, computed: a
+             pure white photo pixel under the 85% veil composites to sRGB 46,75
+             (luminance 0,028), and `muted-foreground`, oklch(0.708), is
+             luminance 0,355 → 5,18:1, over the AA 4.5:1 for every pixel the
+             photo can have. -->
+        <header
+          class="relative z-10 flex items-center justify-between font-mono text-[14px] uppercase tracking-[0.14em] text-muted-foreground"
+        >
+          <a href={home} class="flex items-center gap-3 text-foreground">
+            <BrandMark class="size-5 text-white" />
+            <b class="font-mono text-[13px] font-medium tracking-[0.2em]">AERSET</b>
+          </a>
+          <span>{shell.strap}</span>
+        </header>
+
+        <div class="relative z-10 grid content-center gap-10 py-8">
+          <div class="flex min-w-0 flex-col gap-6">
+            <span class="font-mono text-[14px] uppercase tracking-[0.18em] text-muted-foreground">
+              <span>// </span>{shell.kicker}
+            </span>
+            <h1
+              class="font-display text-[clamp(44px,5.6vw,88px)] uppercase leading-[0.92] tracking-[-0.025em]"
+            >
+              {shell.headingA}<br />{shell.headingB}<br /><span class="text-chrome"
+                >{shell.headingAccent}</span
+              >
+            </h1>
+            <p
+              class="max-w-[620px] font-mono text-[14px] font-medium uppercase leading-relaxed tracking-[0.16em] text-muted-foreground"
+            >
+              {/* The `//` is the transmission marker from `DESIGN.md`, not copy:
+                  it stays in the markup and only the words travel. */}
+              // {shell.lead}
+            </p>
+          </div>
+
+        </div>
+
+        <footer
+          class="relative z-10 flex items-end justify-between gap-8 font-mono text-[14px] uppercase tracking-[0.14em] text-muted-foreground"
+        >
+          <span class="text-muted-foreground">© 2026 · <b class="font-medium text-foreground">Aerset</b></span>
+          <!-- Said at the door, not hidden away in a legal footer: it is what
+               keeps somebody from mistaking a tool for an adviser. -->
+          <span>{shell.notLegalAdvice}</span>
+        </footer>
+      </section>
+
+      <!-- ── ACCESS (1/3) ── -->
+      <aside class="flex flex-col bg-card">
+        <!-- Same padding as the footer below, and no rule or white block:
+             the badge was a solid white tab glued to the corner, the loudest
+             thing on a screen whose only job is the button. -->
+        <header
+          class="flex items-center justify-between px-8 py-5 font-mono text-[14px] uppercase tracking-[0.14em] text-muted-foreground sm:px-10"
+        >
+          <a href={home} class="flex items-center lg:pointer-events-none">
+            <span class="lg:hidden">
+              <b class="font-mono text-[13px] font-medium tracking-[0.2em] text-foreground">AERSET</b>
+            </span>
+            <span class="hidden lg:inline">// {shell.asideLabel}</span>
+          </a>
+          <span class="flex items-center gap-2 tracking-[0.16em]">
+            <span class="block size-1.5 rounded-full bg-current"></span>
+            {shell.asideBadge}
+          </span>
+        </header>
+
+        <div
+          class="mx-auto flex w-full max-w-[400px] flex-1 flex-col justify-center gap-7 px-8 py-10 sm:px-10"
+        >
+          <div>
+            <span class="font-mono text-[14px] uppercase tracking-[0.14em] text-muted-foreground">
+              <span>// </span>{step}
+            </span>
+            <h2 class="mt-3.5 font-display text-[34px] uppercase leading-[0.95] tracking-[-0.015em]">
+              {headA}<br /><span class="text-chrome">{headB}</span>
+            </h2>
+          </div>
+
+          <slot />
+        </div>
+
+        <footer
+          class="flex items-center justify-between px-8 py-5 font-mono text-[14px] uppercase tracking-[0.14em] text-muted-foreground sm:px-10"
+        >
+          <span class="flex items-center gap-2">
+            <span class="block size-1.5 rounded-full bg-white"></span>
+            {shell.asideFooter}
+          </span>
+          <span>2026 / v1</span>
+        </footer>
+      </aside>
+    </main>
+    <SelectEnhancer />
+  </body>
+</html>
+
+<style is:global>
+  /* The access button, in the new identity (2026-08-03). MIND the
+     history: it used var(--ring) —the lime—, and when the redesign remapped
+     `accent` onto the shadcn token this button turned dark grey on black
+     WITHOUT anything failing. White/black explicit on purpose: it is the
+     brand primary in dark and does not depend on any disputed token. */
+  .btn-access {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    padding: 16px 20px;
+    border: 0;
+    border-radius: var(--radius-md, 0.5rem);
+    background: #fff;
+    color: #0a0a0a;
+    font-family: var(--font-display);
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-align: left;
+    cursor: pointer;
+    transition:
+      transform 0.15s ease,
+      opacity 0.15s ease;
+  }
+  .btn-access:hover {
+    transform: translateY(-1px);
+    opacity: 0.92;
+  }
+  .btn-access:active {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  /* Whoever navigates by keyboard sees the same as whoever hovers. */
+  .btn-access:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 3px;
+  }
+  .btn-access-ico {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: calc(var(--radius-md, 0.5rem) * 0.6);
+    background: #0a0a0a;
+    color: #fff;
+  }
+  .btn-access-ico svg {
+    display: block;
+    width: 14px;
+    height: 14px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .btn-access {
+      transition: none;
+    }
+  }
+</style>

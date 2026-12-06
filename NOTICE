@@ -1,0 +1,31 @@
+Aerset — third-party notices (core, AGPL-3.0-or-later)
+
+This file lists attributions the licenses of bundled or referenced material ask for. It is not a
+complete bill of materials: dependency licenses are in `uv.lock` / `pnpm-lock.yaml` and the packages.
+
+3D hero model
+  "DJI Inspire 2" (apps/web hero scene), by Leon Heytens, https://sketchfab.com/3d-models/dji-inspire-2-c0e0841b557446b0926476152456dbbb
+  License: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). The model was converted and compressed.
+  DJI and Inspire are trademarks of SZ DJI Technology Co., Ltd.; Aerset is not affiliated with DJI.
+
+Data sources the software queries at run time with the operator's own key and under the provider's terms
+(no provider data is redistributed in this repository except tiny synthetic fixtures)
+  AEMET OpenData — Agencia Estatal de Meteorología, https://opendata.aemet.es : information reused with
+    attribution to AEMET as source, without altering its meaning.
+  Open-Meteo — https://open-meteo.com : weather data CC BY 4.0. The free API is for non-commercial use only;
+    a commercial operator needs Open-Meteo's paid plan (key per environment).
+  ENAIRE — https://www.enaire.es : airspace and UAS zones are queried live; their reproduction is subject to
+    ENAIRE's legal notice.
+  PNOA / Instituto Geográfico Nacional — CC BY 4.0, attribution shown in the maps.
+  OpenStreetMap contributors (ODbL) via OpenFreeMap; AWS Terrain Tiles; OurAirports (public domain).
+
+Binaries downloaded at image build time
+  dji-log-parser (`dji-log`), MIT, https://github.com/lvauvillier/dji-log-parser (SHA-256 pinned in apps/worker/Dockerfile).
+  Decrypting DJI logs needs the operator's own DJI API key.
+
+Python libraries with a copyleft or dual license worth knowing
+  PyMuPDF and pymupdf4llm (AGPL-3.0 or commercial license from Artifex) are used by `apps/worker`
+  only. `pymupdf-layout` (Polyform Noncommercial) is NOT used and must not be added.
+  text-unidecode (Artistic License or GPL; Artistic is chosen).
+
+Fonts: Space Grotesk, DM Sans, JetBrains Mono — SIL Open Font License 1.1 (packages/brand-fonts/OFL.txt).

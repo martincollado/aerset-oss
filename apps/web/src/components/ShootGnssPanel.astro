@@ -1,0 +1,416 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatDecimals } from '@numbers';
+/**
+ * «Satélites GNSS» — how many navigation satellites the shoot's point sees,
+ * hour by hour, and how good their geometry is (issue #288).
+ *
+ * NOTHING IS COMPUTED HERE. The satellites are propagated on the API
+ * (`aerset_domain.gnss`, SGP4 over CelesTrak's orbits) and arrive INSIDE the
+ * viability answer (`viability.gnss`), which judged the seventh row of the
+ * traffic light on exactly this lookup: painting from it means one render is
+ * one computation and at most one terrain call. This file formats, lays out
+ * and draws; `lib/gnss.ts` holds the drawing's geometry and nothing orbital.
+ *
+ * IT INFORMS, IT NEVER DECIDES. The PDOP threshold and the elevation mask are
+ * OURS and are printed as ours; nothing here is `destructive` — a poor geometry
+ * is something to review, never an impediment (#223). The limits are said once
+ * and plainly: a satellite counted by its orbit is not a healthy signal, the
+ * terrain is a 90 m model, and interference is out of scope.
+ *
+ * Every absence has its own sentence and none is painted as an empty sky: no
+ * coordinates, the answer could not be composed, and the four reasons the API
+ * gives for having no hours (no orbits yet, orbits too old, a date too far, a
+ * point with no civil time).
+ */
+import Kicker from '@/components/Kicker.astro';
+import PlanNotice from '@/components/PlanNotice.astro';
+import type { GnssConstellation, GnssHour, GnssLookup } from '@/lib/api';
+import type { PlanKey } from '@/lib/capacidades';
+import { formatDate } from '@/lib/dates';
+import { gnssRows, horizonPath, MARKS, markPath, ringRadius, satellitePoint } from '@/lib/gnss';
+import type { Locale } from '@/lib/i18n';
+import { copyFor, type GnssMessages } from '@/lib/i18n/messages';
+
+interface Props {
+  gnss: GnssLookup | null;
+  /**
+   * The studio's plan, ONLY for the notice when the terrain was left out by the
+   * plan (#306, `terrain.status === 'plan'`). `null` = not read: no notice.
+   */
+  plan?: PlanKey | null;
+  hasCoords: boolean;
+  /** The kicker's numeral: identity, placed by the screen (`DESIGN.md`, #114). */
+  numeral: string;
+  locale?: Locale;
+  /** The words, handed down by the screen — see `gnssFor`. */
+  copy: GnssMessages;
+}
+
+const { gnss, plan = null, hasCoords, numeral, locale = 'es', copy } = Astro.props;
+const gates = copyFor(locale, 'planGates');
+
+const sky = gnss?.available ? gnss : null;
+const constellations: GnssConstellation[] = sky?.constellations ?? [
+  'GPS',
+  'GALILEO',
+  'GLONASS',
+  'BEIDOU',
+];
+const rows: GnssHour[] = sky ? gnssRows(sky.hours, [sky.worst_time, sky.no_fix_time]) : [];
+const dop = (v: number | null) => (v == null ? copy.noFix : formatDecimals(v, 1, '—', locale));
+const deg = (v: number) => `${formatDecimals(v, 0, '—', locale)}°`;
+
+// The drawing: the sky seen from the point. 200×200, the zenith in the centre,
+// the flat horizon on the outer ring. Every coordinate comes from `lib/gnss.ts`.
+const C = 100;
+const R = 84;
+const hidden = sky ? horizonPath(sky.terrain.horizon_deg, sky.terrain.azimuth_step_deg, C, R) : '';
+const maskR = sky ? ringRadius(sky.mask_deg, R) : 0;
+const marks = (sky?.sky?.satellites ?? [])
+  .map((s) => ({ s, p: satellitePoint(s, C, R) }))
+  .filter((m): m is { s: (typeof m)['s']; p: { x: number; y: number } } => m.p != null);
+const cardinals = [
+  { label: copy.points[0], x: C, y: C - R - 6 },
+  { label: copy.points[2], x: C + R + 8, y: C + 3 },
+  { label: copy.points[4], x: C, y: C + R + 12 },
+  { label: copy.points[6], x: C - R - 8, y: C + 3 },
+];
+const terrainApplied = sky?.terrain.status === 'applied';
+---
+
+<section id="gnss" class="border-border bg-card scroll-mt-24 rounded-lg border p-6" data-gnss>
+  <Kicker n={numeral} label={copy.label} />
+  <p class="mt-2 max-w-3xl text-sm text-muted-foreground">{copy.lead}</p>
+
+  {
+    !hasCoords ? (
+      <p class="mt-3 text-sm text-muted-foreground">{copy.noCoords}</p>
+    ) : gnss == null ? (
+      <p class="mt-3 border-l-2 border-input pl-3 text-sm text-muted-foreground">
+        {copy.failedBody}
+      </p>
+    ) : !sky ? (
+      <p
+        class="mt-4 max-w-[70ch] border-l-2 border-dashed border-control-border pl-3 text-sm text-foreground"
+        data-gnss-reason={gnss.reason}
+      >
+        {gnss.reason === 'ok' ? copy.failedBody : copy.unavailable[gnss.reason]}
+      </p>
+    ) : (
+      <div class="mt-5 grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_240px]">
+        <div class="min-w-0">
+          {sky.no_fix_time && (
+            <p class="border-l-2 border-foreground pl-3 text-sm text-foreground">
+              {copy.noFixBefore}
+              {sky.no_fix_time}
+              {copy.noFixAfter}
+            </p>
+          )}
+          {sky.worst_pdop != null && (
+            <p class="mt-2 flex flex-wrap items-baseline gap-x-3 border-b border-border pb-2">
+              <span class="font-mono text-xs uppercase tracking-[0.12em] text-foreground">
+                {copy.worstBefore}
+                {formatDecimals(sky.worst_pdop, 1, '—', locale)}
+                {copy.worstAt}
+                {sky.worst_time}
+              </span>
+              <span class="font-mono text-xs text-muted-foreground">
+                {copy.fewestBefore}
+                {sky.fewest ?? '—'}
+                {copy.fewestAfter}
+              </span>
+            </p>
+          )}
+
+          <p class="mt-3 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+            {copy.thresholdBefore}
+            {formatDecimals(sky.pdop_threshold, 0, '—', locale)} · {copy.maskBefore}
+            {deg(sky.mask_deg)}
+          </p>
+
+          {/* A table of figures, horizontally scrollable on a phone rather than
+              stacked: ten numbers per hour read across, and thirteen stacked
+              cards would bury the one row that matters. */}
+          <div class="mt-5 overflow-x-auto">
+            <table class="gnss-table w-full min-w-[34rem]">
+              <thead>
+                <tr>
+                  <th scope="col" class="text-left">{copy.columns.time}</th>
+                  {constellations.map((c) => (
+                    <th scope="col">{copy.constellations[c]}</th>
+                  ))}
+                  <th scope="col">{copy.columns.total}</th>
+                  {terrainApplied && <th scope="col">{copy.columns.hidden}</th>}
+                  <th scope="col">{copy.columns.pdop}</th>
+                  <th scope="col">{copy.columns.hdop}</th>
+                  <th scope="col">{copy.columns.vdop}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((h) => (
+                  <tr
+                    data-worst={h.time === sky.worst_time ? 'true' : undefined}
+                    data-nofix={h.pdop == null ? 'true' : undefined}
+                  >
+                    <th scope="row" class="text-left">{h.time}</th>
+                    {constellations.map((c) => (
+                      <td>{h.counts[c] ?? 0}</td>
+                    ))}
+                    <td class="strong">{h.total}</td>
+                    {terrainApplied && <td>{h.hidden_by_terrain}</td>}
+                    <td class="strong">{dop(h.pdop)}</td>
+                    <td>{dop(h.hdop)}</td>
+                    <td>{dop(h.vdop)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* What the terrain is based on, in the register of information: the
+              relief hides sky, and the screen says with what and how finely. */}
+          <div class="mt-5 border-l-2 border-info pl-3 text-sm text-muted-foreground">
+            {terrainApplied ? (
+              <>
+                <span class="block font-mono text-xs uppercase tracking-[0.12em] text-info">
+                  {copy.terrainApplied}
+                </span>
+                <span class="mt-1 block">
+                  {copy.terrainCellsBefore}
+                  {formatDecimals(sky.terrain.resolution_m, 0, '—', locale)}
+                  {copy.terrainStepBefore}
+                  {sky.terrain.azimuth_step_deg}
+                  {copy.terrainDistancesBefore}
+                  {sky.terrain.distances_m
+                    .map((d) => formatDecimals(d, 0, '—', locale))
+                    .join(', ')}
+                  {copy.terrainAfter}
+                </span>
+              </>
+            ) : sky.terrain.status === 'off' ? (
+              <span class="block">{copy.terrainOff}</span>
+            ) : sky.terrain.status === 'plan' ? (
+              <>
+                {/* Issue #306: the open sky is the plan's, not a failure — said
+                    as such, with the notice of what widens it. */}
+                <span class="block">{gates.gnssOpenSky}</span>
+                <PlanNotice capacidad="gnss_terrain" plan={plan} locale={locale} class="mt-3" />
+              </>
+            ) : (
+              <span class="block">{copy.terrainMissing}</span>
+            )}
+          </div>
+        </div>
+
+        {/* The sky plot. Static: nothing moves. Ink on paper, and the systems
+            are told apart by SHAPE, never by colour — a colour here would mean
+            a state (DESIGN.md). */}
+        {sky.sky && (
+          <figure class="mx-auto w-full max-w-[240px]">
+            <svg
+              viewBox="0 0 200 200"
+              class="gnss-sky h-auto w-full"
+              role="img"
+              aria-label={copy.sky.label}
+            >
+              {hidden && <path d={hidden} class="terrain" fill-rule="evenodd" />}
+              <circle cx={C} cy={C} r={R} class="ring" />
+              <circle cx={C} cy={C} r={ringRadius(30, R)} class="ring-inner" />
+              <circle cx={C} cy={C} r={ringRadius(60, R)} class="ring-inner" />
+              <circle cx={C} cy={C} r={maskR} class="mask" />
+              <line x1={C} y1={C - R} x2={C} y2={C + R} class="axis" />
+              <line x1={C - R} y1={C} x2={C + R} y2={C} class="axis" />
+              {cardinals.map((c) => (
+                <text x={c.x} y={c.y} text-anchor="middle" class="cardinal">
+                  {c.label}
+                </text>
+              ))}
+              {marks.map(({ s, p }) => (
+                <path
+                  d={markPath(MARKS[s.constellation] ?? 'circle', p.x, p.y, 6)}
+                  class={s.hidden_by_terrain ? 'sat sat-hidden' : 'sat'}
+                >
+                  <title>
+                    {s.name} · {deg(s.elevation_deg)} · {deg(s.azimuth_deg)}
+                  </title>
+                </path>
+              ))}
+            </svg>
+            <figcaption class="mt-3 space-y-1 font-mono text-xs text-muted-foreground">
+              <span class="block text-foreground">
+                {copy.sky.captionBefore}
+                {sky.sky.time}
+                {copy.sky.captionAfter}
+              </span>
+              {constellations.map((c) => (
+                <span class="flex items-center gap-2">
+                  <svg viewBox="0 0 10 10" class="legend-mark" aria-hidden="true">
+                    <path d={markPath(MARKS[c] ?? 'circle', 5, 5, 6)} class="sat" />
+                  </svg>
+                  {copy.constellations[c]}
+                </span>
+              ))}
+              {terrainApplied && (
+                <>
+                  <span class="flex items-center gap-2">
+                    <svg viewBox="0 0 10 10" class="legend-mark" aria-hidden="true">
+                      <path d={markPath('circle', 5, 5, 6)} class="sat sat-hidden" />
+                    </svg>
+                    {copy.sky.hidden}
+                  </span>
+                  <span class="flex items-center gap-2">
+                    <span class="legend-terrain" aria-hidden="true" />
+                    {copy.sky.horizon}
+                  </span>
+                </>
+              )}
+              <span class="flex items-center gap-2">
+                <span class="legend-mask" aria-hidden="true" />
+                {copy.sky.mask} {deg(sky.mask_deg)}
+              </span>
+            </figcaption>
+          </figure>
+        )}
+
+        <div class="space-y-2 font-mono text-xs text-muted-foreground lg:col-span-2">
+          <p>{copy.healthNote}</p>
+          <p>
+            {copy.pdopNote} {copy.scopeNote}
+          </p>
+          <p>
+            <a
+              href={sky.source_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="underline underline-offset-4"
+            >
+              {sky.source}
+            </a>
+            {sky.fetched_at &&
+              ` · ${copy.orbitsBefore}${formatDate(sky.fetched_at, 'stamp', locale, 'Europe/Madrid')}`}
+            {sky.orbits_epoch && ` · ${copy.epochBefore}${sky.orbits_epoch}`}
+            {terrainApplied && ` · ${sky.terrain.source}`}
+          </p>
+        </div>
+      </div>
+    )
+  }
+</section>
+
+<style>
+  .gnss-table {
+    border-collapse: collapse;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+  }
+
+  .gnss-table th,
+  .gnss-table td {
+    padding: 5px 6px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .gnss-table thead th {
+    border-bottom: 1px solid var(--border);
+    color: var(--muted-foreground);
+    font-weight: 400;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .gnss-table tbody th,
+  .gnss-table tbody td.strong {
+    color: var(--foreground);
+    font-weight: 400;
+  }
+
+  .gnss-table tbody td {
+    color: var(--muted-foreground);
+  }
+
+  .gnss-table tbody tr + tr th,
+  .gnss-table tbody tr + tr td {
+    border-top: 1px solid var(--border);
+  }
+
+  /* The hour the summary names is marked by a background, never by an alpha
+     on the text: the figure keeps its full contrast. */
+  .gnss-table tbody tr[data-worst='true'] th,
+  .gnss-table tbody tr[data-worst='true'] td,
+  .gnss-table tbody tr[data-nofix='true'] th,
+  .gnss-table tbody tr[data-nofix='true'] td {
+    background: var(--muted);
+  }
+
+  .gnss-sky .ring {
+    fill: none;
+    stroke: var(--control-border);
+    stroke-width: 1;
+  }
+
+  .gnss-sky .ring-inner,
+  .gnss-sky .axis {
+    fill: none;
+    stroke: var(--border);
+    stroke-width: 1;
+  }
+
+  .gnss-sky .mask {
+    fill: none;
+    stroke: var(--muted-foreground);
+    stroke-width: 1;
+    stroke-dasharray: 3 3;
+  }
+
+  /* The sky the terrain hides: the card's own muted ground, so it reads as
+     «not sky» without a colour that would mean something. */
+  .gnss-sky .terrain {
+    fill: var(--muted);
+    stroke: var(--muted-foreground);
+    stroke-width: 1;
+  }
+
+  .gnss-sky .cardinal {
+    fill: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: 10px;
+  }
+
+  .gnss-sky .sat,
+  .legend-mark .sat {
+    fill: var(--foreground);
+    stroke: var(--background);
+    stroke-width: 1;
+  }
+
+  .gnss-sky .sat-hidden,
+  .legend-mark .sat-hidden {
+    fill: none;
+    stroke: var(--foreground);
+    stroke-width: 1;
+  }
+
+  .legend-mark {
+    width: 10px;
+    height: 10px;
+    flex: none;
+  }
+
+  .legend-terrain {
+    display: inline-block;
+    width: 18px;
+    height: 8px;
+    background: var(--muted);
+    border: 1px solid var(--muted-foreground);
+  }
+
+  .legend-mask {
+    display: inline-block;
+    width: 18px;
+    height: 0;
+    border-top: 1px dashed var(--muted-foreground);
+  }
+</style>

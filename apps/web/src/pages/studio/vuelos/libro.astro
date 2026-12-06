@@ -1,0 +1,84 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * The logbook, re-read as a fragment of HTML.
+ *
+ * Issue **#257**. `pages/studio/vuelos/importar/vuelos.ts` already exists «para
+ * que guardar un vuelo no acabe en un reload», and it answers JSON to the
+ * importer island, which paints its own short list. This is the same idea for
+ * the SCREEN: on `/studio/vuelos` the book —its figures, its filters, its order
+ * and its table with the row actions— is painted by the server, so what the page
+ * needs back is not data but exactly that markup, to put where the old one was.
+ *
+ * ## Why a page partial and not a JSON route the browser renders
+ *
+ * Because the other shape is a second table. The rows carry a name and a colour
+ * the black box gave them, a telemetry tag, a battery that may or may not be in
+ * the inventory, two kinds of chip, a replay link that only some rows earn and a
+ * delete form with a confirmation — and a copy of all that written in the
+ * browser would drift from the one the server writes the first time. There is
+ * one author of the table (`components/flights/Logbook.astro`) and both this
+ * route and `index.astro` mount it.
+ *
+ * `export const partial = true` is what makes the answer a FRAGMENT: with it
+ * Astro serves the markup with no `<!DOCTYPE>` and no `<head>`, which is the
+ * whole contract — this is `innerHTML` for a `<section>`, not a page.
+ *
+ * ## What it deliberately does not do
+ *
+ * It does not take a flight id, and it takes no «what changed» of any kind. The
+ * screen asks «what does the book look like now» and the answer is the book: an
+ * endpoint that returned only the new row would have to know where the filter
+ * and the order would have put it, which is the sorting logic living in two
+ * places.
+ *
+ * The address's query string is what carries the filter and the order, so the
+ * page fetches this with its OWN `location.search` on it. A fragment painted
+ * without it would answer with the unfiltered book and the save would look like
+ * the filter had cleared itself.
+ */
+export const partial = true;
+
+import Logbook from '@/components/flights/Logbook.astro';
+import { api, type Equipment, type Flight, type Shoot } from '@/lib/api';
+
+const { token, locale } = Astro.locals.session;
+
+/**
+ * The three reads the table needs, and the same three the page makes: the book,
+ * the inventory (the aircraft of a row and the battery its record named) and the
+ * shoots (the link a flight that belongs to one carries).
+ *
+ * A failure answers **502 with nothing in the body** and that is the decision:
+ * the caller checks the status before it swaps, so the table already on the
+ * screen stays exactly as it is and the screen says the re-read failed. Painting
+ * a half-built book —or an empty one— over a book somebody can read would look
+ * like the flights had gone.
+ */
+let flights: Flight[] = [];
+let equipment: Equipment[] = [];
+let shoots: Shoot[] = [];
+let readable = true;
+try {
+  [flights, equipment, shoots] = await Promise.all([
+    api.get<Flight[]>('/v1/flights', token),
+    api.get<Equipment[]>('/v1/equipment', token),
+    api.get<Shoot[]>('/v1/shoots', token),
+  ]);
+} catch {
+  readable = false;
+  Astro.response.status = 502;
+}
+---
+
+{
+  readable && (
+    <Logbook
+      flights={flights}
+      equipment={equipment}
+      shoots={shoots}
+      locale={locale}
+      search={Astro.url.search}
+    />
+  )
+}

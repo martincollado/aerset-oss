@@ -1,0 +1,14 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * `/spots` moved into the studio on 2026-08-05 (`/studio/spots/mapa`), the same
+ * journey `/volar` → `/studio/volar` made: it is a Google map, and every
+ * anonymous visit was a billable load anyone could fire in a loop.
+ *
+ * The public shop window is now the home page, which paints the same community
+ * pins on OpenFreeMap at zero cost per visit — so the old URL goes there. A
+ * redirect rather than a 404 because this one was indexed and linked as the
+ * community's front door.
+ */
+return Astro.redirect('/', 301);
+---

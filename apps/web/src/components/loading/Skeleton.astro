@@ -1,0 +1,26 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * A placeholder block, for `.astro` screens (issue #297).
+ *
+ * The same element as `components/ui/skeleton.tsx`, which is shadcn's primitive
+ * vendored for the React islands — same `data-slot`, same classes — written a
+ * second time as an `.astro` because a server-rendered placeholder that
+ * hydrates React to draw a grey box is exactly what DESIGN.md forbids. The
+ * `data-slot` is load-bearing: the reduced-motion rule in `global.css` stops
+ * the pulse by that attribute, so both copies obey it without either knowing.
+ *
+ * Always `aria-hidden`: a placeholder is a shape, and what is being waited for
+ * is said in words by the container that holds it (`PendingSection.astro`).
+ * Size it like the content it stands for — the point of a skeleton is that
+ * nothing moves when the real thing arrives.
+ */
+interface Props {
+  class?: string;
+}
+
+const { class: className = '' } = Astro.props;
+---
+
+<div data-slot="skeleton" aria-hidden="true" class:list={['animate-pulse rounded-md bg-muted', className]}>
+</div>

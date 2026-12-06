@@ -1,0 +1,87 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import MeridianAction from '@/components/MeridianAction.astro';
+import { SIGNUP_CTA } from '@/lib/alta';
+import { type Locale, pathIn } from '@/lib/i18n';
+import type { ProductAudiencesMessages } from '@/lib/i18n/messages';
+
+/**
+ * A quién sirve esto, con nombre y apellidos.
+ *
+ * La portada ya separa los dos caminos en dos tarjetas cortas; aquí se entra al
+ * detalle, porque quien llega a `/producto` ya ha decidido que le interesa y lo
+ * que necesita ahora es reconocerse.
+ *
+ * REGLA DURA, la misma que la portada: solo se lista lo que el producto HACE
+ * HOY. Si algo está a medias, o lleva su etiqueta o no sale. Una landing puede
+ * enseñar el rumbo; no puede venderlo como presente. Dos líneas llevan escrito
+ * desde dónde: los storyboards arrancan en el plan Piloto (#63) y el portfolio
+ * va en el subdominio de tenant, gratis en los cuatro planes (ADR-011, tras
+ * retirar el dominio propio en la #157). Sin decir desde dónde, la lista
+ * prometería a un Gratis algo que su plan no le da.
+ *
+ * Estático: es texto y dos enlaces. Una isla aquí sería pagar hidratación por
+ * nada.
+ */
+interface Props {
+  copy: ProductAudiencesMessages;
+  locale: Locale;
+  /**
+   * El numeral, POR PROPIEDAD desde la #106.
+   *
+   * Estaba escrito a fuego aquí dentro, que es el antipatrón de la #114 tal cual
+   * («un bloque reutilizable no fija su numeral: lo recibe como propiedad»), y
+   * costó lo que cuesta siempre — el día que se metió el embudo delante, esta
+   * sección siguió diciendo 02 debajo de otro 02, y el compilador no tenía nada
+   * que decir porque un numeral es una cadena. El valor de siempre por defecto,
+   * para no tocar a quien ya lo usa.
+   */
+  numeral?: string;
+  /** El rótulo del CTA de alta, ya resuelto: `alta.ts` da la clave. */
+  signupLabel: string;
+}
+
+const { copy, locale, numeral = '02', signupLabel } = Astro.props;
+
+const columns = [
+  { audience: copy.hobby, href: pathIn(locale, SIGNUP_CTA.href), label: signupLabel },
+  { audience: copy.pro, href: pathIn(locale, '/precios'), label: copy.plansCta },
+];
+---
+
+<section class="border-border border-t">
+  <div class="section-padding container">
+    <p class="text-meta text-muted-foreground">// {numeral} · {copy.kicker}</p>
+    <h2 class="font-display mt-4 max-w-3xl text-4xl leading-[0.95] tracking-tight text-balance md:text-6xl">
+      {copy.headingBefore} <span class="text-chrome">{copy.headingAccent}</span>
+    </h2>
+
+    <div class="mt-12 grid gap-px overflow-hidden rounded-lg border md:mt-16 md:grid-cols-2">
+      {
+        columns.map(({ audience, href, label }) => (
+          <div class="bg-card flex flex-col p-6 md:p-10">
+            <p class="text-meta text-muted-foreground">{audience.kicker}</p>
+            <h3 class="font-display mt-3 text-2xl leading-tight tracking-tight text-balance md:text-3xl">
+              {audience.title}
+            </h3>
+            <p class="text-muted-foreground mt-4 text-sm leading-relaxed">{audience.lead}</p>
+
+            <dl class="mt-8 flex-1 space-y-5">
+              {audience.points.map((point) => (
+                <div class="border-border border-t pt-4">
+                  <dt class="font-display text-base tracking-tight">{point.title}</dt>
+                  <dd class="text-muted-foreground mt-1.5 text-sm leading-relaxed">{point.text}</dd>
+                </div>
+              ))}
+            </dl>
+
+            <p class="text-meta-xs text-muted-foreground mt-8">{audience.foot}</p>
+            <div class="mt-4">
+              <MeridianAction href={href} variant="secondary">{label}</MeridianAction>
+            </div>
+          </div>
+        ))
+      }
+    </div>
+  </div>
+</section>

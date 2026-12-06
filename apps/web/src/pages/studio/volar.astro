@@ -1,0 +1,419 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatDecimals } from '@numbers';
+import EmptyState from '@/components/EmptyState.astro';
+import Notice from '@/components/Notice.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import SectionHeader from '@/components/SectionHeader.astro';
+import BuscadorLugar from '@/components/spots/BuscadorLugar';
+import CamposVolar from '@/components/spots/CamposVolar';
+import { toneFor } from '@/components/spots/difficulty';
+import NearMeButton from '@/components/spots/NearMeButton.astro';
+import VolarMap from '@/components/spots/VolarMap';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import { api } from '@/lib/api';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * «¿Dónde quieres volar?» — the hobbyist's door.
+ *
+ * ENAIRE already shows the zones, and will always be more up to date than we
+ * are. What nobody does is cross them with places where somebody has REALLY
+ * flown, with how far you walk to get there and how far they are from where you
+ * are. That is the question people have in their heads —«¿dónde puedo volar el
+ * sábado?»— and a map of zones does not answer it.
+ *
+ * ## Why it lives INSIDE the studio and not at the root
+ *
+ * It was public, and it was a mistake of mine with a first and last name: this
+ * screen calls Places and servAIS on every search, so open to the internet
+ * anybody could run our Google bill up in a loop. Martin saw it looking at the
+ * pricing (2026-08-05), not an alert of ours.
+ *
+ * What is public stays a SHOP WINDOW: the home page paints the community's
+ * marks over OpenFreeMap, which comes out of our own database and costs nothing
+ * per query. Everything that pays a third party per request lives behind the
+ * account — the full map included (`/studio/spots/mapa`, Google Maps).
+ *
+ * It is still a GET form resolved on the server, so the result is a URL that can
+ * be saved and shared among whoever has an account.
+ *
+ * ## No editorial footer, ever
+ *
+ * At first it was left in the empty state, on the assumption that it was still a
+ * landing page there. That was false: the giant wordmark takes up four screens
+ * below a five-field search box, and what it looks like is that the page has
+ * broken.
+ */
+interface Sugerencia {
+  id: string;
+  slug: string;
+  name: string;
+  lat: number;
+  lon: number;
+  difficulty: string;
+  verification: string;
+  rating_avg: number | null;
+  rating_count: number;
+  distance_km: number;
+  score: number;
+  reasons: string[];
+  access_minutes: number | null;
+  access_difficulty: number | null;
+  has_track: boolean;
+}
+
+const token = Astro.locals.session.token;
+/** In what convention this person writes numbers (issue #226, migration 0096).
+ *  From the SESSION. See the header of `equipo/index.astro`. */
+const locale = Astro.locals.session.locale;
+/**
+ * And this screen's words in it (issue #226, phase 3), out of the same read.
+ *
+ * The three islands below take their SLICE as a property: an island that
+ * imports the catalogue drags both locale files into the browser bundle. What
+ * is NOT in the slice is the airspace verdict of each card — the six tones live
+ * in `components/spots/difficulty.ts`, and `toneFor` takes the language.
+ *
+ * The card's `reasons` are the API's sentences and are painted as they arrive.
+ */
+const copy = copyFor(locale, 'studioFly');
+const params = Astro.url.searchParams;
+const lugar = (params.get('lugar') ?? '').trim();
+const radio = Number(params.get('radio') ?? 50);
+// `_` is the sentinel for «cualquiera»: Radix does not accept a `SelectItem`
+// with an empty value, so the dropdown sends `_` and it is translated here. The
+// URL still accepts the empty value it always did.
+const noFilter = (v: string | null) => (v && v !== '_' ? v : '');
+const dron = noFilter(params.get('dron'));
+const andar = noFilter(params.get('andar'));
+const withRestricted = params.get('restringidos') === '1';
+
+let sugerencias: Sugerencia[] | null = null;
+let placeLabel: string | null = null;
+let centro: { lat: number; lon: number } | null = null;
+let error: string | null = null;
+
+/** «Cerca de mí» (#314): the browser's own position, sent as two numbers. */
+const nearLat = Number(params.get('lat'));
+const nearLon = Number(params.get('lon'));
+const near =
+  params.has('lat') && Number.isFinite(nearLat) && Number.isFinite(nearLon)
+    ? { lat: nearLat, lon: nearLon }
+    : null;
+if (!lugar && near) {
+  try {
+    placeLabel = copy.nearYou;
+    centro = near;
+    const q = new URLSearchParams({
+      lat: String(near.lat),
+      lon: String(near.lon),
+      radius_km: String(Math.min(Math.max(radio, 5), 150)),
+    });
+    if (dron) q.set('drone', dron);
+    if (andar) q.set('max_walk', andar);
+    if (withRestricted) q.set('include_restricted', 'true');
+    sugerencias = await api.get<Sugerencia[]>(`/v1/public/spots/search?${q}`, token);
+  } catch {
+    error = copy.searchError;
+  }
+}
+
+if (lugar) {
+  try {
+    // The geocoder lives on a route of our own: the key never reaches the
+    // browser and the region bias is already resolved there.
+    const geo = await fetch(`${Astro.url.origin}/api/geocode?q=${encodeURIComponent(lugar)}`);
+    if (!geo.ok) {
+      // **«No encontramos ese sitio» is only true for a 404** (wave 66). That
+      // route answers FIVE different things — 429 over the rate limit, 401
+      // without an account, 400 empty, 503 with no key configured, 502 when
+      // Google failed — and this screen printed the same sentence for all of
+      // them: «prueba a añadir la provincia», i.e. our own failure told as the
+      // operator's mistake, sending them to retype something that cannot work.
+      // Measured with the geocoder down: 503, and the screen blamed the place
+      // name. Both sentences already existed in both languages; what was
+      // missing was reading the status.
+      error = geo.status === 404 ? copy.geocodeError : copy.searchError;
+    } else {
+      const point = await geo.json();
+      placeLabel = point.label;
+      centro = { lat: point.lat, lon: point.lon };
+      const q = new URLSearchParams({
+        lat: String(point.lat),
+        lon: String(point.lon),
+        radius_km: String(Math.min(Math.max(radio, 5), 150)),
+      });
+      if (dron) q.set('drone', dron);
+      if (andar) q.set('max_walk', andar);
+      if (withRestricted) q.set('include_restricted', 'true');
+      sugerencias = await api.get<Sugerencia[]>(`/v1/public/spots/search?${q}`, token);
+    }
+  } catch {
+    error = copy.searchError;
+  }
+}
+
+// `DRONES` and `ANDAR` used to sit here and were DEAD: the three dropdowns moved
+// into `CamposVolar` when Radix's compound components had to be composed inside
+// one island, and these two lists stayed behind with no reader. They are gone
+// rather than translated — a catalogue entry no page can paint is worse than
+// the duplicate it replaces. The live options are `studioFly.fields`.
+//
+// The access scale's five rungs are the catalogue's now, indexed by the stored
+// value minus one: 1..5 is what the API sends, so the number is data and only
+// the word moves.
+---
+
+{/* No `<section class="container">` in here. The frame
+    (`layouts/Studio.astro`) already sets the studio container —`max-w-[1400px]`,
+    `px-6 py-10`— and this screen put an 80rem `.container` INSIDE it with its
+    own `py-14 md:py-20`: it came out 120 px narrower than the other 32 and with
+    twice the air on top. `DESIGN.md` says it in one line: «el estudio usa
+    `max-w-[1400px]`; marketing usa `.container`». This is studio. */}
+<Studio title={copy.title} section="volar">
+  {/* It was a hand-written kicker —with the numeral in `/70`, i.e. 2,71:1— and
+      an `<h1>` at `md:text-5xl` when the rest of the studio runs `md:text-4xl`.
+      Next to the panel it showed: one product with two headline scales. */}
+  <PageHeader n="01" kicker={copy.kicker} title={copy.title}>
+    <p class="text-muted-foreground mt-4 max-w-[62ch] text-sm leading-relaxed">{copy.lead}</p>
+  </PageHeader>
+
+  {/* GET and not POST: the result is a URL that gets shared and that a search
+      engine can index. */}
+  <form method="GET" class="border-border bg-card mt-8 space-y-5 rounded-lg border p-6">
+    <BuscadorLugar client:load inicial={lugar} copy={copy.place} />
+    {/* The three dropdowns go in ONE island: Radix's compound components talk
+        through React context and context does not cross the Astro→React
+        boundary — passing them children from here blows up at runtime. */}
+    {/* All three at equal thirds: before, some spanned two columns and others
+        one, so none measured the same as the one beside it. */}
+    <div class="grid gap-5 sm:grid-cols-3">
+      <CamposVolar client:load radio={String(radio)} dron={dron} andar={andar} copy={copy.fields} />
+    </div>
+
+    <label class="flex items-center gap-2.5 normal-case">
+      <input type="checkbox" name="restringidos" value="1" checked={withRestricted} class="size-4 shrink-0" />
+      <span class="text-muted-foreground text-sm"> {copy.includeRestricted} </span>
+    </label>
+    <div class="flex flex-wrap items-center gap-3 pt-1">
+      <button type="submit" class={studioButtonVariants()}>{copy.submit}</button>
+      <NearMeButton label={copy.nearMe} failed={copy.nearMeFailed} />
+    </div>
+  </form>
+
+  {/* It was a `<p>` with `border-destructive/40 bg-destructive/5`: `DESIGN.md`
+      measures that a tint of the colour itself behind its text drops
+      `--destructive` from 4,76:1 to 4,36:1 in light, i.e. below the threshold,
+      and that the system's only warm colour has nowhere to subtract from. The
+      kit's notice carries no fill —and brings the `role="alert"` this `<p>` did
+      not have, so a screen reader announced nothing. */}
+  {error && <Notice class="mt-6" tone="critical" kicker={copy.errorKicker} title={error} />}
+
+  {
+      /* The map comes out WHENEVER a place has been searched, even with not one
+         result. Conditioning it on there being some was the mistake: with
+         Santander and the default settings zero come out —the only spot nearby
+         is restricted and gets excluded—, so the search looked like it did
+         nothing. And that is exactly when the map is MOST use: it shows the area
+         is empty and ENAIRE's zones explain why. */
+      centro && (
+        <div class="relative mt-10 h-[55svh] min-h-[380px] overflow-hidden rounded-lg border border-border">
+          <VolarMap
+            client:load
+            lat={centro.lat}
+            lon={centro.lon}
+            radiusKm={Math.min(Math.max(radio, 5), 150)}
+            pins={sugerencias ?? []}
+            copy={copy.map}
+            locale={locale}
+          />
+        </div>
+      )
+    }
+
+    {
+      sugerencias && (
+        <section class="mt-12">
+          {/* The label went in an `<h2>` with `/70` and the numeral in `/50` —
+              2,71:1 and 1,9:1 in light. And it was an `<h2>` acting as a kicker:
+              the component paints it as what it is, a section label. */}
+          <SectionHeader
+            n="02"
+            label={
+              sugerencias.length > 0
+                ? `${sugerencias.length} ${sugerencias.length === 1 ? copy.siteOne : copy.siteMany} ${copy.near} ${placeLabel}`
+                : `${copy.nearCapitalised} ${placeLabel}`
+            }
+          />
+
+          {sugerencias.length === 0 && (
+            /* The empty state explains WHAT to do and gives the honest way out:
+               maybe what is missing is that nobody has uploaded anything there.
+
+               It was a SOLID card, with the same border and the same background
+               as a result card: the gap where nothing exists was painted just
+               like the place that does. The kit's empty state carries the dashed
+               border, which says the opposite. */
+            <EmptyState
+              class="mt-4"
+              title={copy.emptyTitle}
+              description={copy.emptyBody}
+            >
+              <div class="flex flex-wrap justify-center gap-3">
+                <a href="/studio/spots/mapa" class={studioButtonVariants({ variant: 'outline' })}>
+                  {copy.emptyMapCta}
+                </a>
+                <a href="/studio/spots/nuevo" class={studioButtonVariants()}>
+                  {copy.emptyUploadCta}
+                </a>
+              </div>
+            </EmptyState>
+          )}
+
+          <div class="mt-4 grid gap-4">
+            {sugerencias.map((s, i) => {
+              // The verdict arrives ALREADY degraded from the API: a stored
+              // `libre` without its three checks is served as `desconocido`
+              // (issue #221), so this card cannot repaint «Libre» over a hollow
+              // verdict even if it tried. And the table of tones lives in
+              // `difficulty.ts`: this screen used to carry its own copy, already
+              // diverged from the other three.
+              const tono = toneFor(s.difficulty, locale);
+              return (
+                <article class="rounded-lg border border-border bg-card p-5 md:p-6">
+                  <div class="flex flex-wrap items-start justify-between gap-4">
+                    <div class="min-w-0">
+                      <p class="text-meta text-muted-foreground">
+                        <span
+                          aria-hidden="true"
+                          class="mr-1.5 inline-block size-2 rounded-full align-middle"
+                          style={`background-color:${tono.color}`}
+                        />
+                        {tono.label}
+                        {i === 0 && sugerencias.length > 1 && copy.bestOption}
+                      </p>
+                      <h3 class="font-display mt-1.5 text-xl tracking-tight">{s.name}</h3>
+                    </div>
+                    <p class="text-meta shrink-0 text-muted-foreground">
+                      {copy.distanceBefore}{s.distance_km.toFixed(0)}{copy.distanceAfter}
+                    </p>
+                  </div>
+
+                  <p class="mt-3 text-sm text-muted-foreground">{tono.hint}</p>
+
+                  {/* «Sin comprobar» has a way out, and it goes here and not only
+                      on the ficha: whoever is choosing where to go on Saturday is
+                      on THIS screen. The button lives on the ficha —it is a POST
+                      and this is a shareable GET form— so what there is here is
+                      the sentence that leads to it. */}
+                  {s.difficulty === 'desconocido' && (
+                    <p class="mt-2 text-sm text-muted-foreground">
+                      {copy.recheckHint}
+                    </p>
+                  )}
+
+                  {s.reasons.length > 0 && (
+                    <ul class="mt-2 space-y-1">
+                      {s.reasons.map((r) => (
+                        <li class="text-sm text-muted-foreground">· {r}</li>
+                      ))}
+                    </ul>
+                  )}
+
+                  <dl class="mt-4 flex flex-wrap gap-x-8 gap-y-2 border-t border-border pt-3">
+                    {s.access_difficulty && (
+                      <div>
+                        <dt class="text-meta text-muted-foreground">{copy.accessLabel}</dt>
+                        <dd class="text-sm text-foreground">
+                          {copy.accessScale[s.access_difficulty - 1]}
+                        </dd>
+                      </div>
+                    )}
+                    {s.access_minutes != null && (
+                      <div>
+                        <dt class="text-meta text-muted-foreground">{copy.walkLabel}</dt>
+                        <dd class="text-sm text-foreground">
+                          {s.access_minutes === 0
+                            ? copy.parkNext
+                            : `${s.access_minutes} ${copy.minSuffix}`}
+                        </dd>
+                      </div>
+                    )}
+                    {s.has_track && (
+                      <div>
+                        <dt class="text-meta text-muted-foreground">{copy.routeLabel}</dt>
+                        <dd class="text-sm text-foreground">{copy.withGpx}</dd>
+                      </div>
+                    )}
+                    <div>
+                      <dt class="text-meta text-muted-foreground">{copy.ratingLabel}</dt>
+                      <dd class="text-sm text-foreground">
+                        {s.rating_count > 0
+                          ? `${formatDecimals(s.rating_avg, 1, '—', locale)} / 5 · ${s.rating_count}`
+                          : copy.unrated}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  {/* NEITHER of the two is filled, and that is the decision.
+                      This is a LIST: a filled button per card is one filled
+                      button per result, i.e. a wall in which nothing stands out
+                      — DESIGN.md, «Jerarquía de acciones» (a). The hierarchy
+                      inside the card is still there and it is the one that
+                      matches what somebody does: read the sheet first
+                      (`outline`), get there afterwards (`row`). */}
+                  <div class="mt-5 flex flex-wrap gap-3">
+                    <a
+                      href={`/studio/spots/${s.slug}`}
+                      class={studioButtonVariants({ variant: 'outline' })}>
+                      {copy.openSheet}
+                      <span aria-hidden="true">→</span>
+                    </a>
+                    <a
+                      href={`https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lon}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class={studioButtonVariants({ variant: 'row' })}>
+                      {copy.howToGet}
+                      <span aria-hidden="true">↗</span>
+                    </a>
+                    {/* #314: the spot becomes a location and the shoot form
+                        opens with it chosen — one press from «here» to planning. */}
+                    <form method="POST" action="/studio/api/planificar-aqui">
+                      <input type="hidden" name="name" value={s.name} />
+                      <input type="hidden" name="lat" value={s.lat} />
+                      <input type="hidden" name="lon" value={s.lon} />
+                      <button type="submit" class={studioButtonVariants({ variant: 'row' })}>
+                        {copy.planHere}
+                      </button>
+                    </form>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {/* The notice goes with the result, not on a terms page nobody opens:
+              here is where somebody decides to go and fly. */}
+          {/* The source NAMES stay in the page — «ENAIRE», «MITECO/IEPNB»,
+              «ENAIRE Drones» read the same in every language, like an `href` —
+              and the prose comes from the catalogue, with the spaces INSIDE the
+              interpolations. */}
+          <p class="mt-8 max-w-[85ch] text-sm leading-relaxed text-muted-foreground">
+            {copy.footerBefore}<strong class="font-medium text-foreground">ENAIRE</strong
+            >{copy.footerMid}<strong class="font-medium text-foreground">MITECO/IEPNB</strong
+            >{copy.footerAfterSources}<strong class="font-medium text-foreground"
+              >{copy.footerNotLegal}</strong
+            >{copy.footerBeforeLink}<a
+              href="https://drones.enaire.es/"
+              rel="noopener noreferrer"
+              target="_blank"
+              class="underline underline-offset-4">ENAIRE Drones</a
+            >{copy.footerAfterLink}
+          </p>
+        </section>
+      )
+    }
+</Studio>

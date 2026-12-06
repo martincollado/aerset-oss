@@ -1,0 +1,148 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { TokensTabsDemo } from '@/components/dev/TokensTabsDemo';
+import EmptyState from '@/components/EmptyState.astro';
+import Notice from '@/components/Notice.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Separator } from '@/components/ui/separator';
+import Base from '@/layouts/Base.astro';
+
+/**
+ * Test bench for the new identity. ONLY in development: on stg/pro this route
+ * does not exist, because an internal tokens page served to the public is a
+ * free X-ray of the design system halfway through its migration.
+ */
+if (import.meta.env.PROD) {
+  return new Response(null, { status: 404 });
+}
+---
+
+<Base title="Tokens — banco de pruebas">
+  <main class="bg-background text-foreground min-h-screen px-6 py-16">
+    <div class="mx-auto max-w-4xl space-y-10">
+      <header class="space-y-2">
+        <p class="text-muted-foreground font-mono text-sm">/dev/tokens · solo desarrollo</p>
+        <h1 class="font-display text-4xl font-weight-display tracking-tight">
+          La identidad nueva, en vivo
+        </h1>
+        <p class="text-muted-foreground max-w-prose">
+          Space Grotesk para display, DM Sans para texto. Paleta neutra shadcn, radio 0.625rem.
+          Si esta página se ve bien en claro y en oscuro, los cimientos del rediseño funcionan.
+        </p>
+      </header>
+
+      <Separator />
+
+      <section class="space-y-4">
+        <h2 class="font-display text-2xl font-weight-display">Botones e islas React</h2>
+        <div class="flex flex-wrap items-center gap-3">
+          <Button client:load>Primario</Button>
+          <Button client:load variant="secondary">Secundario</Button>
+          <Button client:load variant="link">Link</Button>
+          <Button client:load variant="ghost">Ghost</Button>
+          <Button client:load variant="destructive">Destructivo</Button>
+          <Badge>Badge</Badge>
+          <Badge variant="outline">Outline</Badge>
+        </div>
+      </section>
+
+      <section class="grid gap-4 sm:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Una tarjeta</CardTitle>
+            <CardDescription>bg-card, border-border, radios del sistema.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Input placeholder="Un input del sistema nuevo" />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Tabs (Radix, hidratado)</CardTitle>
+            <CardDescription>La isla solo se carga aquí.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <TokensTabsDemo client:load />
+          </CardContent>
+        </Card>
+      </section>
+
+      <section class="space-y-3">
+        <h2 class="font-display text-2xl font-weight-display">Primitivos del studio</h2>
+        <p class="text-muted-foreground max-w-prose text-sm">
+          El segundo registro del mismo sistema: mismos tokens, mismo radio, mono y versal.
+          Aquí abajo están los dos, uno encima del otro — y la comparación es el motivo por el
+          que el estudio NO usa el <code>Button</code> de arriba: aquél es una píldora{' '}
+          <code>rounded-full</code> de 44 px con un <code>canvas</code> WebGL detrás, y una tabla
+          de diez filas serían diez contextos de WebGL.
+        </p>
+        <div class="flex flex-wrap items-center gap-3">
+          <button type="button" class={studioButtonVariants()}>Primaria</button>
+          <button type="button" class={studioButtonVariants({ variant: 'outline' })}>
+            Apoyo
+          </button>
+          <button type="button" class={studioButtonVariants({ variant: 'row' })}>Fila</button>
+          <button type="button" class={studioButtonVariants({ variant: 'rowDanger' })}>
+            Borrar fila
+          </button>
+          <button type="button" class={studioButtonVariants({ variant: 'danger' })}>
+            Peligro
+          </button>
+          <button type="button" class={studioButtonVariants({ variant: 'quiet' })}>
+            Atajo &rarr;
+          </button>
+        </div>
+        <p class="text-muted-foreground text-sm">
+          Las clases <code>.btn-primary</code>, <code>.btn-line</code>, <code>.btn-row</code> y{' '}
+          <code>.btn-danger</code> de <code>global.css</code> siguen vivas y son las mismas de
+          siempre — las usan las pantallas que todavía no han migrado:
+        </p>
+        <div class="flex flex-wrap items-center gap-3">
+          <button type="button" class="btn-primary">PRIMARIO</button>
+          <button type="button" class="btn-line">SECUNDARIO</button>
+          <button type="button" class="btn-danger">PELIGRO</button>
+        </div>
+      </section>
+
+      <section class="space-y-4">
+        <h2 class="font-display text-2xl font-weight-display">La cáscara del studio</h2>
+        <p class="text-muted-foreground max-w-prose text-sm">
+          Antetítulo numerado, aviso y estado vacío. Los tres existen para que las 32 pantallas
+          dejen de resolverlos cada una a su manera — y para que la versal la ponga el CSS y no
+          el texto fuente.
+        </p>
+        <PageHeader n="07" kicker="Así se abre una pantalla" title="Título de la pantalla" />
+        <div class="space-y-3">
+          <Notice
+            tone="critical"
+            kicker="Antes de volar"
+            title="Lo que impide volar lleva filete y rótulo en rojo"
+            description="El cuerpo se queda en gris: un recuadro rojo entero se lee como un error de la aplicación."
+            actionHref="#"
+            actionLabel="Resolver"
+          />
+          <Notice
+            tone="warn"
+            kicker="Aviso"
+            title="Lo que caduca pronto lleva el rótulo, no el filete"
+            description="Con tres avisos en pantalla, si todos llevan raya la raya deja de distinguir."
+          />
+          <Notice tone="info" kicker="Nota" title="Y lo que solo informa no lleva ni una cosa ni la otra" />
+        </div>
+        <EmptyState
+          title="Aquí todavía no hay nada"
+          description="El borde discontinuo dice que es un hueco y no una tarjeta. La acción es un botón, no una palabra dentro de la frase."
+        >
+          <button type="button" class={studioButtonVariants({ variant: 'outline' })}>
+            Crear el primero
+          </button>
+        </EmptyState>
+      </section>
+    </div>
+  </main>
+</Base>

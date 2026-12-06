@@ -1,0 +1,33 @@
+{
+  "extends": "astro/tsconfigs/strict",
+  "include": [
+    ".astro/types.d.ts",
+    "**/*",
+    "../../packages/numbers/*.ts",
+    "../../packages/agent-ui/activity-core.ts",
+    "../../packages/map-clusters/clusters.ts",
+    "../../packages/live-core/*.ts"
+  ],
+  "exclude": [
+    "dist"
+  ],
+  "compilerOptions": {
+    "strictNullChecks": true,
+    "paths": {
+      "@/*": [
+        "./src/*"
+      ],
+      "@numbers": [
+        "../../packages/numbers/numbers.ts"
+      ],
+      "@agent-ui": [
+        "../../packages/agent-ui/activity-core.ts"
+      ],
+      "@map-clusters": [
+        "../../packages/map-clusters/clusters.ts"
+      ]
+    },
+    "jsx": "react-jsx",
+    "jsxImportSource": "react"
+  }
+}

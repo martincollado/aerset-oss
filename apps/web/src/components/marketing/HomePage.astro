@@ -1,0 +1,274 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import heroModel from '@/assets/3d/hero-inspire-2.glb?url';
+import heroNarrow640Avif from '@/assets/derived/hero-stage-narrow-640.avif?url';
+import heroNarrow640Webp from '@/assets/derived/hero-stage-narrow-640.webp?url';
+import heroNarrow1170Avif from '@/assets/derived/hero-stage-narrow-1170.avif?url';
+import heroNarrow1170Webp from '@/assets/derived/hero-stage-narrow-1170.webp?url';
+import heroWide1280Avif from '@/assets/derived/hero-stage-wide-1280.avif?url';
+import heroWide1280Webp from '@/assets/derived/hero-stage-wide-1280.webp?url';
+import heroWide1920Avif from '@/assets/derived/hero-stage-wide-1920.avif?url';
+import heroWide1920Webp from '@/assets/derived/hero-stage-wide-1920.webp?url';
+import heroWide2560Avif from '@/assets/derived/hero-stage-wide-2560.avif?url';
+import heroWide2560Webp from '@/assets/derived/hero-stage-wide-2560.webp?url';
+import AntesDeDespegar from '@/components/sections/home/AntesDeDespegar.astro';
+import Notices from '@/components/sections/home/Avisos';
+import Boletin from '@/components/sections/home/Boletin';
+import Caminos from '@/components/sections/home/Caminos.astro';
+import Capacidades from '@/components/sections/home/Capacidades';
+import Comparativa from '@/components/sections/home/Comparativa';
+import Comunidad from '@/components/sections/home/Comunidad.astro';
+import CtaFinal from '@/components/sections/home/CtaFinal.astro';
+import DondeVolar from '@/components/sections/home/DondeVolar.astro';
+import Hero from '@/components/sections/home/hero';
+import MobileApp from '@/components/sections/home/MobileApp.astro';
+import Nucleo from '@/components/sections/home/Nucleo.astro';
+import Rodando from '@/components/sections/home/Rodando.astro';
+import Ledger, { type Tier } from '@/components/sections/pricing/ledger';
+import { CTA_UNETE, SIGNUP_CTA } from '@/lib/alta';
+import { CONTACT_EMAIL } from '@/lib/constants';
+import { isDraftLocale, type Locale, pathIn } from '@/lib/i18n';
+import { CATALOGUE, chromeFor, copyFor, sharedFor } from '@/lib/i18n/messages';
+import { planTiers } from '@/lib/planes';
+import { communityIsWorthShowing, getStats, miles } from '@/lib/stats';
+
+/**
+ * La portada, con su copia en el catálogo en vez de escrita dentro (issue #226,
+ * fase de páginas, segundo bocado).
+ *
+ * ## Lo que la desbloqueó, y no fue trabajo de traducción
+ *
+ * El primer bocado la dejó fuera con un motivo escrito: el hero monta
+ * `mockups/dashboard.tsx`, y un mockup parecía una FOTO del estudio, que se
+ * sirve en castellano. **El dueño decidió el 2026-08-20 que no es una foto: es
+ * ficción de marketing** —ni un píxel de ese fichero sale de una pantalla que
+ * corra— así que su copia se traduce y viaja como PROPIEDAD, igual que la del
+ * cromo. Lo que sí son capturas reales son los seis `.webp` de `Capacidades`, y
+ * ésos son justo lo que NO se traduce: se quedan como están y lo que se mueve es
+ * su rótulo.
+ *
+ * ## Lo que esta página NO decide
+ *
+ * Las cuatro cifras del boletín (las publica `/v1/public/stats` en cada visita),
+ * los importes del muro de billetes (Stripe, vía `planTiers`), y a dónde manda
+ * el botón de alta (`lib/alta.ts`, que decide beta cerrada o abierta). De ese
+ * último ya solo toma el destino: el RÓTULO se nombra por clave y lo pone el
+ * catálogo, porque un `href` es igual en todos los idiomas y una palabra no.
+ *
+ * ## El muro de billetes es la MISMA isla que `/precios`
+ *
+ * Y por eso su copia sigue en `pricing.ledger` y no aquí. Una segunda copia
+ * castellana escrita en esta página sería exactamente la segunda verdad que la
+ * migración existe para quitar: el día que alguien reescriba «Elige plan.»
+ * quedaría reescrito en una página y no en la otra, sin que nada fallara. El pie
+ * sí es de esta página, y sí está aquí.
+ */
+interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+const t = copyFor(locale, 'home');
+const shared = sharedFor(locale);
+const signupLabel = chromeFor(locale).signupCta[SIGNUP_CTA.key];
+const communityLabel = chromeFor(locale).signupCta[CTA_UNETE.key];
+const draftNotice = isDraftLocale(locale) ? CATALOGUE[locale].draftNotice : '';
+// The hero's stage (issue #275): the model and the two posters, all through
+// `?url` so each one leaves the build with a content hash and the CDN may keep
+// it for a year. The posters are derived at build time from rasters the scene
+// itself rendered (`scripts/optimize_images.mjs`), never by `/_image` in the pod.
+const heroStage = {
+  modelUrl: heroModel,
+  wide: {
+    avif: `${heroWide1280Avif} 1280w, ${heroWide1920Avif} 1920w, ${heroWide2560Avif} 2560w`,
+    webp: `${heroWide1280Webp} 1280w, ${heroWide1920Webp} 1920w, ${heroWide2560Webp} 2560w`,
+    fallback: heroWide1920Webp,
+  },
+  narrow: {
+    avif: `${heroNarrow640Avif} 640w, ${heroNarrow1170Avif} 1170w`,
+    webp: `${heroNarrow640Webp} 640w, ${heroNarrow1170Webp} 1170w`,
+    fallback: heroNarrow1170Webp,
+  },
+};
+
+/**
+ * Es la puerta de entrada de los DOS públicos, así que el orden no es
+ * decorativo:
+ *
+ * 1. `Hero` — qué es esto en una frase.
+ * 2. `Caminos` — a quién sirve: por afición o por trabajo. Cuanto antes se
+ *    reconozca alguien, menos gente se va pensando que no es para ella.
+ * 3. `Capacidades` — QUÉ HACE, con capturas reales del producto.
+ *    `AntesDeDespegar` (#307) va justo detrás: lo que se consulta sobre un
+ *    rodaje antes de volar, con su plan y lo que NO hace, también en capturas;
+ *    y `Rodando` (#341) detrás de ésa: la pantalla del día, en pruebas.
+ * 4. `Boletin` — por qué se paga: el catálogo normativo que mantenemos.
+ * 5. `Nucleo` y `Comunidad` — el detalle y el activo que construye la gente.
+ *    `Comunidad` puede NO salir: se oculta sola mientras haya pocos spots.
+ * 6. `Ledger` — cuánto cuesta, sin tener que ir a otra página.
+ * 7. `CtaFinal` — el cierre firmado.
+ *
+ * Reglas que esta página cumple y las siguientes deben seguir cumpliendo:
+ * - Todo lo afirmado describe lo que el software HACE; lo futuro lleva su
+ *   etiqueta. Sin testimonios ni cifras de clientes inventadas — no hay, así
+ *   que no salen. Las cifras del boletín salieron de consultar la base.
+ * - El hero es la única isla `client:load`; las demás esperan a entrar en
+ *   pantalla, que es cuando su animación tiene sentido.
+ */
+const tiers: Tier[] = await planTiers({ locale });
+const pricingCopy = copyFor(locale, 'pricing');
+
+/**
+ * Las cifras del boletín, vivas.
+ *
+ * Se piden en el servidor en cada visita (la API las cachea cinco minutos), así
+ * que crecen solas: cada documento que se indexa y cada spot que publica alguien
+ * sube el contador sin tocar código. Si la API no contesta, `stats` es `null`,
+ * el boletín recibe una lista vacía y se pinta sin números.
+ *
+ * Cuál de las tres se enseña es una decisión editorial: las dos primeras dicen
+ * el tamaño del trabajo previo y la tercera —los spots— es la que va a crecer
+ * cada semana, así que es la que va destacada en negativo.
+ */
+const stats = await getStats();
+const communityShows = communityIsWorthShowing(stats?.spots);
+/**
+ * Un contador a CERO no se enseña.
+ *
+ * No es maquillaje: un «0» del tamaño de la pantalla no informa de nada y
+ * además anuncia justo lo que no interesa. Producción arrancó sin un solo spot
+ * —comprobado en su base— y la casilla destacada habría sido un cero enorme.
+ * Callarse lo que todavía no hay no es lo mismo que decir lo que no es.
+ *
+ * El destacado se pone al ÚLTIMO que sobreviva, para que el bloque no pierda su
+ * acento cuando se caiga alguno.
+ */
+const figures = (
+  stats
+    ? [
+        { value: stats.aerodromos, label: t.figures.aerodromes },
+        { value: stats.areas_protegidas, label: t.figures.protectedAreas },
+        { value: stats.comunidades, label: t.figures.regions },
+        { value: stats.spots, label: t.figures.spots },
+      ]
+    : []
+)
+  .filter((c) => c.value > 0)
+  .map((c, i, todas) => ({
+    value: miles(c.value),
+    label: c.label,
+    inverted: i === todas.length - 1,
+  }));
+
+/**
+ * El pie del muro de billetes.
+ *
+ * Vive en el frontmatter y no en el marcado porque su comentario explica una
+ * decisión y un `//` dentro del marcado de un `.astro` es CONTENIDO, no un
+ * comentario — es el numeral `// NN` de `DESIGN.md`, y el detector del esqueleto
+ * lo lee como copia (y con razón).
+ *
+ * «precios sin IVA» también AQUÍ: la portada enseña los mismos importes que
+ * `/precios`, y allí sí lo dice. Sin la coletilla, el mismo 39 € significaba una
+ * cosa en una página y otra en la siguiente — y lo que Stripe cobra es ese
+ * importe MÁS el impuesto (`tax_behavior: exclusive`, ver `routes/billing.py`).
+ */
+const ledgerFoot = {
+  texto: t.ledgerFootText,
+  enlace: { href: pathIn(locale, '/precios'), label: t.ledgerFootLink },
+};
+---
+
+<Hero
+  ctaAlta={{ label: signupLabel, href: pathIn(locale, SIGNUP_CTA.href) }}
+  copy={t.hero}
+  stage={heroStage}
+  client:load
+/>
+{
+  draftNotice && (
+    /* Debajo del hero y no encima: el hero de esta página ocupa la pantalla
+       entera, así que «encima del titular» —donde lo pone `/precios`— sería
+       empujar la primera pantalla del producto fuera de la vista. Este es el
+       primer sitio donde cabe sin romper la portada. */
+    <p class="border-warn/40 bg-warn/5 text-warn container mt-10 rounded-lg border px-4 py-3 text-sm">
+      {draftNotice}
+    </p>
+  )
+}
+<Caminos copy={t.paths} />
+<Capacidades
+  client:visible
+  copy={t.capabilities}
+  cifras={
+    stats
+      ? {
+          aerodromos: miles(stats.aerodromos),
+          areasProtegidas: miles(stats.areas_protegidas),
+          corpusDocumentos: miles(stats.corpus_documentos),
+        }
+      : null
+  }
+/>
+{/* Detrás de `Capacidades` y a propósito: aquella dice QUÉ HACE el estudio y
+    ésta baja a lo que consulta antes de volar, capa por capa. Sin isla ni 3D:
+    siete capturas y un script de pestañas. */}
+<AntesDeDespegar
+  copy={t.preflight}
+  ctaAlta={{ label: signupLabel, href: pathIn(locale, SIGNUP_CTA.href) }}
+  pricingHref={pathIn(locale, '/precios')}
+/>
+{/* «Rodando» (#341): the screen of the day itself, right after what is checked
+    before take-off. In trials and by invitation, and it says how to ask. No
+    island, no 3D: the same tabs as the section above. */}
+<Rodando
+  copy={t.rodando}
+  locale={locale}
+  ctaAlta={{ label: signupLabel, href: pathIn(locale, SIGNUP_CTA.href) }}
+  supportHref="/studio/soporte"
+  pricingHref={pathIn(locale, '/precios')}
+  contactEmail={CONTACT_EMAIL}
+/>
+{/* #314: the hook into the spot recommender, always visible (unlike
+    `Comunidad`, which waits for enough spots). No numeral, like `MobileApp`. */}
+<DondeVolar copy={t.community} waitlistHref={pathIn(locale, '/lista-de-espera')} />
+<Notices client:visible copy={t.notices} />
+{/* La app, justo detrás de los avisos y a propósito: `Avisos` es un teléfono
+    DIBUJADO —ficción de marketing, como el mockup del hero— y esta sección es
+    el teléfono de verdad, con capturas. En este orden la segunda contesta la
+    pregunta que deja la primera. Sin numeral: los de esta página son 01
+    (`Caminos`), 02 (`Nucleo`), 03 (`Comunidad`) y el del cierre, y meter uno en
+    medio obliga a renumerar la columna entera (DESIGN.md, #114) sin que esta
+    sección gane nada. */}
+<MobileApp copy={shared.mobileApp} locale={locale} />
+<Boletin
+  stats={figures}
+  ctaAlta={{ label: signupLabel, href: pathIn(locale, SIGNUP_CTA.href) }}
+  copy={t.bulletin}
+  productHref={pathIn(locale, '/producto')}
+  client:visible
+/>
+<Comparativa client:visible copy={t.comparison} />
+<Nucleo copy={t.core} />
+{/* `Comunidad` decide POR SÍ MISMA si aparece: por debajo de un puñado de
+    spots se calla entera, porque un mapa casi vacío desmiente la sección que
+    lo contiene. Ver el umbral y su razón en el propio componente. */}
+<Comunidad
+  actividad={stats ? { spots: stats.spots, semana: stats.spots_semana } : null}
+  copy={t.community}
+  ctaHref={pathIn(locale, CTA_UNETE.href)}
+  ctaLabel={communityLabel}
+/>
+<Ledger
+  client:visible
+  tiers={tiers}
+  copy={pricingCopy.ledger}
+  className="section-padding"
+  pie={ledgerFoot}
+/>
+{/* El numeral del cierre depende de si `Comunidad` se ha pintado: una sección
+    que se calla se lleva su `// 03` con ella, y la portada quedaba en
+    `01, 02, 04` —medido con la API caída en el repaso de la oleada 66—. Es el
+    mismo fallo que `CtaFinal` ya lleva escrito en su docstring para
+    `/producto`, y por eso ese componente recibe el numeral en vez de fijarlo. */}
+<CtaFinal n={communityShows ? '04' : '03'} copy={shared.closing} locale={locale} />

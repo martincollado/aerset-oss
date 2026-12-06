@@ -1,0 +1,544 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatDecimals } from '@numbers';
+/**
+ * «La luz del día» — what the light will be like at the shoot's place, on its
+ * day, at its hours (issue #279).
+ *
+ * The aerial filmmaker's question, answered without a 3D map: the golden and
+ * blue hours, the sun's arc seen from above, where it sits during the slot and
+ * which way and how long the shadows fall.
+ *
+ * NOTHING IS COMPUTED HERE. Every hour and every angle arrives from
+ * `GET /v1/geo/light`, which runs `aerset_domain.solar` (NOAA's method) on the
+ * API so the web and the phone read one sky. This file formats, lays out and
+ * draws; `lib/light.ts` holds the drawing's geometry and nothing astronomical.
+ *
+ * IT INFORMS, IT NEVER DECIDES. A slot that runs past civil dusk is SAID — in
+ * the `--info` register, «es información» — and the sentence sends the decision
+ * where it lives: the shoot's «nocturno» box, which is what the permit engine
+ * reads. Nothing here touches `is_night`, and nothing here is `destructive`:
+ * the weather panel next door already carries the after-sunset warning in its
+ * own register, and two alarms about one sunset would be one alarm too many.
+ *
+ * WHICH SUNRISE. The weather panel prints Open-Meteo's; this one prints the
+ * calculation's. They agree to the minute (`test_solar.py` crosses them against
+ * a recorded forecast) and both panels say whose number they print.
+ *
+ * ## Read at a glance since #338
+ *
+ * The owner, 2026-09-30: «la luz del día no se entiende» — a table of hours and
+ * a compass. What leads now is ONE bar of the day, from before the dawn to after
+ * the dusk, with the blue and golden hours painted, the slot marked in ink and
+ * the sunrise and sunset under it; and three sentences: where the sun goes in
+ * the slot, how long the shadows are, and when the golden hour is. The compass,
+ * the table and the conventions fold into a detail underneath, whole. Both
+ * `lib/light.ts::dayBar` and `lightSays` only LAY OUT and PICK served figures.
+ *
+ * The bands are painted with the tints of `--warn` (golden) and `--info` (blue)
+ * — the colour of that light, not a state — and every band carries its word in
+ * the legend, so no colour is read alone (DESIGN.md «estados por forma»).
+ *
+ * Four absences, each with its own sentence and none painted as an empty day:
+ * no coordinates, the request failed, and a point we cannot place in a civil
+ * time (`available: false`) — «we cannot say at what time», never «no light».
+ */
+import Kicker from '@/components/Kicker.astro';
+import type { DayLight, LightInterval, SunSample } from '@/lib/api';
+import type { Locale } from '@/lib/i18n';
+import type { LightMessages } from '@/lib/i18n/messages';
+import {
+  compassIndex,
+  dayBar,
+  lightSays,
+  middle,
+  project,
+  type SunSays,
+  tableRows,
+  towards,
+} from '@/lib/light';
+
+interface Props {
+  light: DayLight | null;
+  hasCoords: boolean;
+  /** The kicker's numeral: identity, placed by the screen (`DESIGN.md`, #114). */
+  numeral: string;
+  locale?: Locale;
+  /** The words, handed down by the screen — see `lightFor`. */
+  copy: LightMessages;
+}
+
+const { light, hasCoords, numeral, locale = 'es', copy } = Astro.props;
+
+/** The day, only when it could be placed in a civil time. */
+const day = light?.available ? light : null;
+const slot = day?.window ?? null;
+const slotSamples: SunSample[] = slot?.samples ?? [];
+const rows = day ? tableRows(slot ? slotSamples : day.samples, slot != null) : [];
+
+const deg = (v: number | null | undefined, digits = 0) =>
+  v == null ? '—' : `${formatDecimals(v, digits, '—', locale)}°`;
+const point = (azimuth: number) => copy.points[compassIndex(azimuth)];
+const interval = (i: LightInterval) => `${i.start}–${i.end}`;
+const bands: { label: string; intervals: LightInterval[] }[] = day
+  ? [
+      { label: copy.goldenHour, intervals: day.golden_hours },
+      { label: copy.blueHour, intervals: day.blue_hours },
+    ]
+  : [];
+
+// The drawing: a plan view of the sky. 200×200, zenith in the centre, horizon
+// on the outer ring. Every coordinate comes from `lib/light.ts`.
+const C = 100;
+const R = 84;
+const polyline = (samples: SunSample[]) =>
+  samples
+    .map((s) => project(s, C, R))
+    .filter((p): p is { x: number; y: number } => p != null)
+    .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+    .join(' ');
+const dayArc = day ? polyline(day.samples) : '';
+const slotArc = polyline(slotSamples);
+// The shadow is drawn for the MIDDLE of the slot, lit samples only: with the sun
+// down there is no shadow, and an arrow there would be a shadow invented.
+const litSlot = slotSamples.filter((s) => s.elevation_deg > 0);
+const mid = middle(litSlot);
+const sunAt = mid ? project(mid, C, R) : null;
+// A shadow ratio can run to hundreds at a grazing sun; the arrow is capped at
+// four heights so it stays inside the drawing, and the table prints the figure.
+const shadowTip =
+  mid && mid.shadow_ratio != null && mid.shadow_azimuth_deg != null
+    ? towards(mid.shadow_azimuth_deg, (Math.min(mid.shadow_ratio, 4) / 4) * R, C)
+    : null;
+// The bar and the three sentences (#338).
+const bar = day ? dayBar(day) : null;
+const says = day ? lightSays(day) : null;
+const w = copy.says;
+const d0 = (v: number) => formatDecimals(v, 0, '—', locale);
+const d1 = (v: number) => formatDecimals(v, 1, '—', locale);
+const sunSentence = ((sun: SunSays | undefined): string | null => {
+  if (!sun) return null;
+  switch (sun.kind) {
+    case 'descends':
+      return `${w.descendsBefore}${d0(sun.from)}${w.between}${d0(sun.to)}${w.degreesAfter}`;
+    case 'rises':
+      return `${w.risesBefore}${d0(sun.from)}${w.between}${d0(sun.to)}${w.degreesAfter}`;
+    case 'steady':
+      return `${w.steadyBefore}${d0(sun.at)}${w.degreesAfter}`;
+    case 'sets':
+      return `${w.setsBefore}${d0(sun.from)}${w.setsMiddle}${sun.at ?? '—'}${w.end}`;
+    case 'comesUp':
+      return `${w.comesUpBefore}${sun.at ?? '—'}${w.comesUpMiddle}${d0(sun.to)}${w.degreesAfter}`;
+    case 'below':
+      return w.below;
+    case 'noon':
+      return `${w.noonBefore}${sun.at ?? '—'}${w.noonMiddle}${sun.elevation == null ? '—' : d0(sun.elevation)}${w.degreesAfter}`;
+  }
+})(says?.sun);
+const shadowSentence = !says
+  ? null
+  : says.shadows.kind === 'range'
+    ? `${w.shadowsBefore}${d1(says.shadows.min)}${w.shadowsMiddle}${d1(says.shadows.max)}${w.shadowsAfter}`
+    : says.shadows.kind === 'one'
+      ? `${w.shadowOneBefore}${d1(says.shadows.ratio)}${w.shadowsAfter}`
+      : says.shadows.kind === 'noon'
+        ? `${w.noonShadowBefore}${d1(says.shadows.ratio)}${w.shadowsAfter}`
+        : w.shadowNone;
+const goldenSentence = !says
+  ? null
+  : says.golden.kind === 'none'
+    ? w.goldenNone
+    : says.golden.kind === 'evening'
+      ? `${w.goldenEveningBefore}${says.golden.start}${w.goldenEveningMiddle}${says.golden.end}${w.end}`
+      : `${w.goldenMorningBefore}${says.golden.start}${w.goldenMiddle}${says.golden.end}${w.end}`;
+// The night and the day are the grey ramp that is the SAME in both themes
+// (`--chart-*`, DESIGN.md): a night painted with a theme token would come out
+// lighter than the day in the dark theme. Golden and blue are the tints of
+// `--warn` and `--info` over them, each named in the legend.
+const BAND: Record<string, string> = {
+  night: 'bg-chart-4',
+  day: 'bg-chart-1',
+  golden: 'bg-warn/60',
+  blue: 'bg-info/60',
+};
+const daySeg = bar?.segments.find((x) => x.kind === 'day') ?? null;
+
+const cardinals = [
+  { label: copy.points[0], x: C, y: C - R - 6 },
+  { label: copy.points[2], x: C + R + 8, y: C + 3 },
+  { label: copy.points[4], x: C, y: C + R + 12 },
+  { label: copy.points[6], x: C - R - 8, y: C + 3 },
+];
+---
+
+<section class="border-border bg-card rounded-lg border p-6" data-light>
+  <Kicker n={numeral} label={copy.label} />
+
+  {
+    !hasCoords ? (
+      <p class="mt-3 text-sm text-muted-foreground">{copy.noCoords}</p>
+    ) : light == null ? (
+      <p class="mt-3 border-l-2 border-input pl-3 text-sm text-muted-foreground">
+        {copy.failedBody}
+      </p>
+    ) : !light.available ? (
+      <div class="mt-4 border-l-2 border-input pl-3">
+        <p class="text-meta text-muted-foreground">{copy.unavailableLabel}</p>
+        <p class="mt-2 max-w-[70ch] text-sm text-muted-foreground">{copy.unavailableBody}</p>
+      </div>
+    ) : (
+      <>
+      <div class="mt-5">
+        {bar && (
+          <figure>
+            <div class="relative h-10 overflow-hidden rounded-md border border-control-border" role="img" aria-label={copy.bar.label} data-light-bar>
+              {/* A golden or blue band sits on the DAY grey, never half on the
+                  night: straddling the sunrise it would read as two colours. */}
+              {bar.segments.map((seg) => (
+                <span
+                  class={`absolute inset-y-0 ${seg.kind === 'golden' || seg.kind === 'blue' ? BAND.day : BAND[seg.kind]}`}
+                  style={`left:${seg.left}%;width:${seg.width}%`}
+                  title={`${copy.bar[seg.kind]} ${seg.start}–${seg.end}`}
+                >
+                  {(seg.kind === 'golden' || seg.kind === 'blue') && (
+                    <span class={`absolute inset-0 ${BAND[seg.kind]}`} />
+                  )}
+                </span>
+              ))}
+              {bar.slot && (
+                <span
+                  class="absolute inset-y-0 border-2 border-foreground bg-foreground/15 ring-1 ring-background"
+                  style={`left:${bar.slot.left}%;width:${bar.slot.width}%`}
+                />
+              )}
+            </div>
+            {/* The slot's hours and the sun's, UNDER the bar, positioned on it. */}
+            <div class="relative mt-1 h-10 font-mono text-xs text-muted-foreground" aria-hidden="true">
+              {daySeg && day?.sunrise && (
+                <span class="absolute top-0 -translate-x-1/2 whitespace-nowrap" style={`left:${daySeg.left}%`}>
+                  ↑ {day.sunrise}
+                </span>
+              )}
+              {daySeg && day?.sunset && (
+                <span class="absolute top-0 -translate-x-1/2 whitespace-nowrap" style={`left:${daySeg.left + daySeg.width}%`}>
+                  ↓ {day.sunset}
+                </span>
+              )}
+              {bar.slot && (
+                <span
+                  class="absolute top-5 -translate-x-1/2 whitespace-nowrap text-foreground"
+                  style={`left:${Math.min(Math.max(bar.slot.left + bar.slot.width / 2, 12), 88)}%`}
+                >
+                  {copy.bar.slot} {bar.slot.start}–{bar.slot.end}
+                </span>
+              )}
+            </div>
+            <figcaption class="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-mono text-xs text-muted-foreground">
+              <span class="flex items-center gap-1.5"><span class="inline-block size-3 rounded-sm border border-border bg-chart-4" aria-hidden="true" />{copy.bar.night}</span>
+              <span class="flex items-center gap-1.5"><span class="inline-block size-3 rounded-sm border border-border bg-info/60" aria-hidden="true" />{copy.bar.blue}</span>
+              <span class="flex items-center gap-1.5"><span class="inline-block size-3 rounded-sm border border-border bg-warn/60" aria-hidden="true" />{copy.bar.golden}</span>
+              <span class="flex items-center gap-1.5"><span class="inline-block size-3 rounded-sm border border-border bg-chart-1" aria-hidden="true" />{copy.bar.day}</span>
+              {bar.slot && <span class="flex items-center gap-1.5"><span class="inline-block size-3 rounded-sm border-2 border-foreground" aria-hidden="true" />{copy.bar.slot}</span>}
+            </figcaption>
+          </figure>
+        )}
+
+        {/* The three sentences: the answer, in words. */}
+        <ul class="mt-5 space-y-2 text-base text-foreground">
+          {[sunSentence, shadowSentence, goldenSentence].filter(Boolean).map((line) => (
+            <li class="border-l-2 border-foreground pl-3">{line}</li>
+          ))}
+        </ul>
+
+        {/* A FACT about the sky, in the register of information, with the
+            decision sent where it lives. Never `destructive`. */}
+        {slot?.starts_before_civil_dawn && (
+          <p class="mt-4 border-l-2 border-info pl-3 text-sm text-muted-foreground">
+            <span class="block font-mono text-xs uppercase tracking-[0.12em] text-info">{copy.beforeDawnLabel}</span>
+            <span class="mt-1 block">{copy.beforeDawnBefore}{light.civil_dawn ?? '—'}{copy.beforeDawnAfter}</span>
+          </p>
+        )}
+        {slot?.ends_after_civil_dusk && (
+          <p class="mt-4 border-l-2 border-info pl-3 text-sm text-muted-foreground">
+            <span class="block font-mono text-xs uppercase tracking-[0.12em] text-info">{copy.afterDuskLabel}</span>
+            <span class="mt-1 block">{copy.afterDuskBefore}{light.civil_dusk ?? '—'}{copy.afterDuskAfter}</span>
+          </p>
+        )}
+      </div>
+
+      <details class="light-details mt-6 border-t border-border pt-4">
+        <summary class="btn-row cursor-pointer list-none whitespace-normal [&::-webkit-details-marker]:hidden">
+          {copy.details} <span aria-hidden="true">↓</span>
+        </summary>
+      <div class="mt-4 grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_240px]">
+        <div>
+          {/* Four fixed cells, always the same four: the filete by `gap-px`
+              is safe here because the count is not data (DESIGN.md). */}
+          <div class="grid grid-cols-2 gap-px border border-border bg-border sm:grid-cols-4">
+            {[
+              [copy.civilDawn, light.civil_dawn],
+              [copy.sunrise, light.sunrise],
+              [copy.sunset, light.sunset],
+              [copy.civilDusk, light.civil_dusk],
+            ].map(([label, value]) => (
+              <div class="bg-card p-3">
+                <span class="block font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                  {label}
+                </span>
+                <span class="mt-1 block font-mono text-sm text-foreground">{value ?? '—'}</span>
+              </div>
+            ))}
+          </div>
+          <p class="mt-3 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+            {copy.solarNoon} {light.solar_noon ?? '—'} · {copy.noonElevation}{' '}
+            {deg(light.noon_elevation_deg)}
+          </p>
+
+          <dl class="mt-5 space-y-2 text-sm">
+            {bands.map((band) => (
+              <div class="flex flex-wrap items-baseline gap-x-3 border-b border-border pb-2">
+                <dt class="font-mono text-xs uppercase tracking-[0.12em] text-foreground">
+                  {band.label}
+                </dt>
+                <dd class="font-mono text-sm text-muted-foreground">
+                  {band.intervals.length === 0
+                    ? '—'
+                    : band.intervals
+                        .map((i) => `${i.part === 'morning' ? copy.morning : copy.evening} ${interval(i)}`)
+                        .join(' · ')}
+                </dd>
+              </div>
+            ))}
+          </dl>
+
+          {/* The slot's sun: which way it shines from and where the shadow
+              falls, row by row. Without a slot, the lit hours. */}
+          <div class="mt-6">
+            <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+              {slot ? `${copy.windowBefore}${slot.start}–${slot.end}` : copy.daylightFallback}
+            </p>
+            {rows.length > 0 && (
+              <table class="light-table mt-2 w-full">
+                <thead>
+                  <tr>
+                    <th scope="col" class="text-left">{copy.columns.time}</th>
+                    <th scope="col">{copy.columns.elevation}</th>
+                    <th scope="col">{copy.columns.azimuth}</th>
+                    <th scope="col">{copy.columns.shadow}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((s) => (
+                    <tr data-below={s.elevation_deg <= 0 ? 'true' : undefined}>
+                      <th scope="row" class="text-left">{s.time}</th>
+                      <td>{deg(s.elevation_deg)}</td>
+                      <td>
+                        {point(s.azimuth_deg)} {deg(s.azimuth_deg)}
+                      </td>
+                      <td>
+                        {s.shadow_ratio == null || s.shadow_azimuth_deg == null
+                          ? copy.belowHorizon
+                          : `${point(s.shadow_azimuth_deg)} · ${formatDecimals(s.shadow_ratio, 1, '—', locale)} ${copy.timesHeight}`}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          {slot && (slot.golden_overlap || slot.blue_overlap) && (
+            <p class="mt-4 text-sm text-muted-foreground">
+              {[slot.golden_overlap ? copy.slotTouchesGolden : null, slot.blue_overlap ? copy.slotTouchesBlue : null]
+                .filter(Boolean)
+                .join(' ')}
+            </p>
+          )}
+
+        </div>
+
+        {/* The plan view. Static: nothing moves, so there is nothing for
+            `prefers-reduced-motion` to stop. Ink on paper, like the shoot's
+            point on the map — no colour here would mean anything. */}
+        <figure class="mx-auto w-full max-w-[240px]">
+          <svg
+            viewBox="0 0 200 200"
+            class="light-compass h-auto w-full"
+            role="img"
+            aria-label={copy.compass.label}
+          >
+            <circle cx={C} cy={C} r={R} class="ring" />
+            <circle cx={C} cy={C} r={(R * 2) / 3} class="ring-inner" />
+            <circle cx={C} cy={C} r={R / 3} class="ring-inner" />
+            <line x1={C} y1={C - R} x2={C} y2={C + R} class="axis" />
+            <line x1={C - R} y1={C} x2={C + R} y2={C} class="axis" />
+            {cardinals.map((c) => (
+              <text x={c.x} y={c.y} text-anchor="middle" class="cardinal">
+                {c.label}
+              </text>
+            ))}
+            {dayArc && <polyline points={dayArc} class="day-arc" />}
+            {slotArc && <polyline points={slotArc} class="slot-arc" />}
+            {shadowTip && (
+              <line x1={C} y1={C} x2={shadowTip.x} y2={shadowTip.y} class="shadow" />
+            )}
+            {sunAt && <circle cx={sunAt.x} cy={sunAt.y} r="5" class="sun" />}
+          </svg>
+          <figcaption class="mt-3 space-y-1 font-mono text-xs text-muted-foreground">
+            <span class="flex items-center gap-2">
+              <span class="legend legend-day" aria-hidden="true" />
+              {copy.compass.arc}
+            </span>
+            {slotArc && (
+              <span class="flex items-center gap-2">
+                <span class="legend legend-slot" aria-hidden="true" />
+                {copy.compass.slot}
+              </span>
+            )}
+            {shadowTip && (
+              <span class="flex items-center gap-2">
+                <span class="legend legend-shadow" aria-hidden="true" />
+                {copy.compass.shadow}
+              </span>
+            )}
+          </figcaption>
+        </figure>
+
+        <div class="space-y-2 font-mono text-xs text-muted-foreground lg:col-span-2">
+          <p>
+            {copy.goldenConvention} {deg(light.golden_low_deg)} {copy.degreesTo}{' '}
+            {deg(light.golden_high_deg)} · {copy.blueConvention} {deg(light.blue_low_deg)}{' '}
+            {copy.degreesTo} {deg(light.golden_low_deg)} · {copy.zoneBefore}
+            {light.timezone}
+          </p>
+          <p>{copy.azimuthNote}</p>
+          <p>{copy.horizonNote}</p>
+          <p>
+            <a
+              href={light.source_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="underline underline-offset-4"
+            >
+              {light.source}
+            </a>
+          </p>
+        </div>
+      </div>
+      </details>
+      </>
+    )
+  }
+</section>
+
+<style>
+  .light-table {
+    border-collapse: collapse;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+  }
+
+  .light-table th,
+  .light-table td {
+    padding: 5px 4px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The angle and its compass point stay on one line: «O 248°» split in two
+     reads as two figures. The shadow column is the one that may wrap. */
+  .light-table tbody td:nth-child(2),
+  .light-table tbody td:nth-child(3) {
+    white-space: nowrap;
+  }
+
+  .light-table thead th {
+    border-bottom: 1px solid var(--border);
+    color: var(--muted-foreground);
+    font-weight: 400;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .light-table tbody th {
+    color: var(--foreground);
+    font-weight: 400;
+  }
+
+  .light-table tbody td {
+    color: var(--muted-foreground);
+  }
+
+  .light-table tbody tr + tr th,
+  .light-table tbody tr + tr td {
+    border-top: 1px solid var(--border);
+  }
+
+  /* Below the horizon the row is not a warning: it is another kind of light.
+     Dimmed by the card behind it, never by an alpha on the text. */
+  .light-table tbody tr[data-below='true'] th,
+  .light-table tbody tr[data-below='true'] td {
+    background: var(--muted);
+  }
+
+  .light-compass .ring {
+    fill: none;
+    stroke: var(--control-border);
+    stroke-width: 1;
+  }
+
+  .light-compass .ring-inner,
+  .light-compass .axis {
+    fill: none;
+    stroke: var(--border);
+    stroke-width: 1;
+  }
+
+  .light-compass .cardinal {
+    fill: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: 10px;
+  }
+
+  .light-compass .day-arc {
+    fill: none;
+    stroke: var(--muted-foreground);
+    stroke-width: 1.5;
+    stroke-dasharray: 3 3;
+  }
+
+  .light-compass .slot-arc {
+    fill: none;
+    stroke: var(--foreground);
+    stroke-width: 3;
+    stroke-linecap: round;
+  }
+
+  .light-compass .shadow {
+    stroke: var(--foreground);
+    stroke-width: 2;
+  }
+
+  /* The sun is INK with a PAPER ring, the decision of the shoot's point on the
+     map: the most important mark takes the brand's highest-contrast pair. */
+  .light-compass .sun {
+    fill: var(--foreground);
+    stroke: var(--background);
+    stroke-width: 2;
+  }
+
+  .legend {
+    display: inline-block;
+    width: 18px;
+    height: 0;
+    border-top: 2px solid var(--foreground);
+  }
+
+  .legend-day {
+    border-top: 2px dashed var(--muted-foreground);
+  }
+
+  .legend-slot {
+    border-top-width: 3px;
+  }
+</style>

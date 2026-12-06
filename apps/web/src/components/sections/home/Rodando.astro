@@ -1,0 +1,249 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import cmdDark800 from '@/assets/derived/rodando-mando-dark-800.webp?url';
+import cmdDark1600 from '@/assets/derived/rodando-mando-dark-1600.webp?url';
+import cmdLight800 from '@/assets/derived/rodando-mando-light-800.webp?url';
+import cmdLight1600 from '@/assets/derived/rodando-mando-light-1600.webp?url';
+import briefDark800 from '@/assets/derived/rodando-parte-dark-800.webp?url';
+import briefDark1600 from '@/assets/derived/rodando-parte-dark-1600.webp?url';
+import briefLight800 from '@/assets/derived/rodando-parte-light-800.webp?url';
+import briefLight1600 from '@/assets/derived/rodando-parte-light-1600.webp?url';
+import askDark800 from '@/assets/derived/rodando-preguntar-dark-800.webp?url';
+import askDark1600 from '@/assets/derived/rodando-preguntar-dark-1600.webp?url';
+import askLight800 from '@/assets/derived/rodando-preguntar-light-800.webp?url';
+import askLight1600 from '@/assets/derived/rodando-preguntar-light-1600.webp?url';
+import offDark800 from '@/assets/derived/rodando-sinred-dark-800.webp?url';
+import offDark1600 from '@/assets/derived/rodando-sinred-dark-1600.webp?url';
+import offLight800 from '@/assets/derived/rodando-sinred-light-800.webp?url';
+import offLight1600 from '@/assets/derived/rodando-sinred-light-1600.webp?url';
+import phoneDark800 from '@/assets/derived/rodando-telefono-dark-800.webp?url';
+import phoneDark1600 from '@/assets/derived/rodando-telefono-dark-1600.webp?url';
+import phoneLight800 from '@/assets/derived/rodando-telefono-light-800.webp?url';
+import phoneLight1600 from '@/assets/derived/rodando-telefono-light-1600.webp?url';
+import trafDark800 from '@/assets/derived/rodando-trafico-dark-800.webp?url';
+import trafDark1600 from '@/assets/derived/rodando-trafico-dark-1600.webp?url';
+import trafLight800 from '@/assets/derived/rodando-trafico-light-800.webp?url';
+import trafLight1600 from '@/assets/derived/rodando-trafico-light-1600.webp?url';
+import voiceDark800 from '@/assets/derived/rodando-voz-dark-800.webp?url';
+import voiceDark1600 from '@/assets/derived/rodando-voz-dark-1600.webp?url';
+import voiceLight800 from '@/assets/derived/rodando-voz-light-800.webp?url';
+import voiceLight1600 from '@/assets/derived/rodando-voz-light-1600.webp?url';
+import MeridianAction from '@/components/MeridianAction.astro';
+import FeatureTabs, {
+  type FeatureFrame,
+  type FeaturePlanRow,
+  type FeatureTabItem,
+} from '@/components/sections/home/FeatureTabs.astro';
+import type { Locale } from '@/lib/i18n';
+import type { HomeRodandoMessages } from '@/lib/i18n/messages';
+import { capOf, type LimitKey, PLANES, type Plan, printLimit } from '@/lib/planes';
+
+/**
+ * «Rodando» — the live view of the shoot's day (#341), on `/` and `/en`, right
+ * after «Antes de despegar»: that one is what the studio checks BEFORE take-off,
+ * this one is the screen of the day itself.
+ *
+ * ## In trials, by invitation, and said so
+ *
+ * The view is in every plan and its door is a per-ACCOUNT switch the owner turns
+ * on from the panel (`user_features`, migration 0149). Announcing it without
+ * saying that would be the CTA to a closed door DESIGN.md forbids, so the badge
+ * says it and the access block says how to ask: Support for a studio that
+ * exists, the waiting list (the site's signup door, `lib/alta.ts`) for one that
+ * does not, and the contact address. No form of its own — there is nothing to
+ * collect that those three do not already collect.
+ *
+ * ## The tabs are `FeatureTabs.astro`, the same as «Antes de despegar»
+ *
+ * Seven REAL screens of `/studio/rodajes/[id]/rodando`, captured with headless
+ * Chrome over CDP at 2x from its DEVELOPMENT fixture (`?fixture=` and `?voz=`,
+ * `src/fixtures/rodando-sample.json`): sample data, said under the section. The
+ * phone tab is two phone screens side by side on the theme's `--muted`. Nothing
+ * 3D anywhere — the live view is 2D on every size by decision.
+ *
+ * ## What the plan rows say, and where their numbers come from
+ *
+ * Rodando itself is «every plan». The two things a plan sizes inside it are the
+ * premium voice's minutes and the assistant's queries «Preguntar» spends, and
+ * both are the cells of `planes.ts` (mirror of `entitlements.py`, tied by
+ * `test_plan_limits_web.py`) — never a number written here.
+ *
+ * ## No numeral
+ *
+ * Same as «Antes de despegar»: a numeral here would renumber the page's column.
+ */
+interface Props {
+  copy: HomeRodandoMessages;
+  locale: Locale;
+  ctaAlta: { label: string; href: string };
+  supportHref: string;
+  pricingHref: string;
+  contactEmail: string;
+}
+
+const { copy, locale, ctaAlta, supportHref, pricingHref, contactEmail } = Astro.props;
+
+const lowest = PLANES[0]?.key;
+const every: FeaturePlanRow = { label: copy.plans.rodando, pill: copy.plans.allPlans, paid: false };
+
+/** A plan's monthly allowance in a column, as «15 min al mes»; «—» stays the table's form. */
+const allowance = (plan: Plan, key: LimitKey, unit: string): string => {
+  const n = capOf(plan, key);
+  return n === null ? printLimit(plan.limits[key], locale) : `${n} ${unit}`;
+};
+
+/** One row per plan for a monthly allowance, the plan's name untranslated. */
+const perPlan = (key: LimitKey, unit: string, none: string): FeaturePlanRow[] =>
+  PLANES.map((plan) => ({
+    label: plan.name,
+    pill: capOf(plan, key) === 0 ? none : allowance(plan, key, unit),
+    paid: plan.key !== lowest && capOf(plan, key) !== 0,
+  }));
+
+/** The first rung with premium minutes: «Desde Piloto». */
+const firstWithVoice = PLANES.find((plan) => (capOf(plan, 'premium_voice') ?? 1) > 0);
+
+const voiceRows: FeaturePlanRow[] = [
+  every,
+  { label: copy.plans.systemVoice, pill: copy.plans.allPlans, paid: false },
+  ...(firstWithVoice
+    ? [
+        {
+          label: copy.plans.premiumVoice,
+          pill: `${copy.plans.fromPlan} ${firstWithVoice.name}`,
+          paid: true,
+        },
+      ]
+    : []),
+];
+
+const frame = (light: [string, string], dark: [string, string]): FeatureFrame => ({
+  light: { small: light[0], large: light[1] },
+  dark: { small: dark[0], large: dark[1] },
+});
+
+const ITEMS: {
+  key: keyof HomeRodandoMessages['items'];
+  plans: FeaturePlanRow[];
+  frame: FeatureFrame;
+}[] = [
+  {
+    key: 'command',
+    plans: [every],
+    frame: frame([cmdLight800, cmdLight1600], [cmdDark800, cmdDark1600]),
+  },
+  {
+    key: 'traffic',
+    plans: [every],
+    frame: frame([trafLight800, trafLight1600], [trafDark800, trafDark1600]),
+  },
+  {
+    key: 'voice',
+    plans: voiceRows,
+    frame: frame([briefLight800, briefLight1600], [briefDark800, briefDark1600]),
+  },
+  {
+    key: 'ask',
+    plans: [
+      { label: copy.plans.ask, pill: copy.plans.allPlans, paid: false },
+      ...perPlan('agent', copy.plans.queriesPerMonth, copy.plans.allPlans),
+    ],
+    frame: frame([askLight800, askLight1600], [askDark800, askDark1600]),
+  },
+  {
+    key: 'premium',
+    plans: [
+      { label: copy.plans.systemVoice, pill: copy.plans.allPlans, paid: false },
+      ...perPlan('premium_voice', copy.plans.minutesPerMonth, copy.plans.systemVoiceOnly),
+    ],
+    frame: frame([voiceLight800, voiceLight1600], [voiceDark800, voiceDark1600]),
+  },
+  {
+    key: 'offline',
+    plans: [every],
+    frame: frame([offLight800, offLight1600], [offDark800, offDark1600]),
+  },
+  {
+    key: 'phone',
+    plans: [every],
+    frame: frame([phoneLight800, phoneLight1600], [phoneDark800, phoneDark1600]),
+  },
+];
+
+const items: FeatureTabItem[] = ITEMS.map((item) => ({
+  key: item.key,
+  ...copy.items[item.key],
+  badge: '',
+  plans: item.plans,
+  frame: item.frame,
+}));
+---
+
+<section id="rodando" class="border-border border-t">
+  <div class="container section-padding">
+    {/* Heading and the access block share ONE grid (owner, 2026-10-01: a block
+        belongs to a grid or fills its container). Stacked below `lg`, where the
+        access block fills the column and its two actions the width. */}
+    <div class="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:items-start lg:gap-12">
+      <div class="min-w-0">
+        <p class="text-meta text-muted-foreground">{copy.kicker}</p>
+        <h2 class="font-display mt-4 flex flex-wrap items-baseline gap-x-4 gap-y-3 text-4xl leading-[0.95] tracking-tight md:text-6xl">
+          <span>{copy.heading}</span>
+          <span class="text-meta-xs text-foreground border-foreground self-center rounded-full border px-3 py-1 font-normal tracking-widest">
+            {copy.badge}
+          </span>
+        </h2>
+        <p class="text-muted-foreground mt-6 text-base leading-relaxed text-pretty md:text-lg">
+          {copy.lead}
+        </p>
+      </div>
+
+      <aside
+        class="border-border bg-card min-w-0 rounded-lg border p-5"
+        aria-labelledby="rodando-access-title"
+      >
+        <p class="text-meta text-muted-foreground">{copy.badge}</p>
+        <h3 id="rodando-access-title" class="font-display mt-3 text-xl tracking-tight">
+          {copy.accessTitle}
+        </h3>
+        <p class="text-muted-foreground mt-2 text-sm leading-relaxed">{copy.accessBody}</p>
+        <div class="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:grid-cols-1">
+          <MeridianAction href={ctaAlta.href} wide="always">
+            {ctaAlta.label}
+          </MeridianAction>
+          <MeridianAction href={supportHref} variant="secondary" wide="always">
+            {copy.supportCta}
+            <span aria-hidden="true"> →</span>
+          </MeridianAction>
+        </div>
+        <p class="text-muted-foreground mt-4 text-sm leading-relaxed break-words">
+          {copy.accessEmailBefore}{' '}
+          <a href={`mailto:${contactEmail}`} class="text-foreground underline underline-offset-4">
+            {contactEmail}
+          </a>
+        </p>
+      </aside>
+    </div>
+
+    <FeatureTabs
+      id="rodando"
+      tabsLabel={copy.tabsLabel}
+      labels={{
+        does: copy.doesLabel,
+        doesNot: copy.doesNotLabel,
+        plans: copy.plansLabel,
+        sources: copy.sourcesLabel,
+      }}
+      items={items}
+    />
+
+    <p class="text-muted-foreground mt-4 text-xs leading-relaxed">{copy.capturesNote}</p>
+
+    <div class="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+      <MeridianAction href={pricingHref} variant="secondary" wide="phone">
+        {copy.pricingCta}
+        <span aria-hidden="true"> →</span>
+      </MeridianAction>
+    </div>
+  </div>
+</section>

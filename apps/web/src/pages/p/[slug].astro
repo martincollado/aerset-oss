@@ -1,0 +1,247 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Kicker from '@/components/Kicker.astro';
+import PieceThumb from '@/components/PieceThumb.astro';
+import Portfolio from '@/layouts/Portfolio.astro';
+import { api, type PublicProfile, pieceThumbnail } from '@/lib/api';
+import { canonicalTenantUrl, customDomainOf } from '@/lib/hosts';
+
+/**
+ * A tenant's public portfolio. Unauthenticated: the API resolves the tenant by
+ * slug and returns 404 when it does not exist or has not enabled the public page.
+ */
+
+const { slug } = Astro.params;
+
+// A request arriving on a tenant's own domain is rewritten here by the
+// middleware with the `_domain` sentinel; the tenant is then resolved by the
+// domain instead of by the slug in the URL.
+//
+// The domain comes from the HOST and not from `Astro.locals`, because the
+// `local` the middleware writes does not survive its own rewrite — see
+// `customDomainOf`, with the measurement.
+const customDomain = customDomainOf(Astro.url);
+const query =
+  slug === '_domain' && customDomain
+    ? `domain=${encodeURIComponent(customDomain)}`
+    : `slug=${encodeURIComponent(slug ?? '')}`;
+
+let profile: PublicProfile | null = null;
+try {
+  profile = await api.get<PublicProfile>(`/v1/public/portfolio?${query}`);
+} catch {
+  profile = null;
+}
+
+if (!profile) Astro.response.status = 404;
+
+// The address that was asked for is no longer this studio's: it released it on
+// changing its name and the API still resolves it (issue #101). It redirects to
+// today's one instead of serving the portfolio here, because otherwise there
+// would be two addresses serving the same thing and neither would be the good
+// one — and what gets shared afterwards is the one that showed in the bar.
+//
+// **302 and not 301, and it is the decision.** A permanent one stays in the
+// browser cache for life, so the day that studio RECLAIMS its previous name
+// —which it can, it is the way out of having got it wrong— whoever visited it
+// would keep being thrown out to an address that no longer exists, and nobody
+// fixes that from the server. The redirect describes the state of a row that
+// can be deleted, so it cannot announce itself as eternal.
+if (profile && slug !== '_domain' && profile.slug !== slug) {
+  return Astro.redirect(canonicalTenantUrl(Astro.url, profile.slug), 302);
+}
+
+// bio_md is markdown, but there is no renderer on the public path yet: split it
+// into paragraphs and print it as text. Never inject it as HTML.
+const bioParagraphs = (profile?.bio_md ?? '').split(/\n{2,}/).filter((p) => p.trim().length > 0);
+const pieces = profile?.pieces ?? [];
+
+// Section numerals are COUNTED, they are not written by hand. They were fixed
+// at 01/02/03 and the sections are conditional, so a tenant with no biography
+// —the normal case just signed up— saw the count jump from `// 01` to
+// `// 03`. The numeral is the system's most recognisable habit (DESIGN.md); one
+// that skips a number stops reading as an index.
+const hasStudio = bioParagraphs.length > 0;
+const hasContact = Boolean(profile?.contact_email || profile?.location_label);
+const studioNumeral = '02';
+const contactNumeral = hasStudio ? '03' : '02';
+
+// The PUBLIC address of this page, which is almost never the one the server
+// sees: the middleware already rewrote `/` to `/p/<slug>` or to `/p/_domain`,
+// so composing it with `Astro.url.pathname` published the internal sentinel as
+// the canonical one (issue #165, finding 1) or a third address on the subdomain
+// (finding 8). It is composed also when there is NO profile —with the slug that
+// was asked for— so the 404 is not the gap the `_domain` escapes through.
+const canonicalUrl = canonicalTenantUrl(Astro.url, profile?.slug ?? slug ?? '');
+
+// The card when sharing: the first thumbnail the tenant itself publishes.
+// Never ours — see the comment in `SocialMeta`.
+const ogPortada = pieces.map((p) => pieceThumbnail(p)).find(Boolean) ?? null;
+---
+
+{
+  profile === null ? (
+    <Portfolio
+      title="Portfolio no disponible · Aerset"
+      description="Esta página de portfolio no existe o no está publicada."
+      canonical={canonicalUrl}
+    >
+      <section class="mx-auto max-w-[1200px] px-6 py-32">
+        <Kicker n="404" label="No encontrado" />
+        <h1 class="mt-4 text-3xl tracking-tight md:text-4xl">PORTFOLIO NO DISPONIBLE</h1>
+        <p class="mt-6 max-w-[52ch] text-muted-foreground">
+          Esta página no existe o su portfolio público no está activado.
+        </p>
+        <a
+          href="/"
+          class="mt-10 inline-block border border-border px-4 py-[9px] font-mono text-sm uppercase text-muted-foreground transition-colors duration-[120ms] hover:border-foreground hover:text-foreground"
+        >
+          IR A Aerset
+        </a>
+      </section>
+    </Portfolio>
+  ) : (
+    <Portfolio
+      title={`${profile.name} — Portfolio`}
+      description={profile.headline ?? `Portfolio audiovisual de ${profile.name}.`}
+      tenantName={profile.name}
+      tenantSlug={profile.slug}
+      ogImage={ogPortada}
+      canonical={canonicalUrl}
+    >
+      <section class="border-b border-border">
+        <div class="mx-auto max-w-[1200px] px-6 py-20 md:py-28">
+          {profile.location_label && <Kicker n="00" label={profile.location_label} />}
+          <h1 class="mt-6 max-w-[16ch] text-4xl tracking-tight md:text-5xl">{profile.name}</h1>
+          {profile.headline && (
+            <p class="mt-8 max-w-[56ch] text-lg text-muted-foreground">{profile.headline}</p>
+          )}
+          {profile.contact_email && (
+            <a href={`mailto:${profile.contact_email}`} class="btn-primary mt-10 inline-block">
+              CONTACTAR
+            </a>
+          )}
+        </div>
+      </section>
+
+      <section class="border-b border-border">
+        <div class="mx-auto max-w-[1200px] px-6 py-16">
+          <Kicker n="01" label="Trabajos" />
+          {pieces.length === 0 ? (
+            /* `/70` over the background gave 2,71:1 in light — measured — and
+               this text is ALL there is on screen when the portfolio is empty.
+               Without the alpha it is 4,74:1, which does pass WCAG AA's 4,5:1. */
+            <p class="mt-8 border border-border p-8 font-mono text-sm uppercase text-muted-foreground">
+              Todavía no hay piezas publicadas
+            </p>
+          ) : (
+            // The work is the argument: on a phone the frame gives up less of
+            // the width to padding (p-4) than it did at p-6.
+            //
+            // The rules are drawn by the CELLS and not by the container
+            // background. With `gap-px bg-border` behind, every gap not filled
+            // by a card was painted grey: with a single piece that was TWO
+            // THIRDS of the section in grey, and a single piece is how any real
+            // portfolio starts. The wrapper with `overflow-hidden` clips the
+            // leftover rule on the outer edge, which is what `gap-px` gave in
+            // exchange.
+            <div class="mt-8 overflow-hidden">
+              <div class="-mr-px -mb-px grid md:grid-cols-2 lg:grid-cols-3">
+                {pieces.map((piece) => (
+                  <a
+                    href={`/p/${profile.slug}/${piece.slug}`}
+                    class="group border-r border-b border-border bg-background p-4 last:border-r-0 sm:p-6"
+                  >
+                    <PieceThumb piece={piece} />
+                    <div class="mt-4 flex items-baseline justify-between gap-4">
+                      <h2 class="text-base transition-colors duration-[120ms] group-hover:text-foreground underline underline-offset-4">
+                        {piece.title}
+                      </h2>
+                      <span class="shrink-0 font-mono text-xs uppercase text-muted-foreground">
+                        {piece.video_provider}
+                      </span>
+                    </div>
+                    {/* The client, when the tenant has said twice that it can
+                        be named (its record and this project). In `text-meta`
+                        and above the summary: it is a datum, not prose, and
+                        whoever hires looks first at who you worked for. */}
+                    {piece.client_name && (
+                      <p class="mt-2 text-meta-xs text-muted-foreground">
+                        Para {piece.client_name}
+                      </p>
+                    )}
+                    {piece.summary && (
+                      <p class="mt-2 line-clamp-2 text-sm text-muted-foreground">{piece.summary}</p>
+                    )}
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {hasStudio && (
+        <section class="border-b border-border">
+          <div class="mx-auto max-w-[1200px] px-6 py-16">
+            <Kicker n={studioNumeral} label="Estudio" />
+            <div class="mt-6 max-w-[68ch] space-y-4">
+              {bioParagraphs.map((paragraph) => (
+                <p class="text-muted-foreground">{paragraph}</p>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Only rendered when there is something to contact. A page whose job is
+          getting its owner hired must never dedicate a section to announcing
+          that there is no way to reach them. */}
+      {hasContact && (
+        <section>
+          <div class="mx-auto max-w-[1200px] px-6 py-16">
+            <Kicker n={contactNumeral} label="Contacto" />
+            {/* Same rule on the cell as on the piece grid: both data are
+                optional, so with only one of them the container's `bg-border`
+                painted half the section grey. And the padding is symmetric —
+                `py-6 pr-6` left the two cards misaligned as soon as the phone
+                stacks them into one column. `last:border-r-0` removes the rule
+                that would hang loose when there is only one of the two data:
+                on the last cell, either the container border clips it, or it
+                separates nothing. */}
+            <div class="mt-6 overflow-hidden">
+              <div class="-mr-px grid md:grid-cols-2">
+                {profile.contact_email && (
+                  <div class="border-r border-border bg-background py-6 pr-6 last:border-r-0 md:pr-8">
+                    <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                      CORREO
+                    </p>
+                    <a
+                      href={`mailto:${profile.contact_email}`}
+                      class="mt-3 block break-all text-lg transition-colors duration-[120ms] hover:text-foreground underline underline-offset-4"
+                    >
+                      {profile.contact_email}
+                    </a>
+                  </div>
+                )}
+                {profile.location_label && (
+                  <div
+                    class:list={[
+                      'border-r border-border bg-background py-6 last:border-r-0',
+                      profile.contact_email ? 'md:pl-8 md:pr-8' : 'pr-6 md:pr-8',
+                    ]}
+                  >
+                    <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                      BASE
+                    </p>
+                    <p class="mt-3 text-lg text-muted-foreground">{profile.location_label}</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+    </Portfolio>
+  )
+}

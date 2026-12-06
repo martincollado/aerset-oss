@@ -1,0 +1,157 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { DEFAULT_LOCALE, isLocale, type Locale } from '@/lib/i18n';
+import { chromeFor } from '@/lib/i18n/messages';
+import { verBorradores } from '@/lib/sanity';
+
+/**
+ * The card seen when a link is shared, in one single place.
+ *
+ * It exists because the `<head>` is spread over THREE layouts —`Base` (studio and
+ * portfolios), `Marketing` (the public web) and `Access` (login and sign-up)—,
+ * and the first version of this copied the same block of ten tags into all
+ * three. Copied three times is three places to forget `og:url` the day a fourth
+ * layout is added, and it was already missing from all three at once.
+ *
+ * `image={null}` removes it entirely: the tenants' portfolios do not carry the
+ * platform's card. That page is the client's shop window, and hanging our brand
+ * on it when it is shared would be selling Aerset in their place. Same
+ * reasoning as the optional `analytics` of `Base`.
+ *
+ * **`siteName` is the other half of that decision, and it was missing.**
+ * `og:site_name` was written «Aerset» with no way to change it, so a
+ * `/p/<slug>` pasted into WhatsApp or LinkedIn still announced our brand above
+ * the tenant's name — exactly what removing the image was meant to avoid, in the
+ * one tag that exists to name the site's owner. By default it is still Aerset:
+ * the product site and the studio ARE ours.
+ */
+interface Props {
+  title: string;
+  description?: string;
+  /** Absolute site path or full URL, or `null` to announce no card at all. */
+  image?: string | null;
+  imageAlt?: string;
+  /** Who publishes this page. A portfolio passes the tenant's name. */
+  siteName?: string;
+  /**
+   * The address this page is served at, when it is NOT the browser's.
+   *
+   * It exists because of the portfolios: the middleware rewrites `/` to
+   * `/p/<slug>` —and to `/p/_domain` on a custom domain— so `Astro.url.pathname`
+   * is no longer the path somebody asked for, and the canonical came out
+   * announcing the internal sentinel (`http://agencia.localhost/p/_domain`) or a
+   * third address nobody serves (`http://aerset.lowlevel.now/p/aerset`). See
+   * issue #165, findings 1 and 8. What knows the address it is served at is the
+   * PAGE, not this tag: `canonicalTenantUrl` composes it and passes it here.
+   */
+  canonical?: string;
+  /**
+   * This page is NOT indexed, and it is still public and linkable.
+   *
+   * It is not the same as the canonical beside it and they do not substitute for
+   * each other: a canonical says «this is a copy of that one, index that one»,
+   * and that is only true when the two pages say the same thing. This says «this
+   * page exists for one concrete reader and not for a search engine», which is
+   * another claim and the only one that holds about a page that copies none.
+   *
+   * `noindex, follow` and never `nofollow`: the page is still read, still linked
+   * and its links still count. The only thing asked for is that it does not
+   * appear in results.
+   */
+  noindex?: boolean;
+  /**
+   * The language THIS page is written in, for the two tags of the card that
+   * speak a language: the default `imageAlt` and `og:locale`.
+   *
+   * A `string` and not a `Locale` because it is what the layouts hold (`lang`
+   * is a string on purpose); an unknown value falls back to the default locale,
+   * the direction `language.resolve` fails in on the Python side.
+   */
+  locale?: string;
+}
+
+const {
+  title,
+  description,
+  image = '/og.jpg',
+  imageAlt: imageAltProp,
+  siteName = 'Aerset',
+  canonical: canonicalProp,
+  noindex = false,
+  locale: localeProp,
+} = Astro.props;
+
+// The card's alt text is OUR sentence about OUR image, so it follows the page's
+// language like the title beside it. It used to be a Spanish literal in the
+// default of the prop, and every English page announced its card in Spanish
+// (measured as `og:image:alt` on the 13 English pages and the 38 studio screens).
+const locale: Locale = localeProp && isLocale(localeProp) ? localeProp : DEFAULT_LOCALE;
+const imageAlt = imageAltProp ?? chromeFor(locale).socialCardAlt;
+// `og:locale` is the Open Graph spelling (`es_ES`), not the BCP 47 tag. English
+// is the British one, the house spelling of `en.ts`.
+const OG_LOCALE: Record<Locale, string> = { es: 'es_ES', en: 'en_GB' };
+
+// ONE single `robots` tag, decided here. Two —the one from the environment with
+// drafts and the page's— are two directives for the same thing, and which one
+// wins is decided by each crawler. The environment rules: there what is not
+// indexed is the WHOLE site, so the crawling is cut off too.
+const robots = verBorradores ? 'noindex, nofollow' : noindex ? 'noindex, follow' : null;
+
+// Absolute URL: crawlers do not resolve relative paths. `Astro.url.origin` is
+// reliable behind the proxy because `allowedDomains` in astro.config already
+// corrects the scheme — without that it would come out `http://` in production
+// and some platforms discard the image for that alone.
+const imageUrl = image ? new URL(image, Astro.url.origin).href : null;
+
+// The canonical is built from the PATHNAME and not from `Astro.url.href`: that
+// way `?utm_source=...` and `#seccion` do not generate a different card per
+// shared link, which is how one page ends up counting as five. `canonicalProp`
+// wins when it exists, and the request's pathname is not looked at: on rewritten
+// pages that path is the INTERNAL one. It still goes through `URL` so a relative
+// path comes out absolute, which is the only thing crawlers read.
+const canonical = new URL(canonicalProp ?? Astro.url.pathname, Astro.url.origin).href;
+---
+
+{/* **A deployment that can show drafts is not indexed, and the condition is the
+    SAME constant that decides whether they are shown** (#71). It is not a
+    «test environment» tag: `verBorradores` comes from `SANITY_TOKEN`, so this
+    cannot be switched on in production —there is no token there, and the day
+    there were one this line would be the least of the problems— and it cannot
+    stay off where drafts ARE shown, which is the only direction that matters.
+
+    It goes on the WHOLE site and not only on `/blog`, because the environment
+    that shows drafts reads the same dataset and the same database as production:
+    indexing it would publish a whole copy of the site under another domain, with
+    seven unpublished articles inside. Measured on 2026-08-12: today stg resolves
+    to no public address (`lowlevel.now` → 192.0.2.83), so no crawler gets there
+    — and that is exactly why this is free: it costs one tag and stops depending
+    on the DNS still being private tomorrow. */}
+{robots && <meta name="robots" content={robots} />}
+<link rel="canonical" href={canonical} />
+{description && <meta name="description" content={description} />}
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content={siteName} />
+<meta property="og:locale" content={OG_LOCALE[locale]} />
+<meta property="og:url" content={canonical} />
+<meta property="og:title" content={title} />
+{description && <meta property="og:description" content={description} />}
+{
+  imageUrl && (
+    <>
+      <meta property="og:image" content={imageUrl} />
+      {/* The dimensions are only declared for OUR image, which we measured. A
+          tenant's thumbnail is 1280×720 or whatever they uploaded, and announcing
+          1200×630 over it makes the platform reserve a box that does not fit.
+          Without the tags, the crawler measures the file. */}
+      {image === '/og.jpg' && (
+        <>
+          <meta property="og:image:width" content="1200" />
+          <meta property="og:image:height" content="630" />
+        </>
+      )}
+      <meta property="og:image:alt" content={imageAlt} />
+      <meta name="twitter:card" content="summary_large_image" />
+      <meta name="twitter:image" content={imageUrl} />
+    </>
+  )
+}

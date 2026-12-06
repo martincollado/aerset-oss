@@ -1,0 +1,118 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * The labels of one flight, in its row (issue **#245**, wave 58).
+ *
+ * ## Two kinds of chip, and only one of them can be deleted
+ *
+ * The automatic ones are READINGS — the record said the speed was high, the sun
+ * was down, the aircraft came home on the battery, the flight happened in this
+ * region — and they are painted in the discreet style the meta labels of this
+ * screen already use: a dotted outline, muted, no `×`. The manual ones are
+ * somebody's word and carry the field that edits them. Told apart by
+ * `components/flights/tags.ts` and never by their text, because their text cannot
+ * tell them apart.
+ *
+ * **A chip is also a LINK into the filter.** The label a pilot notices is the
+ * label they want to see the rest of, and a chip that is only decoration makes
+ * them go back up to the bar and find it again.
+ *
+ * ## The editor is a `<details>` and a real form
+ *
+ * Server-rendered, opens with no JavaScript, and its `submit` is a plain POST to
+ * `/studio/vuelos` that redirects back to this exact address — filter, order and
+ * all. `index.astro`'s script then enhances that same form so the save lands
+ * without a reload (`feedback_responsive_ux`); with the script off, the form is
+ * still the whole feature rather than a dead control.
+ *
+ * It is NOT an island. One React root per row is one bundle boot per row on a
+ * screen that can hold ten years of flights, and what this needs — one `fetch`
+ * and one list of chips repainted — is not worth a component tree.
+ */
+import type { FlightTagsMessages } from '@/lib/i18n/messages';
+import { manualTagsText, splitTags, type Tag, label as tagWord } from './tags';
+
+interface Props {
+  id: string;
+  tags: Tag[] | undefined;
+  copy: FlightTagsMessages;
+  /** Where the no-JavaScript POST comes back to: this screen with its filter and
+   *  its order still on. A save that dropped them would look like the filter
+   *  cleared itself. */
+  back: string;
+  /** The address that shows only that label. Composed by the page, which is the
+   *  one that knows what else is in the query. */
+  filterHref: (tag: string) => string;
+}
+
+const { id, tags, copy, back, filterHref } = Astro.props;
+const split = splitTags(tags);
+const field = `flight-tags-${id}`;
+---
+
+<div data-tags-cell={id}>
+  {/* The chips. `data-tags-list` is what the script repaints after a save; the
+      server-rendered content is the same markup, so the two cannot look
+      different. */}
+  <div data-tags-list class="flex flex-wrap items-center gap-1">
+    {
+      split.automatic.map((tag) => (
+        <a
+          href={filterHref(tag)}
+          class="border border-dashed border-border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground"
+        >
+          {tagWord(copy.auto, copy.region, tag)}
+        </a>
+      ))
+    }
+    {
+      split.manual.map((tag) => (
+        <a
+          href={filterHref(tag)}
+          class="border border-border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-foreground"
+        >
+          {tag}
+        </a>
+      ))
+    }
+  </div>
+
+  <details class="mt-1">
+    <summary class="cursor-pointer font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
+      {copy.editLabel}
+    </summary>
+    {/* The three words the enhanced save says travel as DATA on the form.
+        `index.astro`'s script is a `<script>` and cannot read the catalogue —
+        importing `i18n/messages` there would drag both languages' copy into the
+        browser bundle — and writing them inline in it would be a second copy of a
+        sentence, which `test_i18n_skeleton.py` refuses. Same mechanism as the copy
+        an island takes as a property. */}
+    <form
+      method="POST"
+      data-tags-form={id}
+      data-saving-label={copy.saving}
+      data-saved-label={copy.saved}
+      data-failed-label={copy.failed}
+      class="mt-2 space-y-2"
+    >
+      <input type="hidden" name="intent" value="tags" />
+      <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="back" value={back} />
+      <label for={field} class="text-meta text-muted-foreground">{copy.fieldLabel}</label>
+      <input
+        id={field}
+        name="tags"
+        type="text"
+        value={manualTagsText(split.manual)}
+        autocomplete="off"
+      />
+      <p class="text-xs text-muted-foreground">{copy.fieldHelp}</p>
+      {split.manual.length === 0 && <p class="text-xs text-muted-foreground">{copy.none}</p>}
+      <button type="submit" class="btn-row" data-tags-save>{copy.save}</button>
+      {/* What happened, said out loud. `aria-live` because after an enhanced
+          save nothing else on the row moves, and a change nobody is told about
+          is a change a screen reader never hears. */}
+      <p data-tags-status aria-live="polite" class="text-xs text-muted-foreground"></p>
+    </form>
+  </details>
+</div>

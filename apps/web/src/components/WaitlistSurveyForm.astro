@@ -1,0 +1,158 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * The Van Westendorp survey on the waitlist confirmation page. Issue #176.
+ *
+ * Optional, once, and the "you are in" never depends on it: this block renders
+ * BELOW the confirmation copy, and skipping it costs nothing — there is no
+ * required, no nag, and the page is already terminal without it.
+ *
+ * ## The questions are the exact copy of the issue, and a test pins them
+ *
+ * What somebody answered is defined by the question they read, so the four
+ * price questions and the three segment questions are the strings written in
+ * issue #176, verbatim. `packages/shared-domain/tests/test_waitlist_survey.py`
+ * reads THIS file and crosses the copy and the option values against
+ * `aerset_domain/waitlist_survey.py` — the same discipline as
+ * `test_plan_limits_web.py`, because the option values also have to match the
+ * CHECK constraints of migration 0073.
+ *
+ * ## No `type="number"`, no `required` — the repo rule, again
+ *
+ * Native constraint validation blocks the WHOLE form silently, so prices are
+ * `type="text"` + `inputmode="decimal"` and people can type `12,50` with a
+ * comma — the server parses both separators and rejects what it cannot read,
+ * out loud, naming the question (the `num()` comma trap from DESIGN.md).
+ * Incoherent numbers are NOT rejected: they are stored with a mark, because
+ * opinion validation never blocks in this repo.
+ *
+ * ## The labels undo the meta register
+ *
+ * `global.css` styles bare `<label>` mono-uppercase, which is right for a
+ * two-word field label and unreadable for a full question. Same fix as the
+ * consent checkbox on `/lista-de-espera`.
+ */
+interface Props {
+  token: string;
+  values?: Record<string, string>;
+  error?: string | null;
+}
+const { token, values = {}, error = null } = Astro.props;
+
+/** One short sentence describing what is being priced, printed above. */
+const DESCRIPCION =
+  'Aerset organiza los rodajes con dron de tu estudio: permisos y plazos, equipo, libro de vuelo y los papeles listos para AESA.';
+
+/** The four price questions, exactly as issue #176 writes them. */
+const PRICE: Array<[string, string]> = [
+  ['price_too_expensive', '¿A qué precio te parecería tan caro que ni lo considerarías?'],
+  ['price_expensive', '¿A qué precio te parecería caro, pero lo pagarías si cumple?'],
+  ['price_bargain', '¿A qué precio te parecería una ganga?'],
+  ['price_too_cheap', '¿A qué precio sería tan barato que dudarías de que sea serio?'],
+];
+
+/** The three segment questions with their closed vocabularies. */
+const SEGMENTO: Array<[string, string, Array<[string, string]>]> = [
+  [
+    'bills_with_drone',
+    '¿Facturas con el dron?',
+    [
+      ['habitual', 'Sí, habitualmente'],
+      ['a_veces', 'A veces'],
+      ['no', 'No'],
+    ],
+  ],
+  [
+    'crew_mode',
+    '¿Vuelas solo o en equipo?',
+    [
+      ['solo', 'Solo'],
+      ['equipo', 'En equipo'],
+    ],
+  ],
+  [
+    'jobs_per_month',
+    '¿Cuántos trabajos al mes?',
+    [
+      ['0', '0'],
+      ['1_2', '1–2'],
+      ['3_8', '3–8'],
+      ['mas', 'Más de 8'],
+    ],
+  ],
+];
+---
+
+<div class="mt-14 border-t border-border pt-6">
+  <p class="text-meta text-muted-foreground">
+    <span>// </span>02 · Una pregunta de precio
+  </p>
+  <p class="mt-4 max-w-[56ch] text-sm leading-relaxed text-muted-foreground">
+    Si te sobra un minuto, ayúdanos a ponerle un precio justo. Es
+    <strong class="font-medium text-foreground"> opcional</strong>: ya estás en la lista,
+    contestes o no, y solo se puede contestar una vez.
+  </p>
+  <p class="mt-3 max-w-[56ch] text-sm leading-relaxed text-muted-foreground">
+    {DESCRIPCION} Piensa en lo que pagaría tu estudio <strong class="font-medium text-foreground">al mes</strong>.
+  </p>
+
+  <form method="POST" class="mt-8 max-w-[34rem]">
+    <input type="hidden" name="action" value="encuesta" />
+    <input type="hidden" name="token" value={token} />
+
+    {
+      error && (
+        <p
+          role="alert"
+          class="mb-6 border-l-2 border-destructive pl-4 text-sm leading-relaxed text-destructive"
+        >
+          {error}
+        </p>
+      )
+    }
+
+    {
+      PRICE.map(([name, pregunta]) => (
+        <label class="mt-5 flex flex-col gap-2 first:mt-0">
+          <span class="font-sans text-sm leading-relaxed tracking-normal normal-case text-foreground">
+            {pregunta}
+          </span>
+          <span class="flex items-center gap-3">
+            <input
+              type="text"
+              name={name}
+              value={values[name] ?? ''}
+              inputmode="decimal"
+              maxlength="20"
+              placeholder="15"
+              class="max-w-[8rem]"
+            />
+            <span class="text-meta text-muted-foreground">€ / mes</span>
+          </span>
+        </label>
+      ))
+    }
+
+    {
+      SEGMENTO.map(([name, pregunta, opciones]) => (
+        <label class="mt-5 flex flex-col gap-2">
+          <span class="font-sans text-sm leading-relaxed tracking-normal normal-case text-foreground">
+            {pregunta}
+          </span>
+          <select name={name} class="max-w-[16rem]">
+            <option value="" selected={!values[name]}>
+              Elige una opción
+            </option>
+            {opciones.map(([valor, etiqueta]) => (
+              <option value={valor} selected={values[name] === valor}>
+                {etiqueta}
+              </option>
+            ))}
+          </select>
+        </label>
+      ))
+    }
+
+    <button type="submit" class="btn-line mt-8">Enviar mi respuesta</button>
+  </form>
+</div>

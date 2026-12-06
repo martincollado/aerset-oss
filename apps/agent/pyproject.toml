@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[project]
+name = "aerset-agent"
+version = "0.1.0"
+description = "Aerset's assistant as its own service: the turn, the nine tools and the briefing"
+requires-python = ">=3.15"
+# Every ceiling is the next major above what resolves today, which is the rule
+# `test_dependency_licences.py::test_every_direct_dependency_has_a_ceiling`
+# enforces over every `pyproject.toml` in `PYPROJECTS` — and this file is IN that
+# tuple, added with it. An open `>=` is how `pymupdf-layout` walked in (issue
+# #138): nobody chose it, a resolution did.
+dependencies = [
+    # The engine (ADR-057, wave 89). `-slim` and not `pydantic-ai`: the umbrella
+    # package pulls every provider's SDK at once, and this service talks to one.
+    #
+    # **The `[google]` extra is what brings `google-genai`, and the owner accepted
+    # it explicitly on 2026-09-17** (§0 of `docs/decisiones/agente-pydantic-ai-dossier.md`):
+    # «no me importa tener google-genai si hace falta (…) toda la lógica del agente
+    # en el servicio del agente». So the SDK lives HERE and not in `apps/api`, which
+    # is the whole point of the split — the API keeps `GEMINI_API_KEY` for OCR and
+    # images and stops holding the assistant's provider.
+    #
+    # `~=2.43` is `>=2.43,<3`: the ceiling is the next major, same as everything
+    # below. The 2.x line is where `Agent`, `FunctionToolset` and `ModelResponse`
+    # have the shapes lane 89b writes against.
+    # **Capped below 2.67 since 2026-11-15, on purpose.** 2.67 added
+    # `google-genai<3` to its `[google]` extra (pydantic/pydantic-ai#12700) and
+    # this workspace runs `google-genai` 3 (owner: «quiero la 3.X»); one lock, one
+    # SDK. The two breaks that cap guards against are handled here: the endpoint is
+    # pinned in `aerset_domain.gemini_sdk` (the provider gets OUR client), and the
+    # `SyntaxWarning` only fails suites that run `-W error`, which ours does not.
+    # Lift this when pydantic/pydantic-ai#12732 ships a release that accepts 3.x.
+    "pydantic-ai-slim[google,openai]>=2.43,<2.67",
+    # This service's HTTP client (ADR-057; the owner: «no quiero que convivan httpx
+    # con httpx2, todo httpx2»). It is declared here rather than inherited because
+    # the agent is the FIRST of ours to be born on it — **wave 91 moves the other
+    # eighteen modules and the five remaining `pyproject.toml`**, and until it does
+    # this workspace resolves both. The runtime image therefore needs
+    # `ca-certificates`: httpx2 verifies through truststore, i.e. the system roots,
+    # and the slim image was believed to ship none (false, measured). See the Dockerfile.
+    "httpx2>=2.13,<3",
+    # The ASGI server, same as `apps/api`, `apps/backoffice-api` and `apps/mcp`.
+    # Four HTTP services on two servers would be two sets of flags, two sets of
+    # worker semantics and two places to look when a pod is slow.
+    "granian>=1.7,<3",
+    # The whole web framework of this service, and NOT FastAPI. There is no
+    # validated request model to generate, no OpenAPI to publish and no dependency
+    # injection to resolve: two internal routes the API alone calls, one of them an
+    # SSE generator. `RequestLogMiddleware` is pure ASGI, so what FastAPI would add
+    # here is a schema layer over a contract that is a frozen dataclass already.
+    # `<2` since 2026-09-19: the `<1` ceiling was what kept the whole workspace on
+    # starlette 0.52 while Dependabot opened five alerts against it (two high:
+    # CVE-2026-54283, `request.form()` limits ignored for urlencoded bodies, fixed
+    # in 1.3.1). fastapi 0.141.1 asks `starlette>=0.46.0` with no top, so the
+    # ceiling was ours alone. Measured by running the four Python suites on 1.6.
+    "starlette>=1.3.1,<2",
+    "pydantic>=2.10,<3",
+    "pydantic-settings>=2.7,<3",
+    "structlog>=24.4,<27",
+    # `<2.1`, tighter than a major ON PURPOSE and the one exception to the ceiling
+    # rule above — copied from `packages/shared-domain/pyproject.toml`, which is
+    # where this repository decided it: **2.1 is the release that breaks the
+    # OpenTelemetry spans** (audit #95, ADR-022), so the ceiling has to land below
+    # it and not below 3.0. It matters more here than anywhere else: the spans it
+    # would break are the ones this service exports to LangSmith.
+    #
+    # The `[asyncio]` extra and the same floor as the domain's, so there is ONE
+    # spelling of this range in the workspace rather than two that drift.
+    "sqlalchemy[asyncio]>=2.1,<2.2",
+    # The driver behind that engine. This service opens its OWN connection, as the
+    # `aerset_agent` role (migration 0129), and `db.py` is what sets the RLS
+    # context on it.
+    "asyncpg>=0.30,<1",
+    # Tracing (lane 89d). Both are OPT-IN at runtime: with no key and no endpoint
+    # nothing is exported and the turn runs the same. They ship in the image anyway
+    # because otherwise turning tracing on would not be a configuration change, it
+    # would be a rebuild — the mistake `google-cloud-storage` already taught the API.
+    "langsmith>=0.12,<1",
+    "opentelemetry-exporter-otlp>=1.29,<2",
+    # `agent_events` (the SSE vocabulary, written once), `costs`, `language`,
+    # `model_eligibility`, `embeddings`, `observability`, and — since lane 89c —
+    # `retrieval` + `crosslingual`.
+    "aerset-domain",
+]
+
+[tool.uv.sources]
+aerset-domain = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aerset_agent"]

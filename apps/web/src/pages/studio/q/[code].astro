@@ -1,0 +1,55 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Notice from '@/components/Notice.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import Studio from '@/layouts/Studio.astro';
+import { ApiError, api, type ScannedEquipment } from '@/lib/api';
+import { EQUIPMENT_PARAM, normalizeCode } from '@/lib/equipment-qr';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * Where a kit label's short QR lands once there is a session (issue #371).
+ *
+ * `/q/<code>` hands over here; the middleware has already sent whoever was signed
+ * out through `/login` and back. The code is looked up by the API UNDER RLS
+ * (`GET /v1/equipment/by-code/{code}`), so a code of ANOTHER studio is exactly as
+ * absent as a code nobody has — and this page says the same thing for both, with
+ * the two likely reasons, the sentence the long label of #281 already says. Found,
+ * it goes to the same place the long label opens: the inventory, on that unit.
+ */
+const token = Astro.locals.session.token;
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioEquipment');
+
+const code = normalizeCode(Astro.params.code ?? '');
+let found: ScannedEquipment | null = null;
+if (code) {
+  try {
+    found = await api.get<ScannedEquipment>(`/v1/equipment/by-code/${code}`, token);
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.status !== 404) throw e;
+  }
+}
+if (found) {
+  return Astro.redirect(`/studio/equipo?${EQUIPMENT_PARAM}=${found.id}#eq-${found.id}`, 302);
+}
+Astro.response.status = 404;
+---
+
+<Studio title={copy.scanned.kicker} section="equipo">
+  <PageHeader
+    n="01"
+    kicker={copy.scanned.kicker}
+    title={copy.title}
+    section="equipo"
+    trail={[{ label: copy.scanned.kicker }]}
+  />
+  <Notice
+    class="mt-8"
+    kicker={copy.scanned.kicker}
+    title={copy.scanned.unknownTitle}
+    description={copy.scanned.unknownBody}
+    actionHref="/studio/equipo"
+    actionLabel={copy.title}
+  />
+</Studio>

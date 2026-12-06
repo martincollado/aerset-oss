@@ -1,0 +1,114 @@
+/* «Rodando» (#341): what the live map draws in the DOM. Tokens only, so the
+   two themes come for free; the map's own layers take the same tokens through
+   `token()` in `live-map.ts`. */
+
+.live-point {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  background: var(--background);
+  border: 2px solid var(--foreground);
+}
+.live-point-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: var(--foreground);
+}
+.live-point-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  background: var(--foreground);
+  color: var(--background);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.live-ring-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--muted-foreground);
+  pointer-events: none;
+}
+/* The traffic's outer ring: «15 KM · TRÁFICO VISIBLE», in the traffic's ink, on
+   paper so it reads over any base map. */
+.live-ring-label.is-scope {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--background);
+  color: var(--info);
+  white-space: nowrap;
+}
+.live-zone-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  border: 1.5px solid var(--warn);
+  background: var(--background);
+  color: var(--warn);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.live-zone-label.is-above {
+  border-style: dashed;
+  border-color: var(--muted-foreground);
+  color: var(--muted-foreground);
+}
+.live-aircraft {
+  /* No `position` here: MapLibre's `.maplibregl-marker` sets it to absolute
+     (which also anchors the label), and a `relative` of ours would win the tie
+     and drop every aircraft into the flow, far from where it is. */
+  color: var(--info);
+  pointer-events: none;
+}
+.live-aircraft-glyph {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  filter: drop-shadow(0 0 1.5px var(--background));
+}
+.live-aircraft.is-alert .live-aircraft-glyph {
+  border: 2.5px solid var(--warn);
+  border-radius: 9999px;
+  width: 40px;
+  height: 40px;
+}
+.live-aircraft-label {
+  position: absolute;
+  left: calc(100% + 6px);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1.5px solid var(--info);
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+.live-aircraft.is-left .live-aircraft-label {
+  left: auto;
+  right: calc(100% + 6px);
+}
+.live-aircraft.is-alert .live-aircraft-label {
+  border: 2px solid var(--warn);
+  font-weight: 600;
+}

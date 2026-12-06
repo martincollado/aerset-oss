@@ -1,0 +1,16 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Hands the browser SDK its DSN at RUNTIME (see `sentry.client.config.ts`).
+ *
+ * Read from `process.env` on every render, so one image serves pro and stg with
+ * each one's project, and nothing is inlined at build time. With `SENTRY_DSN`
+ * unset or empty nothing is written and the browser SDK does not start. A DSN
+ * is a public key by design: it only lets someone SEND events to the project.
+ */
+const dsn = process.env.SENTRY_DSN?.trim();
+const environment = process.env.SENTRY_ENVIRONMENT?.trim();
+---
+
+{dsn && <meta name="sentry-dsn" content={dsn} />}
+{dsn && environment && <meta name="sentry-environment" content={environment} />}

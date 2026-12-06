@@ -1,0 +1,50 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ContactValidatePage from '@/components/public/ContactValidatePage.astro';
+import Public from '@/layouts/Public.astro';
+import { runContactValidate } from '@/lib/contact-form';
+import { localizedPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * `/en/contacto/validar` — the second round of the contact form in English.
+ *
+ * ## Why it could come out today
+ *
+ * Appendix E1 held it back for one reason and one only: «it is reached solely
+ * from a mail, and the mails are Spanish». That stopped being true on
+ * 2026-08-21, when the nine customer mails gained English. Re-measured then,
+ * nothing else was in the way — the page holds four verdicts of migration 0085,
+ * a button and a failure branch, and no consent sentence: the consent happened
+ * on the form, and this is the act that proves the address.
+ *
+ * ## What still points at the Spanish address, and it is not this file
+ *
+ * The link in the mail. `_validation_url` in
+ * `apps/api/.../routes/contacto.py` builds `PUBLIC_SITE_URL +
+ * '/contacto/validar?t=…'` with no prefix, so an English reader gets an English
+ * mail whose button lands on the Spanish page until that builder prefixes by
+ * the locale it already receives. This page existing is what makes that one
+ * line instead of a page — and the same joint the unsubscribe has.
+ */
+export const prerender = false;
+
+const here = '/contacto/validar';
+const t = copyFor('en', 'contactValidate');
+const { state, failure, token } = await runContactValidate(Astro);
+---
+
+<Public
+  title={t.title}
+  description={t.description}
+  alternates={[
+    {
+      locale: 'es',
+      href: new URL(localizedPath('es', here), Astro.site ?? Astro.url).href,
+      isDefault: true,
+    },
+    { locale: 'en', href: new URL(localizedPath('en', here), Astro.site ?? Astro.url).href },
+  ]}
+>
+  <ContactValidatePage locale="en" state={state} failure={failure} token={token} />
+</Public>

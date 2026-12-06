@@ -1,0 +1,61 @@
+{
+  "_provenance": "Recorded with curl on 2026-10-19 from https://servais.enaire.es/insigniads/rest/services/NSF_SRV/SRV_UAS_ZG_data_V2/MapServer/2/query (layer ZGUAS_Aero), outFields without 'message' and no geometry: the message of these zones carries names and phone numbers of people and is deliberately NOT kept. 140 of the 1.672 zones of the layer carry this HTML in their name.",
+  "features": [
+    {
+      "attributes": {
+        "name": "Hospital General de La Palma <br><b>Datos NO AIP.</b>Fuente de la información: AESA.",
+        "identifier": " 90",
+        "extendedProperties": "Helipuerto",
+        "reasons": "AIR_TRAFFIC",
+        "lower": 90.0,
+        "upper": 900.0,
+        "uom": "M",
+        "lowerReference": "AGL",
+        "upperReference": "AGL",
+        "type": "REQ_AUTHORIZATION"
+      }
+    },
+    {
+      "attributes": {
+        "name": "Gergal <br><b>Datos NO AIP.</b>Fuente de la información: AESA.",
+        "identifier": "0",
+        "extendedProperties": "Aeródromo",
+        "reasons": "AIR_TRAFFIC",
+        "lower": 0.0,
+        "upper": 900.0,
+        "uom": "M",
+        "lowerReference": "AGL",
+        "upperReference": "AGL",
+        "type": "REQ_AUTHORIZATION"
+      }
+    },
+    {
+      "attributes": {
+        "name": "Aeródromo de Verín – Oimbra (Base Contraincendios de Támega) <br><b>Datos NO AIP.</b>Fuente de la información: AESA.",
+        "identifier": "0",
+        "extendedProperties": "Aeródromo",
+        "reasons": "AIR_TRAFFIC",
+        "lower": 0.0,
+        "upper": 900.0,
+        "uom": "M",
+        "lowerReference": "AGL",
+        "upperReference": "AGL",
+        "type": "REQ_AUTHORIZATION"
+      }
+    },
+    {
+      "attributes": {
+        "name": "<Null>",
+        "identifier": "CGLD003",
+        "extendedProperties": "ENR_5_5",
+        "reasons": "AIR_TRAFFIC",
+        "lower": 0.0,
+        "upper": 305.0,
+        "uom": "M",
+        "lowerReference": "AGL",
+        "upperReference": "AGL",
+        "type": "REQ_AUTHORIZATION"
+      }
+    }
+  ]
+}

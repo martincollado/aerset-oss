@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[project]
+name = "aerset-mcp"
+version = "0.1.0"
+description = "Public, read-only MCP server: Aerset as a tool the agents call"
+requires-python = ">=3.15"
+dependencies = [
+    # The official Model Context Protocol SDK. **MIT** (checked on 2026-09-13
+    # against the PyPI metadata, not against a README: `License: MIT` plus the
+    # `License :: OSI Approved :: MIT License` classifier), so it needs no entry in
+    # `test_dependency_licences.py::DECISIONES` — the two nets there catch
+    # use-restricting and strong-copyleft licences and MIT is in neither.
+    #
+    # **The ceiling is the next major and the major is NOT cosmetic here.** 2.2.0 is
+    # what resolves today and 2.x is a RENAME of the whole server surface: in 1.x the
+    # class was `mcp.server.fastmcp.FastMCP` and in 2.x it is
+    # `mcp.server.mcpserver.MCPServer`. Measured — importing the old path on 2.2.0
+    # raises a `ModuleNotFoundError` whose message says so and points at the
+    # migration guide, which is the good outcome; a `>=2` with no ceiling would let
+    # the resolution walk to a 3.x that renames it again, and the failure would land
+    # in a release and not in a `uv sync`.
+    #
+    # What it drags in, read on 2026-09-13 because a transitive licence is still a
+    # licence: `mcp-types`, `httpx2`, `starlette`, `sse-starlette`, `uvicorn`,
+    # `jsonschema`, `pyjwt[crypto]`, `python-multipart`, `opentelemetry-api`,
+    # `typing-inspection`. **`httpx2` arrives through the SDK**, and since 2026-09-17
+    # it is also what this app's own calls use: the owner's rule is one client in our
+    # code. So the SDK and this app now share it instead of standing next to each
+    # other, which is what the paragraph below used to have to argue away, and the
+    # code reads the same as the rest of the repository.
+    "mcp>=2.2,<3",
+    # The calls to our own API. Same range as `apps/api`, `apps/worker` and
+    # `apps/backoffice-api`: five processes talking to the same HTTP surface with two
+    # different clients is two sets of timeout and redirect semantics to remember.
+    "httpx2>=2.13,<3",
+    # The ASGI server, same as `apps/api` and `apps/backoffice-api`. The MCP SDK brings
+    # `uvicorn` of its own and `main.main()` uses it for a laptop run, but the IMAGE
+    # runs granian: three HTTP services on two servers would be two sets of flags, two
+    # sets of worker semantics and two places to look when a pod is slow.
+    "granian>=1.7,<3",
+    "pydantic>=2.10,<3",
+    "pydantic-settings>=2.7,<3",
+    # The JSON logging setup, which is the ONE thing this app takes from
+    # `shared-domain` (ADR-019). See the module header of `main.py`: it does not
+    # import the ORM, the entitlements or the permit engine, and that is the point of
+    # the app — it holds no database credential, so it can hold no RLS mistake.
+    "aerset-domain",
+    "structlog>=24.4,<27",
+]
+
+[tool.uv.sources]
+aerset-domain = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aerset_mcp"]

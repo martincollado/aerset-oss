@@ -1,0 +1,735 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatDecimals, formatNumber } from '@numbers';
+import ActionButton from '@/components/ActionButton.astro';
+import ActionPanel from '@/components/ActionPanel.astro';
+import EmptyState from '@/components/EmptyState.astro';
+import Flash from '@/components/Flash.astro';
+import Notice from '@/components/Notice.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import SectionHeader from '@/components/SectionHeader.astro';
+import Tag from '@/components/Tag.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import { api, type CrewMember, type Equipment, type Repair } from '@/lib/api';
+import {
+  bool,
+  errorMessage,
+  fieldChecked,
+  fieldValue,
+  keepCurrentOption,
+  num,
+  optionsIn,
+  optStr,
+  type Submitted,
+  str,
+  submittedValues,
+} from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * What broke, who fixed it and what was replaced (issue #113).
+ *
+ * **It is not the maintenance log, and that is why it is not in its section.**
+ * That one is the preventive plan —every so many hours, every so many months—
+ * and lives in `/studio/equipo`. This happens, almost always at a bad moment,
+ * and what matters about it is something else: what failed, which part went in,
+ * who fitted it and from when the aircraft can fly again.
+ *
+ * **A repair does NOT reset the counter for the next service**, and that is said
+ * on screen instead of being left implicit: replacing a snapped propeller is not
+ * the 100-hour service. The case that does exist —the workshop that takes the
+ * breakdown as the chance to do it— is recorded as what it is, a service, with
+ * the «Sale de la reparación» dropdown of the maintenance form, and it is that
+ * row that moves the threshold. A single writer.
+ *
+ * **A sub-page of Equipo and not a sixth entry in the section row.** The cap is
+ * written in `layouts/Studio.astro` and `DESIGN.md` already warns that
+ * Operación reached five with Tripulación: «el siguiente grupo que llegue a
+ * cinco ya no puede justificarse con que el otro también». It is reached from
+ * the inventory, which is where one is when something breaks, and from the
+ * notice on each broken aircraft.
+ *
+ * **A shadcnblocks block was searched for and none of them fits**
+ * (`-q "timeline"`: 1.338 results, all of them MARKETING sections with
+ * `framer-motion` and a third party's screenshots; `-q "data table"`: 1.767,
+ * TanStack islands with client-side sorting and pagination). This screen is HTML
+ * served with PRG forms and with no state in the browser, so a table island
+ * would mean changing the screen's architecture in order not to write a
+ * `<table>`. Same ending as `team` in #114 and as `bento` in #100; see
+ * `DESIGN.md`.
+ */
+
+const token = Astro.locals.session.token;
+/**
+ * In what convention this person writes numbers (issue #226, migration 0096).
+ *
+ * From the SESSION, and it goes to BOTH halves of the journey: the amount is
+ * read with it and painted back with it. Half of it is worse than none — a
+ * value painted `1.184,50` and read back as `1184.50` is #178 again in another
+ * language. See the header of `equipo/index.astro`.
+ */
+const locale = Astro.locals.session.locale;
+/**
+ * This screen's words, in that same language (issue #226, phase 2).
+ *
+ * `REPAIRED_BY` is NOT among them and it is not an oversight: it mirrors an
+ * `enums.py` vocabulary that `test_repairs_vocabulary.py` reads out of
+ * `lib/forms.ts` with a regex, so its translation lives beside the source list
+ * there, behind `optionsIn`. What this catalogue holds is what this screen says.
+ */
+const copy = copyFor(locale, 'studioRepairs');
+let error: string | null = null;
+/**
+ * What was TYPED in a POST that came back with an error (issue #255, wave 63).
+ *
+ * **Scoped to the two intents of the panel's form**, `crear` and `editar`. The
+ * other four are row buttons —closing a repair, adding or removing a part,
+ * deleting— whose submissions carry an `id` and a date at most; repopulating
+ * this form from one of those would be repopulating it from another form.
+ */
+let submitted: Submitted | null = null;
+
+/** What has been typed into «Coste (€)», in whole cents.
+ *
+ * **This screen is where the comma bug was FOUND** (#113): the old shared helper
+ * did `Number(raw)`, which is `NaN` for `184,50` —the way an amount is written
+ * in Spanish— and then answered `null`, so whoever typed the workshop's invoice
+ * with a comma saw it disappear on save with not a single error. It was fixed
+ * here first, with a parser of its own, and #178 then generalised the fix into
+ * `packages/numbers`.
+ *
+ * **That local parser is gone since the locale arrived (issue #226), and the
+ * reason is mechanical rather than tidiness.** It could not take one: it read
+ * `184,50` and `184.50` and nothing else —`1.184,50` came out `NaN`— and it had
+ * no idea what convention the person was writing in, so on an English session
+ * the amount would have been read one way and painted another. A second parser
+ * is a second answer to «what number is this», and this is the one field on this
+ * screen where that answer is money.
+ *
+ * What is left is the euros→cents conversion, which is this screen's and not
+ * `@numbers`'s: the column stores cents. What cannot be read is still **rejected
+ * out loud** by `readNumber`, naming the field, instead of falling to `null`.
+ */
+const centimos = (fd: FormData): number | null => {
+  const euros = num(fd, 'cost_eur', { label: copy.form.cost, min: 0, locale });
+  return euros === null ? null : Math.round(euros * 100);
+};
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const intent = str(fd, 'intent');
+  try {
+    if (intent === 'crear' || intent === 'editar') {
+      const who = str(fd, 'repaired_by');
+      const body = {
+        equipment_id: str(fd, 'equipment_id'),
+        reported_on: str(fd, 'reported_on'),
+        closed_on: optStr(fd, 'closed_on'),
+        failure: str(fd, 'failure'),
+        work_done: optStr(fd, 'work_done'),
+        repaired_by: who,
+        // The `CHECK` of 0072 admits neither a person on a repair the crew did
+        // not do, nor a workshop on one no workshop did. The screen sends only
+        // what belongs instead of trusting that the hidden fields travel empty:
+        // a `<select>` keeps its value.
+        crew_member_id: who === 'CREW' ? optStr(fd, 'crew_member_id') : null,
+        workshop: who === 'WORKSHOP' ? optStr(fd, 'workshop') : null,
+        // Typed in euros and travels in cents, which is what the database stores.
+        cost_cents: centimos(fd),
+        invoice_ref: optStr(fd, 'invoice_ref'),
+        affects_specs: bool(fd, 'affects_specs'),
+        notes: optStr(fd, 'notes'),
+      };
+      if (intent === 'editar') {
+        await api.patch(`/v1/repairs/${str(fd, 'id')}`, body, token);
+        return Astro.redirect('/studio/equipo/reparaciones?ok=updated');
+      }
+      await api.post('/v1/repairs', body, token);
+      return Astro.redirect('/studio/equipo/reparaciones?ok=created');
+    }
+    if (intent === 'cerrar') {
+      await api.post(
+        `/v1/repairs/${str(fd, 'id')}/close`,
+        { closed_on: str(fd, 'closed_on') },
+        token,
+      );
+      return Astro.redirect('/studio/equipo/reparaciones?ok=updated');
+    }
+    if (intent === 'pieza') {
+      await api.post(
+        `/v1/repairs/${str(fd, 'id')}/parts`,
+        {
+          description: str(fd, 'description'),
+          part_equipment_id: optStr(fd, 'part_equipment_id'),
+          serial: optStr(fd, 'serial'),
+        },
+        token,
+      );
+      return Astro.redirect('/studio/equipo/reparaciones?ok=created');
+    }
+    if (intent === 'borrar-pieza') {
+      await api.del(`/v1/repairs/${str(fd, 'id')}/parts/${str(fd, 'part_id')}`, token);
+      return Astro.redirect('/studio/equipo/reparaciones?ok=deleted');
+    }
+    if (intent === 'borrar') {
+      await api.del(`/v1/repairs/${str(fd, 'id')}`, token);
+      return Astro.redirect('/studio/equipo/reparaciones?ok=deleted');
+    }
+  } catch (e) {
+    // One place decides the sentence, and it already knows the three origins:
+    // what we could not read (naming the field), what the API rejected, and
+    // everything else. The bespoke message this screen carried named the two
+    // separators by hand («con coma o con punto»), which stopped being a fact
+    // the day the convention became the reader's. `readNumber` names the field
+    // instead — it is still written in Spanish, like every other message the
+    // server composes, and that is the message catalogue's work, not this
+    // screen's.
+    error = errorMessage(e, locale);
+    if (intent === 'crear' || intent === 'editar') submitted = submittedValues(fd);
+  }
+}
+
+// The list of people failing cannot take down the list of breakdowns, which is
+// what one comes here to see. Same fix as the portfolio one in #73.
+const [reparaciones, equipos, personas] = await Promise.all([
+  api.get<Repair[]>('/v1/repairs', token),
+  api.get<Equipment[]>('/v1/equipment', token).catch(() => [] as Equipment[]),
+  api.get<CrewMember[]>('/v1/crew', token).catch(() => [] as CrewMember[]),
+]);
+
+const editando = reparaciones.find((r) => r.id === Astro.url.searchParams.get('editar')) ?? null;
+// Which aircraft whoever presses «anotar avería» from the inventory arrives with.
+const preseleccion = Astro.url.searchParams.get('equipo') ?? editando?.equipment_id ?? '';
+const abiertas = reparaciones.filter((r) => r.open);
+
+const nameOf = (e: Equipment) => `${e.brand ?? ''} ${e.model}`.trim();
+const euros = (c: number | null) =>
+  c == null ? '—' : `${formatDecimals(c / 100, 2, '—', locale)} €`;
+// The NAME when there is one — a person's, a workshop's — and our fallback when
+// the row carries none. The name is data; only the fallback is copy.
+const whoOf = (r: Repair) =>
+  r.repaired_by === 'CREW'
+    ? (r.crew_member_name ?? copy.whoFallback.crew)
+    : r.repaired_by === 'WORKSHOP'
+      ? (r.workshop ?? copy.whoFallback.workshop)
+      : copy.whoFallback.operator;
+
+/**
+ * Whether the panel arrives open (issue #255), and the four reasons are the
+ * four ways somebody gets here wanting to write rather than to read:
+ *
+ *   - `?nueva=1`, the button;
+ *   - `?editar=<id>`, a row being corrected — the panel is showing that row's
+ *     values, so it cannot be folded away;
+ *   - `?equipo=<id>`, «anotar avería» pressed from the inventory of
+ *     `/studio/equipo`, which arrives with the aircraft chosen. Landing on a
+ *     folded form after asking for it would undo the shortcut;
+ *   - a POST that came back with an error and the typed values still in it.
+ */
+const panelOpen =
+  Astro.url.searchParams.has('nueva') ||
+  Astro.url.searchParams.has('equipo') ||
+  editando != null ||
+  error != null;
+
+/** Hoisted: the compiler refuses a `{{` opening an attribute inside an
+ *  expression, and the empty state lives in the list's ternary. */
+const newRepairAction = { href: '?nueva=1#nueva', label: copy.form.label, open: panelOpen };
+---
+
+<Studio title={copy.title} section="equipo">
+  <PageHeader
+    n="01"
+    kicker={copy.kicker}
+    title={copy.title}
+    section="equipo"
+    trail={[{ label: copy.title }]}
+  >
+    <div slot="acciones" class="flex flex-wrap items-end justify-end gap-x-6 gap-y-3">
+      <div class="text-right">
+        <p class="font-mono text-sm uppercase text-muted-foreground">
+          {copy.openBefore}{abiertas.length}{copy.openMiddle}{reparaciones.length}{copy.openAfter}
+        </p>
+        <p class="mt-1 text-meta-xs text-muted-foreground">{copy.noCap}</p>
+      </div>
+      <ActionButton
+        panel="nueva"
+        label={editando ? copy.form.editingLabel : copy.form.label}
+        primary
+        open={panelOpen}
+      />
+    </div>
+  </PageHeader>
+
+  <Flash locale={locale} />
+
+  {error && <p class="mt-6 border border-destructive p-3 font-mono text-sm text-destructive">{error}</p>}
+
+  <p class="mt-6 max-w-[70ch] text-sm text-muted-foreground">
+    {copy.leadBefore}{' '}
+    <a href="/studio/equipo" class="text-foreground underline underline-offset-4">
+      {copy.leadLinkLabel}
+    </a>{copy.leadMiddle}{' '}
+    <strong class="font-normal text-foreground">{copy.leadStrong}</strong> {copy.leadAfter}
+  </p>
+
+  {/* The form under the header and at full width (#255). It was a 380 px
+      column that competed with the list of breakdowns always and, with nothing
+      broken yet, was the only thing on the screen. */}
+  <ActionPanel
+    id="nueva"
+    n="02"
+    title={editando ? copy.form.editingLabel : copy.form.label}
+    open={panelOpen}
+    closeHref="/studio/equipo/reparaciones"
+  >
+    {/* With an EMPTY inventory this panel used to paint its form anyway,
+        and the first field is a `<select required>` fed from `equipos`: no
+        options, nothing to pick and no sentence saying why. A form that
+        cannot be completed is worse than no form — it reads as broken
+        rather than as «todavía no toca». A repair hangs off a piece of
+        equipment, so the first action is not here: it is the inventory. */}
+    {
+      equipos.length === 0 ? (
+        <EmptyState title={copy.form.noGearTitle} description={copy.form.noGearBody}>
+          <a href="/studio/equipo" class="btn-line">
+            {copy.form.noGearCta}
+          </a>
+        </EmptyState>
+      ) : (
+        <form method="POST">
+          <input type="hidden" name="intent" value={editando ? 'editar' : 'crear'} />
+          {editando && <input type="hidden" name="id" value={editando.id} />}
+
+          <div>
+            <label for="equipment_id">{copy.form.equipment}</label>
+            <select id="equipment_id" name="equipment_id" required>
+              {equipos.map((e) => (
+                <option
+                  value={e.id}
+                  selected={fieldValue(submitted, null, 'equipment_id', preseleccion) === e.id}
+                >
+                  {nameOf(e)}
+                </option>
+              ))}
+            </select>
+            <p class="mt-1 text-sm text-muted-foreground">{copy.form.equipmentHelp}</p>
+          </div>
+
+          {/* The pairs that used to carry a `md:grid-cols-2` of their own are
+              plain cells now: the panel is what decides how wide a field is,
+              and a grid inside a grid was a second answer to that. */}
+          <div>
+            <label for="reported_on">{copy.form.reportedOn}</label>
+            <input
+              id="reported_on"
+              type="date"
+              name="reported_on"
+              required
+              value={fieldValue(submitted, editando, 'reported_on')}
+            />
+          </div>
+          <div>
+            <label for="closed_on">{copy.form.closedOn}</label>
+            <input
+              id="closed_on"
+              type="date"
+              name="closed_on"
+              value={fieldValue(submitted, editando, 'closed_on')}
+            />
+            <p class="mt-1 text-sm text-muted-foreground">{copy.form.closedOnHelp}</p>
+          </div>
+
+          {/* What failed and what was done about it are sentences, so they take
+              the whole row: three columns of textarea would be three columns of
+              nothing. */}
+          <div class="col-span-full">
+            <label for="failure">{copy.form.failure}</label>
+            <textarea id="failure" name="failure" required rows="2"
+              >{fieldValue(submitted, editando, 'failure')}</textarea
+            >
+          </div>
+          <div class="col-span-full">
+            <label for="work_done">{copy.form.workDone}</label>
+            <textarea id="work_done" name="work_done" rows="2"
+              >{fieldValue(submitted, editando, 'work_done')}</textarea
+            >
+          </div>
+
+          <div>
+            <label for="repaired_by">{copy.form.repairedBy}</label>
+            <select id="repaired_by" name="repaired_by" required>
+              {optionsIn('repairedBy', locale).map(([key, label]) => (
+                <option
+                  value={key}
+                  selected={
+                    fieldValue(submitted, editando, 'repaired_by', 'OPERATOR') === key
+                  }
+                >
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label for="crew_member_id">{copy.form.crewMember}</label>
+            <select id="crew_member_id" name="crew_member_id">
+              <option value="">—</option>
+              {/* The stored person is always an option (the roll is read with
+                  `.catch(() => [])`; 2026-10-02 sweep), named as the repair
+                  itself names them. */}
+              {keepCurrentOption(
+                personas.map((p) => [p.id, p.display_name] as const),
+                editando?.crew_member_id,
+                editando?.crew_member_name ?? '—',
+              ).map(([value, label]) => (
+                <option
+                  value={value}
+                  selected={fieldValue(submitted, editando, 'crew_member_id') === value}
+                >
+                  {label}
+                </option>
+              ))}
+            </select>
+            <p class="mt-1 text-sm text-muted-foreground">
+              {copy.form.crewMemberHelpBefore}{' '}
+              <a href="/studio/tripulacion" class="text-foreground underline underline-offset-4">
+                {copy.form.crewMemberLinkLabel}
+              </a>{copy.form.crewMemberHelpAfter}
+            </p>
+          </div>
+          <div>
+            <label for="workshop">{copy.form.workshop}</label>
+            <input
+              id="workshop"
+              name="workshop"
+              maxlength="200"
+              value={fieldValue(submitted, editando, 'workshop')}
+            />
+          </div>
+
+          <div>
+            <label for="cost_eur">{copy.form.cost}</label>
+            {/* `type="text"` with `inputmode`, never `type="number"` and never
+                `pattern`: a native constraint blocks the WHOLE form and does
+                it silently, so a typo in the amount would prevent saving what
+                failed. Rule from CLAUDE.md. */}
+            <input
+              id="cost_eur"
+              name="cost_eur"
+              inputmode="decimal"
+              autocomplete="off"
+              value={fieldValue(
+                submitted,
+                null,
+                'cost_eur',
+                formatNumber(editando?.cost_cents != null ? editando.cost_cents / 100 : null, locale),
+              )}
+            />
+          </div>
+          <div>
+            <label for="invoice_ref">{copy.form.invoiceRef}</label>
+            <input
+              id="invoice_ref"
+              name="invoice_ref"
+              maxlength="120"
+              value={fieldValue(submitted, editando, 'invoice_ref')}
+            />
+            <p class="mt-1 text-sm text-muted-foreground">{copy.form.invoiceRefHelp}</p>
+          </div>
+
+          <div class="col-span-full">
+            <label class="flex items-start gap-3 font-sans normal-case tracking-normal">
+              <input
+                type="checkbox"
+                name="affects_specs"
+                class="mt-1 w-auto"
+                checked={fieldChecked(submitted, editando, 'affects_specs')}
+              />
+              <span class="text-sm text-muted-foreground">{copy.form.affectsSpecs}</span>
+            </label>
+          </div>
+
+          <div class="col-span-full">
+            <label for="notes">{copy.form.notes}</label>
+            <textarea id="notes" name="notes" rows="2"
+              >{fieldValue(submitted, editando, 'notes')}</textarea
+            >
+          </div>
+
+          <div class="col-span-full flex flex-wrap items-center gap-4">
+            <button type="submit" class="btn-primary">
+              {editando ? copy.form.save : copy.form.create}
+            </button>
+            {editando && (
+              <a href="/studio/equipo/reparaciones" class={studioButtonVariants({ variant: 'quiet' })}>
+                {copy.form.cancel}
+              </a>
+            )}
+          </div>
+        </form>
+      )
+    }
+  </ActionPanel>
+
+  <div class="mt-10">
+    <section class="space-y-12">
+      <div>
+        {
+          reparaciones.length === 0 ? (
+            /* The way out comes INSIDE the gap and it is the header's own
+               button, not a second one that looks like it (#255). */
+            <EmptyState
+              title={copy.emptyTitle}
+              description={copy.emptyBody}
+              action={newRepairAction}
+            />
+          ) : (
+            <table class="table-stack table-stack-actions">
+              {/* The width is decided by the SHAPE of the datum (`DESIGN.md`):
+                  «qué falló» is free text and narrows badly —measured at 1280 px,
+                  four lines in a 60 px column—, while the cost and the status are
+                  figures and tags that hold up narrow. */}
+              <thead>
+                <tr>
+                  <th class="w-[22%]">{copy.columns.equipment}</th>
+                  <th class="w-[32%]">{copy.columns.failure}</th>
+                  <th class="w-[14%]">{copy.columns.who}</th>
+                  <th class="w-[10%]">{copy.columns.cost}</th>
+                  <th class="w-[10%]">{copy.columns.status}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {reparaciones.map((r) => (
+                  <tr>
+                    <td data-label={copy.columns.equipment}>
+                      {r.equipment_name ?? '—'}
+                      <p class="mt-1 font-mono text-meta-xs text-muted-foreground">
+                        {r.reported_on}
+                        {r.closed_on && ` → ${r.closed_on}`}
+                      </p>
+                    </td>
+                    <td data-label={copy.columns.failure}>
+                      {r.failure}
+                      {r.work_done && (
+                        <p class="mt-1 text-sm text-muted-foreground">{r.work_done}</p>
+                      )}
+                      {/* It goes here and not under the aircraft's name: it is a
+                          claim about what this repair CHANGED, and in the narrow
+                          aircraft column the paragraph came out in eight lines
+                          —measured at 1280 px. In `destructive` because there IS
+                          something to fix, and with the action inside. */}
+                      {r.affects_specs && (
+                        <p class="mt-2 text-sm text-destructive">
+                          {copy.affectsSpecsBefore}{' '}
+                          <a
+                            href={`/studio/equipo?edit=${r.equipment_id}`}
+                            class="underline underline-offset-4"
+                          >
+                            {copy.affectsSpecsLinkLabel}
+                          </a>{' '}
+                          {copy.affectsSpecsAfter}
+                        </p>
+                      )}
+                      {r.parts.length > 0 && (
+                        <ul class="mt-2 space-y-1">
+                          {r.parts.map((p) => (
+                            <li class="flex flex-wrap items-baseline gap-2 text-sm text-muted-foreground">
+                              <span>{p.part_equipment_name ?? p.description}</span>
+                              {/* Mono: a serial number is what somebody
+                                  transcribes, and there a 0 is not taken for an O. */}
+                              {p.serial && <span class="font-mono text-xs">{p.serial}</span>}
+                              {p.part_equipment_id && (
+                                <Tag tone="mute" label={copy.fromInventory} />
+                              )}
+                              {/* Two steps, like the repair that holds it. This
+                                  one fired on the FIRST press until wave 80
+                                  (`borrado-dossier.md` §6.3) and it is the
+                                  densest list on the screen — a row of five or
+                                  six parts where every «QUITAR» is a few pixels
+                                  from the next one, which is precisely where a
+                                  stray tap lands on the wrong line. `<details>`
+                                  and not the `?borrar=` link `DESIGN.md` uses
+                                  for «salirme del estudio»: that shape needs an
+                                  anchor to come back to and these part rows have
+                                  none, so a press would reopen the screen at the
+                                  top of a long table. Both fail OPEN, which is
+                                  the property that matters — the summary is a
+                                  toggle, so pressing it again closes the step
+                                  with no page load at all, and the `Cancelar`
+                                  below is the explicit way out for whoever does
+                                  not read a summary as a switch. */}
+                              <details class="basis-full">
+                                <summary class="btn-row inline-block cursor-pointer list-none">
+                                  {copy.removePart}
+                                </summary>
+                                <div class="mt-2 border-l-2 border-destructive py-1 pl-3">
+                                  <p class="text-sm text-muted-foreground">
+                                    {copy.removePartBody}
+                                  </p>
+                                  <form method="POST" class="mt-2 flex flex-wrap gap-2">
+                                    <input type="hidden" name="intent" value="borrar-pieza" />
+                                    <input type="hidden" name="id" value={r.id} />
+                                    <input type="hidden" name="part_id" value={p.id} />
+                                    {/* `Cancelar` first: it is the slot right
+                                        under the summary that was just pressed. */}
+                                    <a href="/studio/equipo/reparaciones" class="btn-row">
+                                      {copy.cancel}
+                                    </a>
+                                    <button type="submit" class="btn-row-danger">
+                                      {copy.removePartConfirm}
+                                    </button>
+                                  </form>
+                                </div>
+                              </details>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </td>
+                    <td data-label={copy.columns.who} class="text-sm text-muted-foreground">
+                      {whoOf(r)}
+                      {r.invoice_ref && (
+                        <p class="mt-1 font-mono text-xs">{r.invoice_ref}</p>
+                      )}
+                    </td>
+                    <td
+                      data-label={copy.columns.cost}
+                      class="whitespace-nowrap font-mono text-sm text-muted-foreground"
+                    >
+                      {euros(r.cost_cents)}
+                    </td>
+                    <td data-label={copy.columns.status}>
+                      {r.open ? (
+                        <Tag tone="warn" label={copy.openTag} />
+                      ) : (
+                        <Tag tone="ok" label={copy.closedTag} />
+                      )}
+                    </td>
+                    <td>
+                      <div class="flex flex-col gap-3 md:items-end">
+                        <div class="flex flex-wrap gap-2 md:justify-end">
+                          <a
+                            href={`/studio/equipo/reparaciones?editar=${r.id}#nueva`}
+                            class="btn-row"
+                          >
+                            {copy.edit}
+                          </a>
+                          {/* The confirmation goes in the row itself and
+                              `Cancelar` takes the slot of the button just
+                              pressed: a native `confirm()` is walked through
+                              with Enter without being read. See DESIGN.md. */}
+                          <details class="md:text-right">
+                            <summary class="btn-row inline-block cursor-pointer list-none">
+                              {copy.remove}
+                            </summary>
+                            <div class="mt-3 border-l-2 border-destructive py-1 pl-3 text-left">
+                              <p class="text-sm text-muted-foreground">{copy.removeBody}</p>
+                              <form method="POST" class="mt-3 flex flex-wrap gap-2">
+                                <input type="hidden" name="intent" value="borrar" />
+                                <input type="hidden" name="id" value={r.id} />
+                                <a href="/studio/equipo/reparaciones" class="btn-row">
+                                  {copy.cancel}
+                                </a>
+                                <button type="submit" class="btn-row-danger">{copy.remove}</button>
+                              </form>
+                            </div>
+                          </details>
+                        </div>
+                        {r.open && (
+                          <form method="POST" class="flex flex-wrap items-center gap-2">
+                            <input type="hidden" name="intent" value="cerrar" />
+                            <input type="hidden" name="id" value={r.id} />
+                            <label for={`alta-${r.id}`} class="sr-only">
+                              {copy.closeDateLabel}
+                            </label>
+                            <input
+                              id={`alta-${r.id}`}
+                              type="date"
+                              name="closed_on"
+                              required
+                              class="w-auto"
+                            />
+                            <button type="submit" class="btn-row">{copy.close}</button>
+                          </form>
+                        )}
+                        <details>
+                          <summary class="btn-row inline-block cursor-pointer list-none">
+                            {copy.addPart}
+                          </summary>
+                          <form method="POST" class="mt-3 space-y-3 text-left">
+                            <input type="hidden" name="intent" value="pieza" />
+                            <input type="hidden" name="id" value={r.id} />
+                            <div>
+                              <label for={`pz-${r.id}`}>{copy.partWhat}</label>
+                              <input
+                                id={`pz-${r.id}`}
+                                name="description"
+                                required
+                                maxlength="200"
+                                placeholder={copy.partWhatPlaceholder}
+                              />
+                            </div>
+                            <div>
+                              <label for={`pze-${r.id}`}>{copy.partFromInventory}</label>
+                              <select id={`pze-${r.id}`} name="part_equipment_id">
+                                <option value="">{copy.partFromInventoryNone}</option>
+                                {equipos.map((e) => (
+                                  <option value={e.id}>{nameOf(e)}</option>
+                                ))}
+                              </select>
+                              <p class="mt-1 text-sm text-muted-foreground">
+                                {copy.partFromInventoryHelp}
+                              </p>
+                            </div>
+                            <div>
+                              <label for={`pzs-${r.id}`}>{copy.partSerial}</label>
+                              <input id={`pzs-${r.id}`} name="serial" maxlength="100" />
+                            </div>
+                            <button type="submit" class="btn-line w-full">{copy.addPart}</button>
+                          </form>
+                        </details>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )
+        }
+      </div>
+
+      {
+        abiertas.length > 0 && (
+          <div>
+            <SectionHeader n="03" label={copy.grounded.label} />
+            <Notice
+              class="mt-5"
+              tone="warn"
+              kicker={copy.grounded.kicker}
+              title={
+                abiertas.length === 1
+                  ? copy.grounded.titleOne
+                  : `${copy.grounded.titleManyBefore}${abiertas.length}${copy.grounded.titleManyAfter}`
+              }
+              description={copy.grounded.body}
+            />
+            <ul class="mt-4 space-y-2">
+              {abiertas.map((r) => (
+                <li class="text-sm text-muted-foreground">
+                  <span class="text-foreground">{r.equipment_name}</span> — {r.failure} (
+                  {copy.grounded.since}{' '}
+                  <span class="font-mono">{r.reported_on}</span>)
+                </li>
+              ))}
+            </ul>
+          </div>
+        )
+      }
+    </section>
+
+    <p class="mt-10 text-sm text-muted-foreground">{copy.privacyNote}</p>
+  </div>
+</Studio>

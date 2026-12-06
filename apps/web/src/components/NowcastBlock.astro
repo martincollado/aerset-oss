@@ -1,0 +1,162 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatDecimals } from '@numbers';
+/**
+ * «Ahora en la estación X (a N km), hace M min» — the nearest AEMET station
+ * beside what the forecast said for that same hour (issue #287).
+ *
+ * NOTHING IS JUDGED HERE, and nothing here is judged anywhere: the reading sits
+ * next to the forecast so a pilot sees when the model is off today, and the
+ * window's verdict stays the forecast's. That is said on screen, once, under the
+ * figures (`displayOnly`).
+ *
+ * Every absence is WORDED from the API's `reason` key and none of them is
+ * painted as calm: «no configurado», «AEMET no contesta», «no hay estación a
+ * menos de 25 km». They go in the grey register and never in `destructive` —
+ * what is missing is an optional reading from a third party, not something that
+ * stops a flight (the Kp block's rule).
+ *
+ * The attribution is the licence's condition («citando a Aemet como autora»),
+ * so it is painted whenever the block is, from the API and not from a copy.
+ */
+import Kicker from '@/components/Kicker.astro';
+import type { Nowcast } from '@/lib/api';
+import type { Locale } from '@/lib/i18n';
+import type { WeatherMessages } from '@/lib/i18n/messages';
+
+interface Props {
+  nowcast: Nowcast;
+  copy: WeatherMessages;
+  locale: Locale;
+  /** A kicker numeral when the block is a section of its own; none inside a panel. */
+  numeral?: string;
+  class?: string;
+}
+
+const { nowcast, copy, locale, numeral, class: className = '' } = Astro.props;
+const t = copy.nowcast;
+const n = (v: number | null, digits = 1) => formatDecimals(v, digits, '—', locale);
+
+const rows: { label: string; observed: string; forecast: string; unit: string }[] = [
+  {
+    label: t.wind,
+    observed: n(nowcast.wind_ms),
+    forecast: n(nowcast.forecast_wind_ms),
+    unit: 'm/s',
+  },
+  {
+    label: t.gusts,
+    observed: n(nowcast.gusts_ms),
+    forecast: n(nowcast.forecast_gusts_ms),
+    unit: 'm/s',
+  },
+  {
+    label: t.temp,
+    observed: n(nowcast.temperature_c),
+    forecast: n(nowcast.forecast_temperature_c),
+    unit: '°C',
+  },
+];
+---
+
+<div class={className} data-nowcast>
+  {numeral ? (
+    <Kicker n={numeral} label={t.label} />
+  ) : (
+    <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">{t.label}</p>
+  )}
+
+  {
+    nowcast.available ? (
+      <>
+        <p class="mt-2 font-mono text-sm text-foreground">
+          {t.stationBefore}
+          {nowcast.station}
+          {nowcast.distance_km != null && `${t.distanceBefore}${n(nowcast.distance_km)}${t.distanceAfter}`}
+          {nowcast.minutes_ago != null && `${t.agoBefore}${nowcast.minutes_ago}${t.agoAfter}`}
+        </p>
+        <table class="nowcast mt-3 w-full">
+          <thead>
+            <tr>
+              <th scope="col" class="text-left" />
+              <th scope="col">{t.observed}</th>
+              <th scope="col">{t.forecast}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr>
+                <th scope="row" class="text-left">{row.label}</th>
+                <td>
+                  {row.observed}
+                  {row.observed !== '—' && <span class="unit"> {row.unit}</span>}
+                </td>
+                <td>
+                  {row.forecast}
+                  {row.forecast !== '—' && <span class="unit"> {row.unit}</span>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p class="mt-3 text-sm text-muted-foreground">{t.displayOnly}</p>
+      </>
+    ) : (
+      <p class="mt-2 border-l-2 border-input pl-3 text-sm text-muted-foreground">
+        {/* `plan` (#306) is never painted here: the screen that received it
+            shows the plan's notice instead of mounting this block. */}
+        {nowcast.reason && nowcast.reason !== 'plan'
+          ? t.reasons[nowcast.reason]
+          : t.reasons.unavailable}
+      </p>
+    )
+  }
+
+  <p class="mt-3 font-mono text-xs text-muted-foreground">
+    <a href={nowcast.source_url} target="_blank" rel="noopener noreferrer" class="underline underline-offset-4">
+      {nowcast.attribution}
+    </a>
+  </p>
+</div>
+
+<style>
+  .nowcast {
+    border-collapse: collapse;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    table-layout: fixed;
+  }
+
+  .nowcast th,
+  .nowcast td {
+    padding: 5px 4px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nowcast thead th {
+    border-bottom: 1px solid var(--border);
+    color: var(--muted-foreground);
+    font-weight: 400;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .nowcast tbody th {
+    color: var(--muted-foreground);
+    font-weight: 400;
+  }
+
+  .nowcast tbody td {
+    color: var(--foreground);
+  }
+
+  .nowcast .unit {
+    color: var(--muted-foreground);
+  }
+
+  .nowcast tbody tr + tr th,
+  .nowcast tbody tr + tr td {
+    border-top: 1px solid var(--border);
+  }
+</style>

@@ -1,0 +1,105 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * The navigation indicator of the client router (issue #297).
+ *
+ * `Base.astro` mounts `<ClientRouter />`, so moving between studio screens is a
+ * fetch plus a swap — and during the fetch the old screen stays on display with
+ * nothing saying that the click was taken. A screen whose render waits on the
+ * API reads as a dead link. This is the hairline across the top of the viewport
+ * with the brand's drone crossing it, shown only while a navigation is pending.
+ *
+ * ## Only after `SHOW_AFTER_MS`, and that number is the point
+ *
+ * Most studio navigations swap in well under 200 ms, and an indicator that
+ * flashes for 80 ms on every click is noise that teaches people to ignore it.
+ * So `astro:before-preparation` ARMS a timer and the indicator appears only if
+ * the navigation is still pending when it fires; `astro:after-swap` disarms it
+ * and hides it. A fast navigation never paints it at all.
+ *
+ * ## Why the events are delegated to `document`
+ *
+ * The swap REPLACES `<body>`, this element included. `document` survives it, so
+ * one pair of listeners registered once covers every navigation; the element is
+ * looked up at the moment of showing, and the swapped-in copy is born hidden,
+ * which is what hides it on arrival.
+ *
+ * ## Accessibility
+ *
+ * The visual part is `aria-hidden`. What a screen reader gets is a `role="status"`
+ * live region that is ALWAYS in the document and only receives its sentence when
+ * the indicator shows — a live region that is itself unhidden is announced
+ * unreliably. `aria-busy` goes on `<html>` for the length of the wait; the router
+ * copies `<html>`'s attributes from the incoming document on swap, so it cannot
+ * outlive the navigation, and it is also removed explicitly.
+ *
+ * ## CSP
+ *
+ * A bundled `<script>` (a file under `/_astro/`) and no `define:vars`: the
+ * sentence travels in a `data-` attribute. The public web sends no `script-src`
+ * today (`lib/security.ts`), but this is written so it would survive one.
+ */
+import DroneMark from '@/components/loading/DroneMark.astro';
+
+interface Props {
+  /** «Cargando la página…», in the language of the page. */
+  label: string;
+}
+
+const { label } = Astro.props;
+---
+
+<div data-nav-progress data-label={label}>
+  <div
+    data-nav-progress-bar
+    hidden
+    aria-hidden="true"
+    class="pointer-events-none fixed inset-x-0 top-0 z-[100] h-6 overflow-hidden print:hidden"
+  >
+    <div class="absolute inset-x-0 top-0 h-px bg-foreground/25"></div>
+    <div class="ll-progress-flight absolute top-0.5 left-6 text-foreground">
+      <DroneMark class="size-4" />
+    </div>
+  </div>
+  <p role="status" class="sr-only" data-nav-status></p>
+</div>
+
+<script>
+  /** How long a navigation may be pending before it is worth announcing. */
+  const SHOW_AFTER_MS = 180;
+
+  let timer: number | undefined;
+
+  function parts() {
+    const root = document.querySelector<HTMLElement>('[data-nav-progress]');
+    return {
+      root,
+      bar: root?.querySelector<HTMLElement>('[data-nav-progress-bar]') ?? null,
+      status: root?.querySelector<HTMLElement>('[data-nav-status]') ?? null,
+    };
+  }
+
+  function show() {
+    const { root, bar, status } = parts();
+    if (!root || !bar) return;
+    bar.hidden = false;
+    if (status) status.textContent = root.dataset.label ?? '';
+    document.documentElement.setAttribute('aria-busy', 'true');
+  }
+
+  function hide() {
+    window.clearTimeout(timer);
+    timer = undefined;
+    const { bar, status } = parts();
+    if (bar) bar.hidden = true;
+    if (status) status.textContent = '';
+    document.documentElement.removeAttribute('aria-busy');
+  }
+
+  document.addEventListener('astro:before-preparation', () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(show, SHOW_AFTER_MS);
+  });
+  document.addEventListener('astro:after-swap', hide);
+  document.addEventListener('astro:page-load', hide);
+</script>

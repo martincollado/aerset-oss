@@ -1,0 +1,33 @@
+{
+  "_": "How a short code is folded (issue #371). Run by BOTH halves: packages/shared-domain/tests/test_equipment_code.py (aerset_domain.equipment_code.normalize) and apps/web/src/lib/live-scan.test.ts (packages/live-core/scan.ts::normalizeCode). null = not a code.",
+  "normalize": [
+    { "input": "7K2P9QX", "expected": "7K2P9QX" },
+    { "input": "7k2p9qx", "expected": "7K2P9QX" },
+    { "input": " 7K2-P9QX ", "expected": "7K2P9QX" },
+    { "input": "7K2 P9QX", "expected": "7K2P9QX" },
+    { "input": "IL0O1AB", "expected": "11001AB" },
+    { "input": "il0o1ab", "expected": "11001AB" },
+    { "input": "7K2P9Q", "expected": null },
+    { "input": "7K2P9QXX", "expected": null },
+    { "input": "7K2P9QU", "expected": null },
+    { "input": "7K2P9Q!", "expected": null },
+    { "input": "", "expected": null },
+    { "input": "https://app.aerset.com/q/7K2P9QX", "expected": null }
+  ],
+  "scan": [
+    { "input": "https://app.aerset.com/q/7K2P9QX", "expected": { "kind": "code", "code": "7K2P9QX" } },
+    { "input": "https://app.aerset.app/q/7k2p9qx", "expected": { "kind": "code", "code": "7K2P9QX" } },
+    { "input": "http://localhost:4321/q/7K2P9QX", "expected": { "kind": "code", "code": "7K2P9QX" } },
+    { "input": "HTTPS://APP.AERSET.COM/Q/7K2P9QX", "expected": { "kind": "code", "code": "7K2P9QX" } },
+    { "input": "https://app.aerset.com/studio/q/7K2P9QX", "expected": { "kind": "code", "code": "7K2P9QX" } },
+    {
+      "input": "https://app.aerset.com/studio/equipo?pieza=019F8EC6-5398-7000-8000-0000000000AB",
+      "expected": { "kind": "id", "id": "019f8ec6-5398-7000-8000-0000000000ab" }
+    },
+    { "input": "7k2-p9qx", "expected": { "kind": "code", "code": "7K2P9QX" } },
+    { "input": "https://app.aerset.com/studio/equipo?pieza=nope", "expected": null },
+    { "input": "https://example.com/menu", "expected": null },
+    { "input": "javascript:alert(1)", "expected": null },
+    { "input": "WIFI:S:casa;T:WPA;P:secreto;;", "expected": null }
+  ]
+}

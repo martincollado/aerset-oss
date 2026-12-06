@@ -1,0 +1,187 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: CI
+
+# CI of the public core (Community edition). The private Cloud edition and the deployment live in
+# private repositories; this repository has no secrets, no variables and no self-hosted runners.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python — ruff + pytest (core)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      AERSET_TEST_EDITION: core
+      UV_NO_SYNC: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+      - name: Sync the workspace
+        run: uv sync --frozen
+      - name: ruff (lint)
+        run: git ls-files -z '*.py' | xargs -0 uv run ruff check
+      - name: ruff (format)
+        run: git ls-files -z '*.py' | xargs -0 uv run ruff format --check
+      - name: ty ratchet
+        run: uv run python scripts/type_ratchet.py pyright && uv run python scripts/type_ratchet.py ty
+      - name: Start Postgres
+        run: scripts/ci_postgres.sh start
+      - name: Migrate and seed
+        run: scripts/ci_postgres.sh migrate
+      - name: pytest
+        run: uv run pytest -q -m 'not network' packages/shared-domain/tests apps/api/tests apps/worker/tests apps/mcp/tests apps/agent/tests scripts/tests
+      - name: Stop Postgres
+        if: always()
+        run: scripts/ci_postgres.sh stop
+
+  web:
+    name: Web — biome + astro check + build + test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.3.0
+          dest: ${{ runner.temp }}/setup-pnpm
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint:check
+      - run: pnpm run check
+      - run: pnpm run build
+      - run: pnpm run test
+
+  mobile:
+    name: App móvil — biome + tsc + jest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.3.0
+          dest: ${{ runner.temp }}/setup-pnpm
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint:check
+      - run: pnpm run check
+      - run: pnpm run test
+
+  # Builds each Community image from this very tree (amd64, nothing is pushed, no secret, no custom
+  # runner) and runs scripts/oss-image-check.sh on it: the image must run unprivileged and carry no
+  # Cloud/Enterprise code, no secret and no .env/.git/key file. A pull request builds only the images
+  # whose inputs it touches; a push to main (always a fresh root commit, so there is no diff to ask)
+  # and a manual run build all six. Publishing is done elsewhere, from a tag, with signing.
+  images:
+    name: Image ${{ matrix.service }} (build + content check)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [api, worker, web, mcp, agent, postgres]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Did anything this image is built from change?
+        id: changed
+        env:
+          SERVICE: ${{ matrix.service }}
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != "pull_request" ]; then echo "build=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          common='^(\.dockerignore|\.github/workflows/ci\.yaml|scripts/oss-image-check\.sh)$'
+          case "$SERVICE" in
+            api|worker|mcp|agent) own="^(apps/${SERVICE}/|packages/shared-domain/|pyproject\.toml$|uv\.lock$)" ;;
+            web) own='^(apps/web/|packages/(brand-fonts|numbers|agent-ui|map-clusters|live-core)/)' ;;
+            postgres) own='^infra/db/' ;;
+          esac
+          if git diff --name-only "$BASE_SHA" HEAD | grep -Eq "$common|$own"; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "No input of the ${SERVICE} image changed: skipped."
+          fi
+      - name: Build (amd64, no push)
+        if: steps.changed.outputs.build == 'true'
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: |
+          set -euo pipefail
+          if [ "$SERVICE" = "postgres" ]; then
+            docker build -t "aerset-${SERVICE}:ci" infra/db
+          else
+            docker build -f "apps/${SERVICE}/Dockerfile" -t "aerset-${SERVICE}:ci" .
+          fi
+      - name: Content check
+        if: steps.changed.outputs.build == 'true'
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: |
+          set -euo pipefail
+          # aerset-postgres: the official entrypoint starts as root and drops to postgres (see the script).
+          if [ "$SERVICE" = "postgres" ]; then export OSS_ALLOW_ROOT=1; fi
+          scripts/oss-image-check.sh "aerset-${SERVICE}:ci"
+      - name: The API image has no billing code and boots as the Community edition
+        if: matrix.service == 'api' && steps.changed.outputs.build == 'true'
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint python aerset-api:ci -c '
+          import importlib.util as u, os, sys
+          assert os.environ["AERSET_EDITION_EXPECTED"] == "community"
+          for name in ("stripe", "aerset_cloud", "aerset_ee"):
+              assert u.find_spec(name) is None, name
+          from aerset_domain.extensions import get_extensions
+          assert get_extensions().edition.name == "community"
+          print("api image: community, no stripe, no aerset_cloud")
+          '
+
+  oss-hygiene:
+    name: OSS hygiene (generic gate, no private denylist)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Gate with an empty denylist (the real one lives outside the repository)
+        env:
+          OSS_MONEY_OK: '^(apps|packages)/'
+        run: |
+          : > "$RUNNER_TEMP/denylist.txt"
+          bash scripts/oss_gate.sh "$RUNNER_TEMP/denylist.txt"

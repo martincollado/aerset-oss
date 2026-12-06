@@ -1,0 +1,61 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * What a section says while it has not arrived yet (issue #297).
+ *
+ * The fallback of a server island (`server:defer`, `slot="fallback"`) and of any
+ * other wait a screen knows about. Four things, and each one is there for a
+ * failure a bare skeleton hides:
+ *
+ * - **The drone and a sentence that names WHAT is being asked**, in a
+ *   `role="status"` with `aria-busy`: a grey box says «something», and «Consultando
+ *   el Catastro» says what and roughly for how long.
+ * - **The skeleton**, in the slot, sized like the section it stands for.
+ * - **A «still waiting» line that appears on its own after `slowAfterS`**, with a
+ *   reload link. Astro's replacer only swaps an island in on a 200, so anything
+ *   else would leave this fallback in place FOR EVER. Every refusal the SERVER
+ *   can see — an expired session, props encrypted by another release, a crash —
+ *   is already turned into a sentence by the middleware (`lib/island-refusal.ts`);
+ *   this line is the backstop for the one it cannot see, the network. CSS, not a
+ *   timer, so it works with whatever script failed.
+ * - **A `<noscript>` sentence**: a server island needs JavaScript to be fetched,
+ *   so without it the section never comes and the page has to say so.
+ */
+import DroneMark from '@/components/loading/DroneMark.astro';
+
+interface Props {
+  /** What is being waited for, as a sentence. */
+  label: string;
+  /** How long it usually takes, when that is known and worth saying. */
+  hint?: string;
+  slow: string;
+  reload: string;
+  noScript: string;
+  /** Seconds before the «still waiting» line appears. Longer than the source ever takes. */
+  slowAfterS?: number;
+  class?: string;
+}
+
+const { label, hint, slow, reload, noScript, slowAfterS = 40, class: className = '' } = Astro.props;
+// The page this placeholder sits on, reloaded whole: `data-astro-reload` so the
+// client router does not answer the click with the same deferred section again.
+const here = Astro.url.pathname + Astro.url.search;
+---
+
+<div role="status" aria-busy="true" aria-live="polite" class:list={[className]} data-pending>
+  <p class="flex items-center gap-2 text-meta text-muted-foreground">
+    <DroneMark class="size-4 text-foreground" />
+    <span>{label}</span>
+  </p>
+  {hint && <p class="mt-1 text-xs text-muted-foreground">{hint}</p>}
+  <div aria-hidden="true">
+    <slot />
+  </div>
+  <p class="ll-pending-slow mt-4 text-xs text-muted-foreground" style={`--ll-slow-after:${slowAfterS}s`}>
+    {slow}{' '}
+    <a href={here} data-astro-reload class="text-foreground underline underline-offset-4">{reload}</a>
+  </p>
+  <noscript>
+    <p class="mt-2 text-sm text-foreground">{noScript}</p>
+  </noscript>
+</div>

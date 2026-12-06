@@ -1,0 +1,166 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import PageHeader from '@/components/PageHeader.astro';
+import PlanNotice from '@/components/PlanNotice.astro';
+import Board from '@/components/storyboard/Board';
+import Studio from '@/layouts/Studio.astro';
+import {
+  api,
+  type DayLight,
+  type Equipment,
+  type Location,
+  type Project,
+  type Shoot,
+  type Tenant,
+} from '@/lib/api';
+import { incluida } from '@/lib/capacidades';
+import { formatDate } from '@/lib/dates';
+import { boardCopy, copyFor } from '@/lib/i18n/messages';
+
+/**
+ * The storyboard of a project.
+ *
+ * A page of its own and not one more tab of the record: the project's record is
+ * already a long form with its shoots, and putting a grid of frames with images
+ * in here would turn it into a screen where nothing can be found.
+ *
+ * The whole content is an island, which is the exception to the studio's rule
+ * and is justified in `Board.tsx`: reordering and generating are not «una
+ * acción y una recarga», they are many small movements and a wait of seconds.
+ *
+ * The shoots are passed in from the server instead of the island asking for
+ * them: they are one `fetch` away from here, so the dropdown comes filled in on
+ * the first paint instead of showing up empty and filling itself in.
+ */
+const token = Astro.locals.session.token;
+/** In what convention this person writes numbers (issue #226, migration 0096).
+ *  From the SESSION and handed DOWN to the island as a property: an island has
+ *  no session to read, and the height it paints has to be re-readable by the
+ *  same convention when it is saved back. See the header of `Board.tsx`. */
+const locale = Astro.locals.session.locale;
+const { id } = Astro.params;
+
+let project: Project | null = null;
+try {
+  project = await api.get<Project>(`/v1/projects/${id}`, token);
+} catch {
+  /* below: 404 */
+}
+if (!project) {
+  return new Response(null, { status: 404 });
+}
+
+// A shoot has no title: it is identified by its date and its place, which is
+// what whoever has it in their calendar calls it.
+const projectShoots = (await api.get<Shoot[]>('/v1/shoots', token)).filter(
+  (s) => s.project_id === id,
+);
+// The light of each shoot's day (issue #279), so a frame marked «hora dorada»
+// can say WHICH hours those are on the day it is filmed. Asked here, on the
+// server, and handed down: the island makes no request of its own. The
+// coordinates live on the location; a location without them, or a failed
+// call, leaves that shoot with no light and its frames say nothing about it.
+const locations = await api.get<Location[]>('/v1/locations', token).catch(() => [] as Location[]);
+const coordsOf = new Map(
+  locations
+    .filter((l) => l.lat != null && l.lon != null)
+    .map((l) => [l.id, { lat: l.lat as number, lon: l.lon as number }]),
+);
+const lights = await Promise.all(
+  projectShoots.map(async (s) => {
+    const c = coordsOf.get(s.location_id);
+    if (!c) return null;
+    const q = new URLSearchParams({
+      lat: String(c.lat),
+      lon: String(c.lon),
+      date: s.scheduled_date,
+    });
+    const day = await api.get<DayLight>(`/v1/geo/light?${q}`, token).catch(() => null);
+    return day?.available
+      ? {
+          sunrise: day.sunrise,
+          sunset: day.sunset,
+          civil_dusk: day.civil_dusk,
+          golden_hours: day.golden_hours,
+          blue_hours: day.blue_hours,
+        }
+      : null;
+  }),
+);
+const shoots = projectShoots.map((s, i) => ({
+  id: s.id,
+  title: `${formatDate(s.scheduled_date, 'dayMonth', locale)} · ${s.location_name}`,
+  light: lights[i] ?? null,
+}));
+// The equipment, so the aim of the sketch can be fine-tuned. Only what is in
+// service: a retired drone is not assigned to a shot nobody has filmed yet.
+const gear = (await api.get<Equipment[]>('/v1/equipment', token))
+  .filter((e) => e.status !== 'RETIRED')
+  .map((e) => ({ id: e.id, title: `${e.brand} ${e.model}` }));
+
+// The plan, to say right here that the sketch is not included — BEFORE writing
+// eight frames and pressing «dibujar». The island says it too when the 402
+// arrives, but by then the work is already done. If the call fails no notice is
+// painted at all: see `capacidades.ts`.
+const tenant = await api.get<Tenant>('/v1/tenant', token).catch(() => null);
+/** This screen's words, and the island's slice, in that same language. */
+const copy = copyFor(locale, 'studioProjectStoryboard');
+---
+
+<Studio title={`${copy.title} · ${project.title}`} section="storyboard" tenant={tenant}>
+  {/* The trail's `section` is `proyectos` and NOT the `storyboard` the row is
+      marking one line above, and this is the one screen where the two questions
+      part. The section this screen belongs to IS Storyboard —that is what the
+      sub-row marks and it is right— but a storyboard hangs off a PROJECT, so
+      the way back up is Proyectos → this project. With `storyboard` the trail
+      read «Producción › Storyboard › Santander Ciudad › Storyboard»: the same
+      word twice, and a step nobody came through. */}
+  <PageHeader
+    n="01"
+    kicker={copy.kicker}
+    title={copy.title}
+    section="proyectos"
+    trail={[
+      { label: project.title, href: `/studio/proyectos/${id}` },
+      { label: copy.title },
+    ]}
+    tight
+  >
+    <p class="mt-3 max-w-[70ch] text-muted-foreground">{copy.lead}</p>
+    <PlanNotice
+      capacidad="storyboards"
+      plan={tenant?.plan}
+      locale={locale}
+      class="mt-6 max-w-[70ch]"
+    >
+      <p class="text-muted-foreground mt-2 text-sm">{copy.drawingNoticeBody}</p>
+    </PlanNotice>
+    {/* Painted only for whoever DOES draw: `PlanNotice` shows nothing when the
+        capability above is closed too… unless it is, so it is mounted only if
+        the storyboard is included in the plan. Two notices in a row for somebody
+        who cannot generate anything yet are noise. */}
+    {
+      tenant?.plan && incluida(tenant.plan, 'storyboards') && (
+        <PlanNotice
+          capacidad="unbranded_storyboards"
+          plan={tenant.plan}
+          locale={locale}
+          class="mt-4 max-w-[70ch]"
+        >
+          <p class="text-muted-foreground mt-2 text-sm">{copy.watermarkNoticeBody}</p>
+        </PlanNotice>
+      )
+    }
+  </PageHeader>
+
+  <div class="mt-10">
+    <Board
+      client:load
+      projectId={id!}
+      shoots={shoots}
+      equipo={gear}
+      locale={locale}
+      copy={boardCopy(locale)}
+    />
+  </div>
+</Studio>

@@ -1,0 +1,163 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import WaitlistSurveyForm from '@/components/WaitlistSurveyForm.astro';
+import { CONTACT_EMAIL } from '@/lib/constants';
+import { type Locale, pathIn } from '@/lib/i18n';
+import { copyFor, type WaitlistConfirmState, type WaitlistSurveyState } from '@/lib/i18n/messages';
+
+/**
+ * The body of `/lista-de-espera/confirmar`, in one locale. Issue #226.
+ *
+ * The markup came out of `pages/lista-de-espera/confirmar.astro` **without
+ * moving a character** and its copy into `lib/i18n/{es,en}.ts` without editing a
+ * word.
+ *
+ * ## THE INSTRUMENT IS NOT PART OF THIS COMPONENT, and that is the whole point
+ *
+ * `WaitlistSurveyForm.astro` is mounted here and is **not touched, in any
+ * language**. Its seventeen strings — the product description, the four price
+ * questions, the three segment questions and the nine option labels — are what
+ * `test_van_westendorp_survey.py` crosses word for word against
+ * `aerset_domain/waitlist_survey.py` and against the `CHECK` of migration
+ * 0073, and the option VALUES have to match that constraint or the page paints a
+ * choice the database refuses. Translating any of it changes what #176 measures.
+ *
+ * The owner ruled on 2026-08-21: **the page comes out in English with the study
+ * in Spanish, LABELLED.** So the one thing that varies around it is
+ * `t.instrumentNotice`, and it is empty in the language the study is written in.
+ * The guard is the `!== ''` below rather than a truthiness test that would paint
+ * an empty `<p>`: the Spanish page has to keep coming out byte for byte what it
+ * was.
+ *
+ * ## The state names are DATA and are not translated
+ *
+ * `ok`, `ya_estaba`, `caducado`, `de_baja` and `invalido` are the vocabulary of
+ * `app_waitlist_confirm` (migration 0067), and `ya_contestada` and
+ * `sin_confirmar` that of `app_waitlist_survey_submit` (0073). They travel in
+ * the JSON. What is translated is what each verdict SAYS.
+ *
+ * ## Every way back is localised and the token never is
+ *
+ * `pathIn` resolves `/lista-de-espera` in the locale of the page — that address
+ * IS translated, so an English reader who has to sign up again lands on the
+ * English form. The token stays where it was, in the body of the `POST`.
+ */
+interface Props {
+  locale: Locale;
+  token: string;
+  state: string | null;
+  failure: boolean;
+  survey: string | null;
+  surveyError: string | null;
+  values: Record<string, string>;
+}
+
+const { locale, token, state, failure, survey, surveyError, values } = Astro.props;
+const t = copyFor(locale, 'waitlistConfirm');
+const copy = state ? t.states[state as WaitlistConfirmState] : null;
+const surveyCopy = survey ? t.surveyStates[survey as WaitlistSurveyState] : null;
+const signUp = pathIn(locale, '/lista-de-espera');
+---
+
+<section class="section-padding">
+  <div class="container max-w-[46rem]">
+    <p class="text-meta text-muted-foreground">
+      <span>// </span>{t.kicker}
+    </p>
+
+    {
+      surveyCopy ? (
+        <>
+          <h1 class="mt-5 font-display text-4xl leading-[0.95] tracking-tight md:text-6xl">
+            {surveyCopy.heading} <span class="text-chrome">{surveyCopy.accent}</span>
+          </h1>
+          <p class="mt-6 max-w-[52ch] leading-relaxed text-muted-foreground">
+            {surveyCopy.body}
+          </p>
+        </>
+      ) : copy ? (
+        <>
+          <h1 class="mt-5 font-display text-4xl leading-[0.95] tracking-tight md:text-6xl">
+            {copy.heading} <span class="text-chrome">{copy.accent}</span>
+          </h1>
+          <p class="mt-6 max-w-[52ch] leading-relaxed text-muted-foreground">{copy.body}</p>
+          {(state === 'caducado' || state === 'invalido') && (
+            <a href={signUp} class="btn-line mt-8 inline-flex">
+              {t.signUpAgain}
+            </a>
+          )}
+          {/* The survey, BELOW the «ya estás dentro»: optional, once, and
+              with `ya_estaba` too — whoever opens the mail again days later
+              can still answer, and if they already answered the database
+              replies `ya_contestada` without touching anything. */}
+          {(state === 'ok' || state === 'ya_estaba') && (
+            <>
+              {t.instrumentNotice !== '' && (
+                <p class="mt-10 max-w-[56ch] border-l-2 border-border pl-4 text-sm leading-relaxed text-muted-foreground">
+                  {t.instrumentNotice}
+                </p>
+              )}
+              <WaitlistSurveyForm token={token} />
+            </>
+          )}
+        </>
+      ) : surveyError ? (
+        <>
+          <h1 class="mt-5 font-display text-4xl leading-[0.95] tracking-tight md:text-6xl">
+            {t.surveyErrorHeadingA}<br />{t.surveyErrorHeadingB}
+          </h1>
+          <p class="mt-6 max-w-[52ch] leading-relaxed text-muted-foreground">
+            {t.surveyErrorBody}
+          </p>
+          {t.instrumentNotice !== '' && (
+            <p class="mt-10 max-w-[56ch] border-l-2 border-border pl-4 text-sm leading-relaxed text-muted-foreground">
+              {t.instrumentNotice}
+            </p>
+          )}
+          <WaitlistSurveyForm token={token} values={values} error={surveyError} />
+        </>
+      ) : failure ? (
+        <>
+          <h1 class="mt-5 font-display text-4xl leading-[0.95] tracking-tight md:text-6xl">
+            {t.failureHeadingA}<br />{t.failureHeadingB}
+          </h1>
+          <p class="mt-6 max-w-[52ch] leading-relaxed text-muted-foreground">
+            {t.failureBody}{' '}
+            <a href={`mailto:${CONTACT_EMAIL}`} class="text-foreground underline underline-offset-4">
+              {CONTACT_EMAIL}
+            </a>
+            {t.failureAfter}
+          </p>
+          <form method="POST" class="mt-8">
+            <input type="hidden" name="token" value={token} />
+            <button type="submit" class="btn-line">{t.retry}</button>
+          </form>
+        </>
+      ) : (
+        <>
+          <h1 class="mt-5 font-display text-4xl leading-[0.95] tracking-tight md:text-6xl">
+            {t.askHeadingLead} <span class="text-chrome">{t.askHeadingAccent}</span>
+          </h1>
+          <p class="mt-6 max-w-[52ch] leading-relaxed text-muted-foreground">
+            {t.askBody}
+          </p>
+          <form method="POST" class="mt-8">
+            <input type="hidden" name="token" value={token} />
+            <button type="submit" class="btn-primary" disabled={!token}>
+              {t.askSubmit}
+            </button>
+          </form>
+          {!token && (
+            <p class="mt-4 max-w-[52ch] text-sm leading-relaxed text-muted-foreground">
+              {t.noTokenBefore}{' '}
+              <a href={signUp} class="text-foreground underline underline-offset-4">
+                {t.noTokenLinkLabel}
+              </a>
+              {t.noTokenAfter}
+            </p>
+          )}
+        </>
+      )
+    }
+  </div>
+</section>

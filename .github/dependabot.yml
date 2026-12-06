@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Keeps the pinned bases of the images and the actions of the workflows current. This repository is
+# regenerated from a private tree, so a pull request merged here is lost at the next regeneration unless
+# it is ported to the source: treat these as notices and port the bump (the digests live in
+# apps/<svc>/Dockerfile, infra/db/Dockerfile, deploy/compose.yml and .github/workflows/ci.yaml upstream).
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /apps/api
+    schedule: { interval: weekly }
+    groups: { bases: { patterns: ["*"] } }
+  - package-ecosystem: docker
+    directory: /apps/worker
+    schedule: { interval: weekly }
+    groups: { bases: { patterns: ["*"] } }
+  - package-ecosystem: docker
+    directory: /apps/web
+    schedule: { interval: weekly }
+    groups: { bases: { patterns: ["*"] } }
+  - package-ecosystem: docker
+    directory: /apps/mcp
+    schedule: { interval: weekly }
+    groups: { bases: { patterns: ["*"] } }
+  - package-ecosystem: docker
+    directory: /apps/agent
+    schedule: { interval: weekly }
+    groups: { bases: { patterns: ["*"] } }
+  - package-ecosystem: docker
+    directory: /infra/db
+    schedule: { interval: weekly }
+    groups: { bases: { patterns: ["*"] } }
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    schedule: { interval: weekly }
+    groups: { bases: { patterns: ["*"] } }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups: { actions: { patterns: ["*"] } }

@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Aerset — banco de bocetos del storyboard (issue #274)
+#
+# Siete guiones REALES del estudio local del dueño (2026-08 a 2026-09), con el
+# prompt EXACTO que `build_sketch_prompt` compuso para cada uno — la cadena que
+# viajó a Gemini, que es lo único que un banco puede mandar a dos generadores
+# para comparar lo mismo. Las claves en inglés, los valores tal como se
+# escribieron (la regla de `bench.toml`).
+#
+# NO hay juez de código aquí: la calidad de un boceto la mira una persona. Lo que
+# el banco mide es lo que se puede medir —tokens, euros, latencia, bytes,
+# dimensiones— y deja las imágenes en `.sketch-bench/` para esa revisión.
+#
+#     uv run python scripts/eval_sketch.py --estimate
+#     uv run python scripts/eval_sketch.py --models gemini-3.1-flash-lite-image,gpt-image-2
+
+[[case]]
+id = "vineta-01"
+description = "El faro de Cabo Mayor con el mar rompiendo"
+prompt = "Black and white pencil storyboard sketch on paper, cinematic 16:9 frame with a drawn border, loose confident lines, tonal shading, no colour, no text, no lettering, no logos, no watermarks. Framing: extreme wide establishing shot, subject tiny in a vast landscape. Camera movement: slow orbit around the subject. Lighting: during golden hour, long shadows. Scene: El faro de Cabo Mayor con el mar rompiendo"
+
+[[case]]
+id = "vineta-02"
+description = "El dron se aleja y aparece toda la costa"
+prompt = "Black and white pencil storyboard sketch on paper, cinematic 16:9 frame with a drawn border, loose confident lines, tonal shading, no colour, no text, no lettering, no logos, no watermarks. Framing: wide shot, full landscape with the subject clearly placed. Camera movement: slow backward dolly away from the subject. Lighting: at sunset. Scene: El dron se aleja y aparece toda la costa"
+
+[[case]]
+id = "vineta-03"
+description = "Un coche por la carretera de costa mientras lo perseguimos"
+prompt = "Black and white pencil storyboard sketch on paper, cinematic 16:9 frame with a drawn border, loose confident lines, tonal shading, no colour, no text, no lettering, no logos, no watermarks. shot from a moving vehicle travelling alongside the subject. Framing: medium wide shot framing a group and its surroundings. Camera movement: tracking the subject from behind. Lighting: at dawn, low warm light. Scene: Un coche por la carretera de costa mientras lo perseguimos"
+
+[[case]]
+id = "vineta-04"
+description = "Alguien se despierta y apaga la alarma del móvil"
+prompt = "Black and white pencil storyboard sketch on paper, cinematic 16:9 frame with a drawn border, loose confident lines, tonal shading, no colour, no text, no lettering, no logos, no watermarks. handheld camera shot at eye level, subtle natural shake. Framing: extreme close-up on a single detail. Camera movement: static hover, locked-off frame. Lighting: at dawn, low warm light. Scene: Alguien se despierta y apaga la alarma del móvil"
+
+[[case]]
+id = "vineta-05"
+description = "El dron cruza a toda velocidad entre las rocas del acantilado"
+prompt = "Black and white pencil storyboard sketch on paper, cinematic 16:9 frame with a drawn border, loose confident lines, tonal shading, no colour, no text, no lettering, no logos, no watermarks. AERIAL DRONE SHOT from 15 metres altitude. Framing: wide shot, full landscape with the subject clearly placed. Camera movement: slow forward dolly toward the subject. Lighting: at sunset. shot on an FPV racing drone: ultra-wide fisheye lens with barrel distortion, banked dynamic angle, flying fast and close to obstacles. Scene: El dron cruza a toda velocidad entre las rocas del acantilado"
+
+[[case]]
+id = "vineta-06"
+description = "Plano general del muelle al amanecer"
+prompt = "Black and white pencil storyboard sketch on paper, cinematic 16:9 frame with a drawn border, loose confident lines, tonal shading, no colour, no text, no lettering, no logos, no watermarks. Scene: Plano general del muelle al amanecer"
+
+[[case]]
+id = "vineta-07"
+description = "Contrapicado del faro con niebla baja"
+prompt = "Black and white pencil storyboard sketch on paper, cinematic 16:9 frame with a drawn border, loose confident lines, tonal shading, no colour, no text, no lettering, no logos, no watermarks. Framing: wide shot, full landscape with the subject clearly placed. Lighting: at dawn, low warm light. Scene: Contrapicado del faro con niebla baja"

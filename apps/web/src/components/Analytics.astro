@@ -1,0 +1,122 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Google Analytics 4, gated on consent.
+ *
+ * ## Why the gate is not optional
+ *
+ * GA4 writes `_ga` cookies, and in Spain article 22.2 LSSI requires consent
+ * BEFORE any non-essential storage is written — the AEPD has fined for the
+ * banner that loads analytics while it asks. So `gtag` is configured with
+ * Consent Mode v2 defaulting to `denied` for every storage type, which is what
+ * makes the tag safe to load on the first paint: in that state it writes no
+ * cookie and sends only cookieless pings.
+ *
+ * That default is also why the tag ships at all rather than being injected
+ * after a click. Injecting later loses the first page view of every visit —
+ * exactly the one that tells you where people arrive from.
+ *
+ * ## Only where it is ours to measure
+ *
+ * Marketing and `/studio` carry it. Tenant portfolios (`<slug>.lowlevel.studio`
+ * and paid custom domains) must NOT: that page belongs to the tenant and their
+ * visitors are the tenant's audience, not ours. Feeding them into our property
+ * would make us a processor of somebody else's visitors with nothing signed —
+ * the caller decides, and `Portfolio.astro` does not render this.
+ *
+ * ## Production only
+ *
+ * Development and staging would pollute the property with traffic that is us.
+ */
+import { ANALYTICS_ID } from '@/lib/config';
+import { CONSENT_KEY } from '@/lib/consent';
+
+const enabled = Boolean(ANALYTICS_ID);
+---
+
+{
+  enabled && (
+    <>
+      {/* `is:inline` and not a bundled script: this must run before gtag.js so
+          the denied default is in the dataLayer BEFORE the tag reads it. A
+          bundled module is deferred, which would invert that order and let the
+          tag start in its own default state — which is granted. */}
+      <script is:inline define:vars={{ ANALYTICS_ID, CONSENT_KEY }}>
+        window.dataLayer = window.dataLayer || [];
+        function gtag() {
+          dataLayer.push(arguments);
+        }
+        window.gtag = gtag;
+
+        // DENIED BY DEFAULT. Everything that follows depends on this line.
+        gtag('consent', 'default', {
+          ad_storage: 'denied',
+          ad_user_data: 'denied',
+          ad_personalization: 'denied',
+          analytics_storage: 'denied',
+          functionality_storage: 'denied',
+          personalization_storage: 'denied',
+          security_storage: 'granted',
+          wait_for_update: 500,
+        });
+
+        // An earlier decision is reapplied before the tag starts, so as not to
+        // ask again on every page nor to lose permission already given.
+        try {
+          var decision = localStorage.getItem(CONSENT_KEY);
+          if (decision === 'granted') {
+            gtag('consent', 'update', {
+              analytics_storage: 'granted',
+              functionality_storage: 'granted',
+              personalization_storage: 'granted',
+            });
+          }
+        } catch (e) {
+          // Safari in private browsing throws on touching localStorage. With no
+          // recoverable decision everything stays denied, which is the
+          // harmless direction.
+        }
+
+        gtag('js', new Date());
+        // `send_page_view: false` because the listener below sends it. With
+        // <ClientRouter /> the document is NOT reloaded on navigation: the
+        // automatic view would only count the first page of every visit and the
+        // rest of the journey —exactly what we want to see— would be lost.
+        gtag('config', ANALYTICS_ID, { send_page_view: false });
+      </script>
+
+      <script is:inline async src={`https://www.googletagmanager.com/gtag/js?id=${ANALYTICS_ID}`} />
+
+      {/* Two triggers, and both are needed.
+
+          `astro:page-load` covers the router's navigations, which are most of
+          the journey through the studio. But that event is emitted by
+          <ClientRouter /> itself, and `Access.astro` —login, sign-up, limited
+          access— does NOT mount it: there it would never fire, and the sign-up
+          funnel is exactly what we most want to measure. Hence the plain load.
+
+          Where there IS a router the two overlap on the first page, so it is
+          discarded by repeated URL instead of counted twice. */}
+      <script is:inline>
+        (function () {
+          var last = null;
+          function vista() {
+            if (typeof window.gtag !== 'function') return;
+            if (location.href === last) return;
+            last = location.href;
+            window.gtag('event', 'page_view', {
+              page_location: location.href,
+              page_title: document.title,
+            });
+          }
+          if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', vista);
+          } else {
+            vista();
+          }
+          document.addEventListener('astro:page-load', vista);
+        })();
+      </script>
+    </>
+  )
+}

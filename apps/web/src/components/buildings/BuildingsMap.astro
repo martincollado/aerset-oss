@@ -1,0 +1,353 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * The buildings around a shoot's point, their 5 m and 30 m rings and the radius
+ * that was queried (issue #280). A MapLibre instance on the brand's base style,
+ * mounted by its own `<script>` — the shape of `spots/SpotMiniMap.astro`, and for
+ * the same reason: `client:*` emits bare inline scripts the studio's CSP would
+ * drop, and this map needs nothing React gives.
+ *
+ * ## What each colour says, and why these
+ *
+ * - **The point is INK on PAPER** (`--foreground` with a `--background` ring):
+ *   DESIGN.md's decision for the shoot's point on every map — the datum that
+ *   matters gets the brand's maximum-contrast pair.
+ * - **The footprints are `--foreground` at low fill with a full outline**: they are
+ *   the Catastro's data, not a verdict, so they get no colour of state.
+ * - **The 5 m ring is `--destructive`, the 30 m ring `--warn`, both DASHED**: the
+ *   dash is the second signal DESIGN.md asks for wherever red and amber would
+ *   otherwise be the only difference. The legend under the map names both in words.
+ * - **The radius is `--muted-foreground`, dotted**: it says where the query ends,
+ *   so that the absence of a building beyond it does not read as «nothing there».
+ * - **#286: A3's 150 m is `--muted-foreground` DASHED** (the query radius stays
+ *   dotted), the wider box's footprints between 100 and 150 m are drawn like the
+ *   others with a dashed outline, and **ENAIRE's infrastructure zones are `--warn`
+ *   at low fill with a solid outline** — «applies and does not prevent» is what
+ *   `--warn` means (DESIGN.md), and the fill plus the solid line tell them apart
+ *   from the 30 m ring, which is a dashed line with no fill. The legend names all
+ *   of them in words.
+ *
+ * Everything is DATA from the API: the rings are PostGIS's `ST_Buffer` over
+ * `geography`, not a circle drawn here, because a ring drawn in the browser
+ * would be a second geometry able to disagree with the one the numbers came from.
+ * The radius circle is the only shape computed here, and it is decoration of a
+ * number the page prints next to it.
+ */
+import type { ShootBuildings } from '@/lib/api';
+
+interface Props {
+  data: ShootBuildings;
+  locale: string;
+}
+
+const { data, locale } = Astro.props;
+// `<` escaped so a reference or a geometry can never close the script tag.
+const payload = JSON.stringify({
+  lat: data.lat,
+  lon: data.lon,
+  radius: data.radius_m,
+  buildings: data.buildings.map((b) => ({ geometry: b.geometry, inside: b.contains_point })),
+  ring5: data.buffer_5m,
+  ring30: data.buffer_30m,
+  a3Radius: data.a3.distance_m,
+  wide: data.a3.buildings.map((b) => b.geometry),
+  zones: data.infrastructure.zones.map((z) => z.geometry),
+}).replaceAll('<', '\\u003c');
+---
+
+<div class="ll-buildings overflow-hidden rounded-lg border border-border">
+  <script type="application/json" data-buildings-payload set:html={payload} />
+  <div
+    data-buildings-map
+    data-map-loading
+    aria-busy="true"
+    data-locale={locale}
+    data-attribution={`${data.attribution} · ${data.licence}`}
+    class="h-[420px] w-full bg-card"
+  >
+  </div>
+</div>
+
+<style is:global>
+  .ll-buildings .maplibregl-ctrl-attrib {
+    background: color-mix(in oklab, var(--card) 88%, transparent);
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: 10px;
+  }
+  .ll-buildings .maplibregl-ctrl-attrib a {
+    color: var(--muted-foreground);
+  }
+</style>
+
+<script>
+  import { Map as LibreMap } from 'maplibre-gl';
+  import 'maplibre-gl/dist/maplibre-gl.css';
+  import { isDark } from '@/components/spots/maps';
+  import {
+    baseStyle,
+    devHandle,
+    hex,
+    maplibreLocale,
+    settle,
+    settleOnLoad,
+    themedStyle,
+    token,
+  } from '@/lib/maplibre-comun';
+
+  interface Payload {
+    lat: number;
+    lon: number;
+    radius: number;
+    buildings: { geometry: { type: string; coordinates: unknown }; inside: boolean }[];
+    ring5: { type: string; coordinates: unknown } | null;
+    ring30: { type: string; coordinates: unknown } | null;
+    a3Radius: number;
+    wide: { type: string; coordinates: unknown }[];
+    zones: { type: string; coordinates: unknown }[];
+  }
+
+  const live = new Set<LibreMap>();
+
+  /** A circle of `metres` around the point, 64 vertices, for the queried radius. */
+  function circle(lat: number, lon: number, metres: number): [number, number][] {
+    const mLat = 111_320;
+    const mLon = mLat * Math.cos((lat * Math.PI) / 180);
+    const ring: [number, number][] = [];
+    for (let i = 0; i <= 64; i++) {
+      const a = (i / 64) * 2 * Math.PI;
+      ring.push([lon + (Math.cos(a) * metres) / mLon, lat + (Math.sin(a) * metres) / mLat]);
+    }
+    return ring;
+  }
+
+  function read(node: HTMLElement): Payload | null {
+    const raw = node.parentElement?.querySelector<HTMLScriptElement>(
+      'script[data-buildings-payload]',
+    )?.textContent;
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+
+  async function mount(node: HTMLElement) {
+    if (node.dataset.mounted) return;
+    const data = read(node);
+    if (!data || data.lat == null || data.lon == null) {
+      settle(node);
+      return;
+    }
+    node.dataset.mounted = '1';
+
+    let base: unknown;
+    try {
+      base = await baseStyle();
+    } catch {
+      settle(node);
+      return;
+    }
+    const map = new LibreMap({
+      container: node,
+      style: themedStyle(base, isDark()),
+      center: [data.lon, data.lat],
+      zoom: 17,
+      attributionControl: {
+        compact: false,
+        // The licence's attribution, as the API serves it: it is a source's name,
+        // not copy, so it is not translated.
+        customAttribution: node.dataset.attribution ?? '',
+      },
+      locale: maplibreLocale(node.dataset.locale ?? ''),
+    });
+    live.add(map);
+    settleOnLoad(map, node);
+    devHandle('edificios', map);
+
+    const radius = circle(data.lat, data.lon, data.radius);
+    const a3 = circle(data.lat, data.lon, data.a3Radius);
+    let west = 180;
+    let south = 90;
+    let east = -180;
+    let north = -90;
+    for (const [x, y] of data.a3Radius > data.radius ? a3 : radius) {
+      west = Math.min(west, x);
+      east = Math.max(east, x);
+      south = Math.min(south, y);
+      north = Math.max(north, y);
+    }
+    map.fitBounds(
+      [
+        [west, south],
+        [east, north],
+      ],
+      { padding: 24, animate: false },
+    );
+
+    map.on('load', () => {
+      const paper = hex(token('--background'), '#ffffff');
+      const ink = hex(token('--foreground'), paper);
+      const danger = hex(token('--destructive'), paper);
+      const warn = hex(token('--warn'), paper);
+      const muted = hex(token('--muted-foreground'), paper);
+
+      map.addSource('radius', {
+        type: 'geojson',
+        data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: radius } },
+      });
+      map.addLayer({
+        id: 'radius-line',
+        type: 'line',
+        source: 'radius',
+        paint: { 'line-color': muted, 'line-width': 1.5, 'line-dasharray': [1, 2] },
+      });
+
+      // #286: A3's 150 m, dashed, and ENAIRE's infrastructure zones underneath
+      // everything else so the footprints and rings stay readable over them.
+      map.addSource('a3', {
+        type: 'geojson',
+        data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: a3 } },
+      });
+      map.addLayer({
+        id: 'a3-line',
+        type: 'line',
+        source: 'a3',
+        paint: { 'line-color': muted, 'line-width': 1.5, 'line-dasharray': [4, 3] },
+      });
+      if (data.zones.length > 0) {
+        map.addSource('zones', {
+          type: 'geojson',
+          data: {
+            type: 'FeatureCollection',
+            features: data.zones.map((geometry) => ({
+              type: 'Feature',
+              properties: {},
+              // biome-ignore lint/suspicious/noExplicitAny: GeoJSON from the API.
+              geometry: geometry as any,
+            })),
+          },
+        });
+        map.addLayer({
+          id: 'zones-fill',
+          type: 'fill',
+          source: 'zones',
+          paint: { 'fill-color': warn, 'fill-opacity': 0.12 },
+        });
+        map.addLayer({
+          id: 'zones-line',
+          type: 'line',
+          source: 'zones',
+          paint: { 'line-color': warn, 'line-width': 1.5 },
+        });
+      }
+
+      for (const [id, geometry, color] of [
+        ['ring30', data.ring30, warn],
+        ['ring5', data.ring5, danger],
+      ] as const) {
+        if (!geometry) continue;
+        map.addSource(id, {
+          type: 'geojson',
+          // biome-ignore lint/suspicious/noExplicitAny: GeoJSON from the API, validated by PostGIS.
+          data: { type: 'Feature', properties: {}, geometry: geometry as any },
+        });
+        map.addLayer({
+          id: `${id}-line`,
+          type: 'line',
+          source: id,
+          paint: { 'line-color': color, 'line-width': 2, 'line-dasharray': [3, 2] },
+        });
+      }
+
+      map.addSource('footprints', {
+        type: 'geojson',
+        data: {
+          type: 'FeatureCollection',
+          features: data.buildings.map((b) => ({
+            type: 'Feature',
+            properties: {},
+            // biome-ignore lint/suspicious/noExplicitAny: GeoJSON from the API.
+            geometry: b.geometry as any,
+          })),
+        },
+      });
+      map.addLayer({
+        id: 'footprints-fill',
+        type: 'fill',
+        source: 'footprints',
+        paint: { 'fill-color': ink, 'fill-opacity': 0.14 },
+      });
+      map.addLayer({
+        id: 'footprints-line',
+        type: 'line',
+        source: 'footprints',
+        paint: { 'line-color': ink, 'line-width': 1 },
+      });
+
+      if (data.wide.length > 0) {
+        map.addSource('wide', {
+          type: 'geojson',
+          data: {
+            type: 'FeatureCollection',
+            features: data.wide.map((geometry) => ({
+              type: 'Feature',
+              properties: {},
+              // biome-ignore lint/suspicious/noExplicitAny: GeoJSON from the API.
+              geometry: geometry as any,
+            })),
+          },
+        });
+        map.addLayer({
+          id: 'wide-fill',
+          type: 'fill',
+          source: 'wide',
+          paint: { 'fill-color': ink, 'fill-opacity': 0.08 },
+        });
+        map.addLayer({
+          id: 'wide-line',
+          type: 'line',
+          source: 'wide',
+          paint: { 'line-color': ink, 'line-width': 1, 'line-dasharray': [2, 2] },
+        });
+      }
+
+      map.addSource('point', {
+        type: 'geojson',
+        data: {
+          type: 'Feature',
+          properties: {},
+          geometry: { type: 'Point', coordinates: [data.lon, data.lat] },
+        },
+      });
+      map.addLayer({
+        id: 'point',
+        type: 'circle',
+        source: 'point',
+        paint: {
+          'circle-radius': 6,
+          'circle-color': ink,
+          'circle-stroke-color': paper,
+          'circle-stroke-width': 3,
+        },
+      });
+    });
+  }
+
+  function start() {
+    for (const node of document.querySelectorAll<HTMLElement>('[data-buildings-map]')) mount(node);
+  }
+
+  // Three ways in, all idempotent (`dataset.mounted`): the router's page load,
+  // the island's own «I have landed» (a module already evaluated does not run
+  // again on the next visit), and this module's first evaluation, which on a
+  // first visit happens AFTER `astro:page-load` has already fired.
+  document.addEventListener('astro:page-load', start);
+  document.addEventListener('aerset:island-load', start);
+  start();
+  document.addEventListener('astro:before-swap', () => {
+    for (const map of live) map.remove();
+    live.clear();
+  });
+</script>

@@ -1,0 +1,1828 @@
+{
+  "_note": "DEVELOPMENT FIXTURE for /studio/rodajes/<id>/rodando?fixture=… — sample data, NOT verified (frequencies, times and traffic are made up for the design). Read from disk behind import.meta.env.DEV only.",
+  "shoot": {
+    "id": "00000000-0000-4000-8000-000000000341",
+    "project_title": "Campaña de verano",
+    "location_name": "Costa de Santander",
+    "meta": "Magdalena · Santander",
+    "lat": 43.4686,
+    "lon": -3.7656,
+    "max_height_m": 120
+  },
+  "zones": [
+    {
+      "name": "CTR SANTANDER",
+      "identifier": "LEXJ",
+      "kind": "CTR",
+      "lower": 0,
+      "lower_reference": "AGL",
+      "upper": 305,
+      "upper_reference": "AGL",
+      "applies_at_height": true,
+      "rings": [
+        [
+          [
+            -3.82,
+            43.491778
+          ],
+          [
+            -3.812238,
+            43.491532
+          ],
+          [
+            -3.804535,
+            43.490796
+          ],
+          [
+            -3.79695,
+            43.489575
+          ],
+          [
+            -3.78954,
+            43.487878
+          ],
+          [
+            -3.782362,
+            43.485719
+          ],
+          [
+            -3.775471,
+            43.483113
+          ],
+          [
+            -3.768918,
+            43.480081
+          ],
+          [
+            -3.762755,
+            43.476647
+          ],
+          [
+            -3.757026,
+            43.472835
+          ],
+          [
+            -3.751778,
+            43.468674
+          ],
+          [
+            -3.747048,
+            43.464198
+          ],
+          [
+            -3.742873,
+            43.459439
+          ],
+          [
+            -3.739286,
+            43.454434
+          ],
+          [
+            -3.736313,
+            43.449221
+          ],
+          [
+            -3.733976,
+            43.44384
+          ],
+          [
+            -3.732295,
+            43.438331
+          ],
+          [
+            -3.731281,
+            43.432737
+          ],
+          [
+            -3.730942,
+            43.4271
+          ],
+          [
+            -3.731281,
+            43.421463
+          ],
+          [
+            -3.732295,
+            43.415869
+          ],
+          [
+            -3.733976,
+            43.41036
+          ],
+          [
+            -3.736313,
+            43.404979
+          ],
+          [
+            -3.739286,
+            43.399766
+          ],
+          [
+            -3.742873,
+            43.394761
+          ],
+          [
+            -3.747048,
+            43.390002
+          ],
+          [
+            -3.751778,
+            43.385526
+          ],
+          [
+            -3.757026,
+            43.381365
+          ],
+          [
+            -3.762755,
+            43.377553
+          ],
+          [
+            -3.768918,
+            43.374119
+          ],
+          [
+            -3.775471,
+            43.371087
+          ],
+          [
+            -3.782362,
+            43.368481
+          ],
+          [
+            -3.78954,
+            43.366322
+          ],
+          [
+            -3.79695,
+            43.364625
+          ],
+          [
+            -3.804535,
+            43.363404
+          ],
+          [
+            -3.812238,
+            43.362668
+          ],
+          [
+            -3.82,
+            43.362422
+          ],
+          [
+            -3.827762,
+            43.362668
+          ],
+          [
+            -3.835465,
+            43.363404
+          ],
+          [
+            -3.84305,
+            43.364625
+          ],
+          [
+            -3.85046,
+            43.366322
+          ],
+          [
+            -3.857638,
+            43.368481
+          ],
+          [
+            -3.864529,
+            43.371087
+          ],
+          [
+            -3.871082,
+            43.374119
+          ],
+          [
+            -3.877245,
+            43.377553
+          ],
+          [
+            -3.882974,
+            43.381365
+          ],
+          [
+            -3.888222,
+            43.385526
+          ],
+          [
+            -3.892952,
+            43.390002
+          ],
+          [
+            -3.897127,
+            43.394761
+          ],
+          [
+            -3.900714,
+            43.399766
+          ],
+          [
+            -3.903687,
+            43.404979
+          ],
+          [
+            -3.906024,
+            43.41036
+          ],
+          [
+            -3.907705,
+            43.415869
+          ],
+          [
+            -3.908719,
+            43.421463
+          ],
+          [
+            -3.909058,
+            43.4271
+          ],
+          [
+            -3.908719,
+            43.432737
+          ],
+          [
+            -3.907705,
+            43.438331
+          ],
+          [
+            -3.906024,
+            43.44384
+          ],
+          [
+            -3.903687,
+            43.449221
+          ],
+          [
+            -3.900714,
+            43.454434
+          ],
+          [
+            -3.897127,
+            43.459439
+          ],
+          [
+            -3.892952,
+            43.464198
+          ],
+          [
+            -3.888222,
+            43.468674
+          ],
+          [
+            -3.882974,
+            43.472835
+          ],
+          [
+            -3.877245,
+            43.476647
+          ],
+          [
+            -3.871082,
+            43.480081
+          ],
+          [
+            -3.864529,
+            43.483113
+          ],
+          [
+            -3.857638,
+            43.485719
+          ],
+          [
+            -3.85046,
+            43.487878
+          ],
+          [
+            -3.84305,
+            43.489575
+          ],
+          [
+            -3.835465,
+            43.490796
+          ],
+          [
+            -3.827762,
+            43.491532
+          ],
+          [
+            -3.82,
+            43.491778
+          ]
+        ]
+      ]
+    },
+    {
+      "name": "TMA SANTANDER",
+      "identifier": "LEXJ TMA",
+      "kind": "TMA",
+      "lower": 305,
+      "lower_reference": "AGL",
+      "upper": 1500,
+      "upper_reference": "AMSL",
+      "applies_at_height": false,
+      "rings": [
+        [
+          [
+            -3.8256,
+            43.524532
+          ],
+          [
+            -3.821283,
+            43.524396
+          ],
+          [
+            -3.817,
+            43.523987
+          ],
+          [
+            -3.812781,
+            43.523308
+          ],
+          [
+            -3.808661,
+            43.522365
+          ],
+          [
+            -3.804669,
+            43.521166
+          ],
+          [
+            -3.800836,
+            43.519718
+          ],
+          [
+            -3.797192,
+            43.518034
+          ],
+          [
+            -3.793765,
+            43.516126
+          ],
+          [
+            -3.790579,
+            43.514008
+          ],
+          [
+            -3.78766,
+            43.511697
+          ],
+          [
+            -3.78503,
+            43.50921
+          ],
+          [
+            -3.782708,
+            43.506566
+          ],
+          [
+            -3.780713,
+            43.503786
+          ],
+          [
+            -3.77906,
+            43.50089
+          ],
+          [
+            -3.777761,
+            43.4979
+          ],
+          [
+            -3.776825,
+            43.49484
+          ],
+          [
+            -3.776261,
+            43.491732
+          ],
+          [
+            -3.776073,
+            43.4886
+          ],
+          [
+            -3.776261,
+            43.485468
+          ],
+          [
+            -3.776825,
+            43.48236
+          ],
+          [
+            -3.777761,
+            43.4793
+          ],
+          [
+            -3.77906,
+            43.47631
+          ],
+          [
+            -3.780713,
+            43.473414
+          ],
+          [
+            -3.782708,
+            43.470634
+          ],
+          [
+            -3.78503,
+            43.46799
+          ],
+          [
+            -3.78766,
+            43.465503
+          ],
+          [
+            -3.790579,
+            43.463192
+          ],
+          [
+            -3.793765,
+            43.461074
+          ],
+          [
+            -3.797192,
+            43.459166
+          ],
+          [
+            -3.800836,
+            43.457482
+          ],
+          [
+            -3.804669,
+            43.456034
+          ],
+          [
+            -3.808661,
+            43.454835
+          ],
+          [
+            -3.812781,
+            43.453892
+          ],
+          [
+            -3.817,
+            43.453213
+          ],
+          [
+            -3.821283,
+            43.452804
+          ],
+          [
+            -3.8256,
+            43.452668
+          ],
+          [
+            -3.829917,
+            43.452804
+          ],
+          [
+            -3.8342,
+            43.453213
+          ],
+          [
+            -3.838419,
+            43.453892
+          ],
+          [
+            -3.842539,
+            43.454835
+          ],
+          [
+            -3.846531,
+            43.456034
+          ],
+          [
+            -3.850364,
+            43.457482
+          ],
+          [
+            -3.854008,
+            43.459166
+          ],
+          [
+            -3.857435,
+            43.461074
+          ],
+          [
+            -3.860621,
+            43.463192
+          ],
+          [
+            -3.86354,
+            43.465503
+          ],
+          [
+            -3.86617,
+            43.46799
+          ],
+          [
+            -3.868492,
+            43.470634
+          ],
+          [
+            -3.870487,
+            43.473414
+          ],
+          [
+            -3.87214,
+            43.47631
+          ],
+          [
+            -3.873439,
+            43.4793
+          ],
+          [
+            -3.874375,
+            43.48236
+          ],
+          [
+            -3.874939,
+            43.485468
+          ],
+          [
+            -3.875127,
+            43.4886
+          ],
+          [
+            -3.874939,
+            43.491732
+          ],
+          [
+            -3.874375,
+            43.49484
+          ],
+          [
+            -3.873439,
+            43.4979
+          ],
+          [
+            -3.87214,
+            43.50089
+          ],
+          [
+            -3.870487,
+            43.503786
+          ],
+          [
+            -3.868492,
+            43.506566
+          ],
+          [
+            -3.86617,
+            43.50921
+          ],
+          [
+            -3.86354,
+            43.511697
+          ],
+          [
+            -3.860621,
+            43.514008
+          ],
+          [
+            -3.857435,
+            43.516126
+          ],
+          [
+            -3.854008,
+            43.518034
+          ],
+          [
+            -3.850364,
+            43.519718
+          ],
+          [
+            -3.846531,
+            43.521166
+          ],
+          [
+            -3.842539,
+            43.522365
+          ],
+          [
+            -3.838419,
+            43.523308
+          ],
+          [
+            -3.8342,
+            43.523987
+          ],
+          [
+            -3.829917,
+            43.524396
+          ],
+          [
+            -3.8256,
+            43.524532
+          ]
+        ]
+      ]
+    }
+  ],
+  "live": {
+    "contract": "shoot_live.v1",
+    "shoot_id": "00000000-0000-4000-8000-000000000341",
+    "generated_at": "2026-10-01T15:48:00Z",
+    "refresh_s": 45,
+    "experimental": true,
+    "located": true,
+    "lat": 43.4686,
+    "lon": -3.7656,
+    "max_height_m": 120,
+    "disclaimer": "Rodando reúne nuestras fuentes con su hora. Informa al piloto: no es un sistema anticolisión ni sustituye su criterio, y la decisión de volar es suya.",
+    "wind": {
+      "available": true,
+      "reason": null,
+      "stale": false,
+      "fetched_at": "2026-10-01T15:45:00Z",
+      "age_s": 180,
+      "aircraft": "DJI Mavic 3 Pro",
+      "own_limit": true,
+      "wind_limit_ms": 12.0,
+      "gust_limit_ms": 10.6,
+      "aloft_height_m": 120,
+      "now": {
+        "time": "2026-10-01T17:00",
+        "hour": "17:00",
+        "wind_ms": 5.0,
+        "gusts_ms": 7.5,
+        "wind_aloft_ms": 8.6,
+        "worst": "OK",
+        "factors": [],
+        "stop_factors": []
+      },
+      "next_hour": {
+        "time": "2026-10-01T18:00",
+        "hour": "18:00",
+        "wind_ms": 5.8,
+        "gusts_ms": 9.4,
+        "wind_aloft_ms": 9.2,
+        "worst": "CAUTION",
+        "factors": [
+          "GUSTS"
+        ],
+        "stop_factors": []
+      },
+      "source": "open_meteo",
+      "attribution": "Open-Meteo.com (CC BY 4.0)"
+    },
+    "light": {
+      "available": true,
+      "timezone": "Europe/Madrid",
+      "sunset": {
+        "at": "2026-10-01T17:49:00Z",
+        "clock": "19:49",
+        "in_s": 7260
+      },
+      "golden_hour_start": {
+        "at": "2026-10-01T17:09:00Z",
+        "clock": "19:09",
+        "in_s": 4860
+      },
+      "golden_hour_end": {
+        "at": "2026-10-01T18:05:00Z",
+        "clock": "20:05",
+        "in_s": 8220
+      },
+      "civil_dusk": {
+        "at": "2026-10-01T18:16:00Z",
+        "clock": "20:16",
+        "in_s": 8880
+      },
+      "after_civil_dusk": false,
+      "source": "noaa_solar_calculator",
+      "source_url": "https://gml.noaa.gov/grad/solcalc/"
+    },
+    "notams": {
+      "available": true,
+      "reason": null,
+      "stale": false,
+      "fetched_at": "2026-10-01T15:36:00Z",
+      "age_s": 720,
+      "ceiling_m": 120,
+      "active": [],
+      "next": null,
+      "set_aside": 2,
+      "lookahead_h": 12,
+      "attribution": "ENAIRE",
+      "viewer_url": "https://drones.enaire.es"
+    },
+    "kp": {
+      "available": true,
+      "scope": "planetary",
+      "kp": 2.33,
+      "scale": null,
+      "observed_at": "2026-10-01T15:00:00+00:00",
+      "attribution": "NOAA SWPC",
+      "source_url": "https://www.swpc.noaa.gov"
+    },
+    "frequencies": {
+      "lat": 43.4686,
+      "lon": -3.7656,
+      "radius_km": 50,
+      "aerodromes": [
+        {
+          "icao": "LEXJ",
+          "name": "Seve Ballesteros-Santander",
+          "kind": "AD",
+          "city": "Santander",
+          "lat": 43.4271,
+          "lon": -3.82,
+          "distance_km": 6.3,
+          "frequencies": [
+            {
+              "service": "TWR",
+              "kind": "TWR",
+              "description": null,
+              "value": "118.705",
+              "notation": "MHZ"
+            },
+            {
+              "service": "ATIS",
+              "kind": "ATIS",
+              "description": null,
+              "value": "127.380",
+              "notation": "MHZ"
+            },
+            {
+              "service": "APP",
+              "kind": "APP",
+              "description": null,
+              "value": "120.700",
+              "notation": "MHZ"
+            }
+          ]
+        }
+      ],
+      "source": "OurAirports",
+      "attribution": "OurAirports",
+      "licence": "Public domain",
+      "source_url": "https://ourairports.com",
+      "data_page_url": "https://ourairports.com/data/",
+      "dataset_vintage": null,
+      "imported_at": null,
+      "verify_note": "Frecuencias de OurAirports (dominio público), no del AIP: verifica cada una en el AIP de ENAIRE antes de usarla.",
+      "aip_url": "https://aip.enaire.es",
+      "volmet": {
+        "lat": 43.4686,
+        "lon": -3.7656,
+        "nearest": {
+          "name": "MADRID",
+          "call_sign": "Madrid VOLMET",
+          "value": "126.000",
+          "notation": "MHZ",
+          "schedule": "H24",
+          "broadcast": "",
+          "content": "",
+          "aerodromes_broadcast": [],
+          "icao": "LEMD",
+          "distance_km": 330
+        },
+        "others": [],
+        "source_url": "",
+        "vintage": "",
+        "reviewed_at": "2026-09-01",
+        "aerodrome_attribution": "",
+        "aerodrome_vintage": ""
+      }
+    },
+    "enaire_frequencies": [],
+    "sources": [
+      {
+        "source": "weather",
+        "available": true,
+        "stale": false,
+        "fetched_at": null,
+        "age_s": 180,
+        "max_age_s": 7200
+      },
+      {
+        "source": "notam",
+        "available": true,
+        "stale": false,
+        "fetched_at": null,
+        "age_s": 720,
+        "max_age_s": 1800
+      },
+      {
+        "source": "kp",
+        "available": true,
+        "stale": false,
+        "fetched_at": null,
+        "age_s": 2280,
+        "max_age_s": 21600
+      }
+    ],
+    "alerts": [],
+    "alert_policy": [
+      {
+        "type": "traffic",
+        "priority": 1,
+        "repeat_after_s": 60
+      },
+      {
+        "type": "wind",
+        "priority": 2,
+        "repeat_after_s": 900
+      },
+      {
+        "type": "notam",
+        "priority": 3,
+        "repeat_after_s": null
+      },
+      {
+        "type": "light",
+        "priority": 4,
+        "repeat_after_s": null
+      },
+      {
+        "type": "kp",
+        "priority": 5,
+        "repeat_after_s": 10800
+      },
+      {
+        "type": "data",
+        "priority": 6,
+        "repeat_after_s": 300
+      }
+    ],
+    "client_alerts": [
+      {
+        "key": "data.connection_lost",
+        "type": "data",
+        "priority": 6,
+        "severity": "caution",
+        "source": "aerset",
+        "message": "Sin conexión con Aerset: lo que ves puede estar desactualizado. Mira la edad de cada dato.",
+        "facts": {
+          "distance_km": null,
+          "bearing_deg": null,
+          "sector": null,
+          "closing": null,
+          "track_deg": null,
+          "ground_speed_kt": null,
+          "altitude_ft": null,
+          "altitude_kind": null,
+          "category": null,
+          "count": null,
+          "band_from_ground": null,
+          "factor": null,
+          "factors": null,
+          "measured_ms": null,
+          "limit_ms": null,
+          "hour": null,
+          "own_limit": null,
+          "aircraft": null,
+          "height_m": null,
+          "notam_id": null,
+          "floor_text": null,
+          "schedule_known": null,
+          "activates_at": null,
+          "event": null,
+          "threshold_min": null,
+          "minutes": null,
+          "clock": null,
+          "kp": null,
+          "scale": null,
+          "source": null,
+          "age_s": null
+        },
+        "reason": "live.data.connection_lost"
+      }
+    ]
+  },
+  "traffic": {
+    "available": true,
+    "reason": null,
+    "stale": false,
+    "experimental": true,
+    "lat": 43.4686,
+    "lon": -3.7656,
+    "radius_km": 15,
+    "ceiling_ft": 10000,
+    "refresh_s": 10,
+    "aircraft": [
+      {
+        "source": "adsb",
+        "lat": 43.49555,
+        "lon": -3.76436,
+        "distance_km": 3.0,
+        "bearing_deg": 2,
+        "altitude_ft": 1500,
+        "altitude_kind": "pressure",
+        "track_deg": 190,
+        "ground_speed_kt": 95,
+        "vertical_rate_fpm": -400,
+        "type_code": null,
+        "category": "A1",
+        "age_s": 4
+      },
+      {
+        "source": "adsb",
+        "lat": 43.43626,
+        "lon": -3.79283,
+        "distance_km": 4.2,
+        "bearing_deg": 211,
+        "altitude_ft": 2800,
+        "altitude_kind": "pressure",
+        "track_deg": 68,
+        "ground_speed_kt": 110,
+        "vertical_rate_fpm": 500,
+        "type_code": null,
+        "category": "A1",
+        "age_s": 6
+      },
+      {
+        "source": "ogn",
+        "lat": 43.43806,
+        "lon": -3.72104,
+        "distance_km": 5.0,
+        "bearing_deg": 133,
+        "altitude_ft": 1900,
+        "altitude_kind": "geometric",
+        "track_deg": 300,
+        "ground_speed_kt": 40,
+        "vertical_rate_fpm": 0,
+        "type_code": null,
+        "category": "B1",
+        "age_s": 7
+      },
+      {
+        "source": "adsb",
+        "lat": 43.56741,
+        "lon": -3.6542,
+        "distance_km": 14.2,
+        "bearing_deg": 39,
+        "altitude_ft": 3500,
+        "altitude_kind": "pressure",
+        "track_deg": 210,
+        "ground_speed_kt": 120,
+        "vertical_rate_fpm": 0,
+        "type_code": null,
+        "category": "A1",
+        "age_s": 5
+      },
+      {
+        "source": "adsb",
+        "lat": 43.37877,
+        "lon": -3.61707,
+        "distance_km": 15.6,
+        "bearing_deg": 130,
+        "altitude_ft": 4200,
+        "altitude_kind": "pressure",
+        "track_deg": 300,
+        "ground_speed_kt": 130,
+        "vertical_rate_fpm": 0,
+        "type_code": null,
+        "category": "A1",
+        "age_s": 8
+      }
+    ],
+    "sources": [
+      {
+        "source": "adsb",
+        "available": true,
+        "reason": null,
+        "stale": false,
+        "fetched_at": null,
+        "age_s": 4,
+        "retry_after_s": null,
+        "attribution": "© adsb.lol contributors, ODbL",
+        "licence": "ODbL",
+        "licence_url": "https://opendatacommons.org/licenses/odbl/",
+        "source_url": "https://adsb.lol"
+      },
+      {
+        "source": "ogn",
+        "available": true,
+        "reason": null,
+        "stale": false,
+        "fetched_at": null,
+        "age_s": 7,
+        "retry_after_s": null,
+        "attribution": "Open Glider Network (glidernet.org), ODbL",
+        "licence": "ODbL",
+        "licence_url": "https://opendatacommons.org/licenses/odbl/",
+        "source_url": "https://www.glidernet.org"
+      }
+    ],
+    "alerts": []
+  },
+  "trafficAlert": {
+    "key": "traffic.approaching",
+    "type": "traffic",
+    "priority": 1,
+    "severity": "caution",
+    "source": "adsblol_ogn",
+    "message": "Tráfico visible a 3 km al norte, 1.500 pies, acercándose. No todo el tráfico emite su posición.",
+    "facts": {
+      "distance_km": 3.0,
+      "bearing_deg": 2,
+      "sector": "n",
+      "closing": true,
+      "track_deg": 190,
+      "ground_speed_kt": 95,
+      "altitude_ft": 1500,
+      "altitude_kind": "pressure",
+      "category": "A1",
+      "count": 1,
+      "band_from_ground": true,
+      "factor": null,
+      "factors": null,
+      "measured_ms": null,
+      "limit_ms": null,
+      "hour": null,
+      "own_limit": null,
+      "aircraft": null,
+      "height_m": null,
+      "notam_id": null,
+      "floor_text": null,
+      "schedule_known": null,
+      "activates_at": null,
+      "event": null,
+      "threshold_min": null,
+      "minutes": null,
+      "clock": null,
+      "kp": null,
+      "scale": null,
+      "source": null,
+      "age_s": 4
+    },
+    "reason": "live.traffic.approaching"
+  },
+  "checklists": {
+    "before": {
+      "phases": [
+        {
+          "phase": "before_takeoff",
+          "items": [
+            {
+              "id": "00000000-0000-4000-8000-000000000201",
+              "label": "DJI Mini 4 Pro · 1581F6Z",
+              "section": "Equipo",
+              "state": "DONE",
+              "sort": 900,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": "equipment.00000000-0000-4000-8000-0000000000e1",
+              "moment": null,
+              "phase": "before_takeoff",
+              "equipment_id": "00000000-0000-4000-8000-0000000000e1",
+              "equipment_code": "7K2P9QX",
+              "equipment_category": "DRONE_STAB"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000202",
+              "label": "DJI RC 2 · RC2-4471",
+              "section": "Equipo",
+              "state": "TODO",
+              "sort": 901,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": "equipment.00000000-0000-4000-8000-0000000000e2",
+              "moment": null,
+              "phase": "before_takeoff",
+              "equipment_id": "00000000-0000-4000-8000-0000000000e2",
+              "equipment_code": "R4C2M8N",
+              "equipment_category": "REMOTE"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000203",
+              "label": "DJI Batería Mini 4 Pro · B1",
+              "section": "Equipo",
+              "state": "TODO",
+              "sort": 902,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": "equipment.00000000-0000-4000-8000-0000000000e3",
+              "moment": null,
+              "phase": "before_takeoff",
+              "equipment_id": "00000000-0000-4000-8000-0000000000e3",
+              "equipment_code": "B1T7Q2Z",
+              "equipment_category": "BATTERY"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000204",
+              "label": "DJI Batería Mini 4 Pro · B2",
+              "section": "Equipo",
+              "state": "TODO",
+              "sort": 903,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": "equipment.00000000-0000-4000-8000-0000000000e4",
+              "moment": null,
+              "phase": "before_takeoff",
+              "equipment_id": "00000000-0000-4000-8000-0000000000e4",
+              "equipment_code": "B2W9K4D",
+              "equipment_category": "BATTERY"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000101",
+              "label": "Zona despejada de personas ajenas",
+              "section": "PREFLIGHT",
+              "state": "DONE",
+              "sort": 1,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "before_takeoff"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000102",
+              "label": "Hélices sin daños",
+              "section": "PREFLIGHT",
+              "state": "DONE",
+              "sort": 2,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "before_takeoff"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000103",
+              "label": "Punto de despegue fijado",
+              "section": "PREFLIGHT",
+              "state": "TODO",
+              "sort": 3,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "before_takeoff"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000104",
+              "label": "Retorno a casa comprobado",
+              "section": "PREFLIGHT",
+              "state": "TODO",
+              "sort": 4,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "before_takeoff"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000105",
+              "label": "Calibración de la brújula",
+              "section": "PREFLIGHT",
+              "state": "TODO",
+              "sort": 5,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "before_takeoff"
+            }
+          ],
+          "ticked": 3,
+          "total": 9
+        },
+        {
+          "phase": "in_flight",
+          "items": [
+            {
+              "id": "00000000-0000-4000-8000-000000000106",
+              "label": "Línea de vista con la aeronave",
+              "section": "PREFLIGHT",
+              "state": "TODO",
+              "sort": 6,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "in_flight"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000107",
+              "label": "Observador en su puesto",
+              "section": "PREFLIGHT",
+              "state": "TODO",
+              "sort": 7,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "in_flight"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000108",
+              "label": "Batería por encima del 30 %",
+              "section": "PREFLIGHT",
+              "state": "TODO",
+              "sort": 8,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "in_flight"
+            }
+          ],
+          "ticked": 0,
+          "total": 3
+        },
+        {
+          "phase": "after_landing",
+          "items": [
+            {
+              "id": "00000000-0000-4000-8000-000000000109",
+              "label": "Motores parados y batería fuera",
+              "section": "PREFLIGHT",
+              "state": "TODO",
+              "sort": 9,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "after_landing"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000110",
+              "label": "Anotar incidencias",
+              "section": "PREFLIGHT",
+              "state": "TODO",
+              "sort": 10,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "after_landing"
+            }
+          ],
+          "ticked": 0,
+          "total": 2
+        },
+        {
+          "phase": "other",
+          "items": [],
+          "ticked": 0,
+          "total": 0
+        }
+      ],
+      "sentence": "2 de 10 hechos.",
+      "total": 14,
+      "ticked": 3
+    },
+    "flying": {
+      "phases": [
+        {
+          "phase": "before_takeoff",
+          "items": [
+            {
+              "id": "00000000-0000-4000-8000-000000000201",
+              "label": "DJI Mini 4 Pro · 1581F6Z",
+              "section": "Equipo",
+              "state": "DONE",
+              "sort": 900,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": "equipment.00000000-0000-4000-8000-0000000000e1",
+              "moment": null,
+              "phase": "before_takeoff",
+              "equipment_id": "00000000-0000-4000-8000-0000000000e1",
+              "equipment_code": "7K2P9QX",
+              "equipment_category": "DRONE_STAB"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000202",
+              "label": "DJI RC 2 · RC2-4471",
+              "section": "Equipo",
+              "state": "DONE",
+              "sort": 901,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": "equipment.00000000-0000-4000-8000-0000000000e2",
+              "moment": null,
+              "phase": "before_takeoff",
+              "equipment_id": "00000000-0000-4000-8000-0000000000e2",
+              "equipment_code": "R4C2M8N",
+              "equipment_category": "REMOTE"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000203",
+              "label": "DJI Batería Mini 4 Pro · B1",
+              "section": "Equipo",
+              "state": "DONE",
+              "sort": 902,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": "equipment.00000000-0000-4000-8000-0000000000e3",
+              "moment": null,
+              "phase": "before_takeoff",
+              "equipment_id": "00000000-0000-4000-8000-0000000000e3",
+              "equipment_code": "B1T7Q2Z",
+              "equipment_category": "BATTERY"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000204",
+              "label": "DJI Batería Mini 4 Pro · B2",
+              "section": "Equipo",
+              "state": "DONE",
+              "sort": 903,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": "equipment.00000000-0000-4000-8000-0000000000e4",
+              "moment": null,
+              "phase": "before_takeoff",
+              "equipment_id": "00000000-0000-4000-8000-0000000000e4",
+              "equipment_code": "B2W9K4D",
+              "equipment_category": "BATTERY"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000101",
+              "label": "Zona despejada de personas ajenas",
+              "section": "PREFLIGHT",
+              "state": "DONE",
+              "sort": 1,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "before_takeoff"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000102",
+              "label": "Hélices sin daños",
+              "section": "PREFLIGHT",
+              "state": "DONE",
+              "sort": 2,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "before_takeoff"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000103",
+              "label": "Punto de despegue fijado",
+              "section": "PREFLIGHT",
+              "state": "DONE",
+              "sort": 3,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "before_takeoff"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000104",
+              "label": "Retorno a casa comprobado",
+              "section": "PREFLIGHT",
+              "state": "DONE",
+              "sort": 4,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "before_takeoff"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000105",
+              "label": "Calibración de la brújula",
+              "section": "PREFLIGHT",
+              "state": "DONE",
+              "sort": 5,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "before_takeoff"
+            }
+          ],
+          "ticked": 9,
+          "total": 9
+        },
+        {
+          "phase": "in_flight",
+          "items": [
+            {
+              "id": "00000000-0000-4000-8000-000000000106",
+              "label": "Línea de vista con la aeronave",
+              "section": "PREFLIGHT",
+              "state": "DONE",
+              "sort": 6,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "in_flight"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000107",
+              "label": "Observador en su puesto",
+              "section": "PREFLIGHT",
+              "state": "DONE",
+              "sort": 7,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "in_flight"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000108",
+              "label": "Batería por encima del 30 %",
+              "section": "PREFLIGHT",
+              "state": "TODO",
+              "sort": 8,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "in_flight"
+            }
+          ],
+          "ticked": 2,
+          "total": 3
+        },
+        {
+          "phase": "after_landing",
+          "items": [
+            {
+              "id": "00000000-0000-4000-8000-000000000109",
+              "label": "Motores parados y batería fuera",
+              "section": "PREFLIGHT",
+              "state": "TODO",
+              "sort": 9,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "after_landing"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000110",
+              "label": "Anotar incidencias",
+              "section": "PREFLIGHT",
+              "state": "TODO",
+              "sort": 10,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "after_landing"
+            }
+          ],
+          "ticked": 0,
+          "total": 2
+        },
+        {
+          "phase": "other",
+          "items": [],
+          "ticked": 0,
+          "total": 0
+        }
+      ],
+      "sentence": "7 de 10 hechos.",
+      "total": 14,
+      "ticked": 11
+    },
+    "offline": {
+      "phases": [
+        {
+          "phase": "before_takeoff",
+          "items": [
+            {
+              "id": "00000000-0000-4000-8000-000000000201",
+              "label": "DJI Mini 4 Pro · 1581F6Z",
+              "section": "Equipo",
+              "state": "DONE",
+              "sort": 900,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": "equipment.00000000-0000-4000-8000-0000000000e1",
+              "moment": null,
+              "phase": "before_takeoff",
+              "equipment_id": "00000000-0000-4000-8000-0000000000e1",
+              "equipment_code": "7K2P9QX",
+              "equipment_category": "DRONE_STAB"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000202",
+              "label": "DJI RC 2 · RC2-4471",
+              "section": "Equipo",
+              "state": "DONE",
+              "sort": 901,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": "equipment.00000000-0000-4000-8000-0000000000e2",
+              "moment": null,
+              "phase": "before_takeoff",
+              "equipment_id": "00000000-0000-4000-8000-0000000000e2",
+              "equipment_code": "R4C2M8N",
+              "equipment_category": "REMOTE"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000203",
+              "label": "DJI Batería Mini 4 Pro · B1",
+              "section": "Equipo",
+              "state": "DONE",
+              "sort": 902,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": "equipment.00000000-0000-4000-8000-0000000000e3",
+              "moment": null,
+              "phase": "before_takeoff",
+              "equipment_id": "00000000-0000-4000-8000-0000000000e3",
+              "equipment_code": "B1T7Q2Z",
+              "equipment_category": "BATTERY"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000204",
+              "label": "DJI Batería Mini 4 Pro · B2",
+              "section": "Equipo",
+              "state": "DONE",
+              "sort": 903,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": "equipment.00000000-0000-4000-8000-0000000000e4",
+              "moment": null,
+              "phase": "before_takeoff",
+              "equipment_id": "00000000-0000-4000-8000-0000000000e4",
+              "equipment_code": "B2W9K4D",
+              "equipment_category": "BATTERY"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000101",
+              "label": "Zona despejada de personas ajenas",
+              "section": "PREFLIGHT",
+              "state": "DONE",
+              "sort": 1,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "before_takeoff"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000102",
+              "label": "Hélices sin daños",
+              "section": "PREFLIGHT",
+              "state": "DONE",
+              "sort": 2,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "before_takeoff"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000103",
+              "label": "Punto de despegue fijado",
+              "section": "PREFLIGHT",
+              "state": "DONE",
+              "sort": 3,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "before_takeoff"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000104",
+              "label": "Retorno a casa comprobado",
+              "section": "PREFLIGHT",
+              "state": "DONE",
+              "sort": 4,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "before_takeoff"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000105",
+              "label": "Calibración de la brújula",
+              "section": "PREFLIGHT",
+              "state": "DONE",
+              "sort": 5,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "before_takeoff"
+            }
+          ],
+          "ticked": 9,
+          "total": 9
+        },
+        {
+          "phase": "in_flight",
+          "items": [
+            {
+              "id": "00000000-0000-4000-8000-000000000106",
+              "label": "Línea de vista con la aeronave",
+              "section": "PREFLIGHT",
+              "state": "DONE",
+              "sort": 6,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "in_flight"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000107",
+              "label": "Observador en su puesto",
+              "section": "PREFLIGHT",
+              "state": "DONE",
+              "sort": 7,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "in_flight"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000108",
+              "label": "Batería por encima del 30 %",
+              "section": "PREFLIGHT",
+              "state": "DONE",
+              "sort": 8,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "in_flight"
+            }
+          ],
+          "ticked": 3,
+          "total": 3
+        },
+        {
+          "phase": "after_landing",
+          "items": [
+            {
+              "id": "00000000-0000-4000-8000-000000000109",
+              "label": "Motores parados y batería fuera",
+              "section": "PREFLIGHT",
+              "state": "TODO",
+              "sort": 9,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "after_landing"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000110",
+              "label": "Anotar incidencias",
+              "section": "PREFLIGHT",
+              "state": "TODO",
+              "sort": 10,
+              "origin": "OPERATIONAL",
+              "backing": "OPERATIONAL",
+              "source_url": null,
+              "reviewed_at": null,
+              "item_key": null,
+              "moment": null,
+              "phase": "after_landing"
+            }
+          ],
+          "ticked": 0,
+          "total": 2
+        },
+        {
+          "phase": "other",
+          "items": [],
+          "ticked": 0,
+          "total": 0
+        }
+      ],
+      "sentence": "8 de 10 hechos.",
+      "total": 14,
+      "ticked": 12
+    }
+  },
+  "session": {
+    "id": "00000000-0000-4000-8000-000000000999",
+    "shoot_id": "00000000-0000-4000-8000-000000000341",
+    "started_at": "2026-10-01T15:35:20Z",
+    "ended_at": null,
+    "open": true,
+    "started_by_me": true,
+    "alerts": 1,
+    "checklist_marks": 7,
+    "events": [],
+    "logbook_proposal": null
+  },
+  "clock": {
+    "before": "2026-10-01T15:20:00Z",
+    "flying": "2026-10-01T15:48:00Z",
+    "traffic": "2026-10-01T15:51:00Z",
+    "offline": "2026-10-01T15:58:00Z",
+    "offlineLastOk": "2026-10-01T15:42:00Z"
+  },
+  "shootDefaults": {
+    "project_id": "00000000-0000-4000-8000-000000000001",
+    "location_id": "00000000-0000-4000-8000-000000000002",
+    "is_night": false,
+    "status": "READY",
+    "notes": null,
+    "operation_type": null,
+    "operator_id": null,
+    "operator_name": null,
+    "operator_registration": null,
+    "equipment": [],
+    "crew": [],
+    "permit_requests": [],
+    "checklist_items": [],
+    "unverified_specs": [],
+    "equipment_warnings": [],
+    "zone_of_operation": null,
+    "connectivity_needs": [],
+    "mobile_coverage_observed": null,
+    "mobile_coverage_note": null,
+    "mobile_coverage_map": {
+      "links": []
+    }
+  }
+}

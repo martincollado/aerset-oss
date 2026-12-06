@@ -1,0 +1,69 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ContactPage from '@/components/public/ContactPage.astro';
+import Public from '@/layouts/Public.astro';
+import { runContact } from '@/lib/contact-form';
+import { localizedPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * «Cuéntanos qué necesitas.» Issue #216.
+ *
+ * An HTML form that posts to its own page and redirects (PRG), like every
+ * mutation in this repository: it works with no JavaScript, `checkOrigin` is
+ * still on and a `POST` without a correct `Origin` gets a 403. The mould:
+ * `/lista-de-espera`, the site's other public form.
+ *
+ * ## Why no field carries `required` nor `type="email"`
+ *
+ * A written rule of this repository: native validation blocks the WHOLE SUBMIT
+ * and silently, so a typo in the address would stop somebody sending the message
+ * they have just written — which is the expensive thing here, because it is four
+ * thousand characters that would have to be typed again. The API validates,
+ * answers naming the field, and the page paints it **keeping everything that
+ * was written**.
+ *
+ * ## The `maxlength` yes, and it comes from the server
+ *
+ * `maxlength` does not block the submit: it trims as you type, which is a notice
+ * and not a door. Its number is asked of the API (`/v1/public/contacto`) because
+ * it is the same one that rejects — a copy here would be a screen promising a
+ * different width from the one accepted. Same rule as the thumbnail cap.
+ *
+ * ## What moved on 2026-08-21, and what did not
+ *
+ * The copy went to `lib/i18n/{es,en}.ts` and the markup to
+ * `components/public/ContactPage.astro`, **both without editing a word**; the
+ * work — the policy, the per-IP brake and the `POST` — went to
+ * `lib/contact-form.ts`, shared with the English address. What stayed here is
+ * the one thing a route cannot delegate: `Astro.redirect` has to be RETURNED by
+ * the page for the PRG to be a PRG.
+ */
+export const prerender = false;
+
+const here = '/contacto';
+const t = copyFor('es', 'contact');
+const outcome = await runContact(Astro, 'es');
+if (outcome.redirect) return outcome.redirect;
+---
+
+<Public
+  title={t.title}
+  description={t.description}
+  alternates={[
+    {
+      locale: 'es',
+      href: new URL(localizedPath('es', here), Astro.site ?? Astro.url).href,
+      isDefault: true,
+    },
+    { locale: 'en', href: new URL(localizedPath('en', here), Astro.site ?? Astro.url).href },
+  ]}
+>
+  <ContactPage
+    locale="es"
+    policy={outcome.policy}
+    error={outcome.error}
+    typed={outcome.typed}
+    done={outcome.done}
+  />
+</Public>

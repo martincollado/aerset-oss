@@ -1,0 +1,667 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ActionButton from '@/components/ActionButton.astro';
+import ActionPanel from '@/components/ActionPanel.astro';
+import Flash from '@/components/Flash.astro';
+import Kicker from '@/components/Kicker.astro';
+import Notice from '@/components/Notice.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import Tag from '@/components/Tag.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import {
+  api,
+  type JobAlertReason,
+  type JobApplication,
+  type JobCandidatePrefs,
+  type JobPosting,
+  type JobProjection,
+  type Tenant,
+} from '@/lib/api';
+import { formatDate } from '@/lib/dates';
+import {
+  bool,
+  errorMessage,
+  fieldChecked,
+  fieldValue,
+  labelIn,
+  optStr,
+  type Submitted,
+  str,
+  submittedValues,
+} from '@/lib/forms';
+import { copyFor, jobBoardVocabulary } from '@/lib/i18n/messages';
+import {
+  applicationStateLabel,
+  applicationStateTone,
+  DECLARED_HOURS_BANDS,
+  slotLabel,
+} from '@/lib/job-board';
+
+/**
+ * ONE OFFER, and applying to it (issue #231, F2).
+ *
+ * ## The consent is the SENDING, with the content in front
+ *
+ * There is no checkbox. `// 04` prints, field by field, exactly what applying
+ * would copy, and the button is underneath it — the decision of the contact page
+ * (#216) applied here. **The sentence under the button is SERVED**
+ * (`/tablon/{id}/proyeccion` → `consent_text`) and never written into this file:
+ * it is stored with the row byte for byte, so a copy in a template would have
+ * the database record that somebody agreed to a text they never read.
+ *
+ * ## What is described and what is judged
+ *
+ * Every line of the projection describes an ARCHIVE — «tiene archivado un
+ * documento en la ranura X que declara caducar el …» — and the sentence comes
+ * from the API. Nothing here says that anybody complies, is in order or may fly:
+ * that is a verdict about a third party, which is #223 in its most expensive
+ * form.
+ *
+ * ## Three states this screen has to tell apart
+ *
+ * The offer is somebody else's and open (apply), it is this studio's OWN (there
+ * is nobody to notify, and the way out is the offerer's screen), or the
+ * application is already sent (its state, its reveal, and withdrawing). None of
+ * the three is an error and none of them is painted as one.
+ */
+
+const { id } = Astro.params;
+const token = Astro.locals.session.token;
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioJobOffer');
+const board = jobBoardVocabulary(locale);
+let error: string | null = null;
+/** WHICH of the two forms failed, so that only that one comes back open. */
+let failedIntent: string | null = null;
+/** And what was TYPED in it (issue #255, wave 63). Split by the same intent
+ *  below: the switches and the application are two acts, so repopulating one
+ *  from the other's submission would be a third answer to «what failed». */
+let submitted: Submitted | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const intent = str(fd, 'intent');
+  try {
+    if (intent === 'preferencias') {
+      // Of the PERSON and not the studio (#177): whoever belongs to two studios
+      // has one answer, not one per studio. Changing it does NOT change anything
+      // already sent — an application carries a frozen snapshot.
+      const band = optStr(fd, 'declared_hours');
+      await api.put<JobCandidatePrefs>(
+        '/v1/bolsa/preferencias',
+        {
+          share_credentials: bool(fd, 'share_credentials'),
+          share_declared_hours: bool(fd, 'share_declared_hours'),
+          declared_hours: band,
+        },
+        token,
+      );
+      return Astro.redirect(`/studio/bolsa/${id}?ok=saved`);
+    }
+    if (intent === 'postular') {
+      await api.post(
+        `/v1/bolsa/tablon/${id}/postulacion`,
+        { message: optStr(fd, 'message') },
+        token,
+      );
+      return Astro.redirect(`/studio/bolsa/${id}?ok=created`);
+    }
+    if (intent === 'retirar') {
+      await api.post(`/v1/bolsa/postulaciones/${str(fd, 'application')}/retirada`, {}, token);
+      return Astro.redirect(`/studio/bolsa/${id}?ok=updated`);
+    }
+  } catch (e) {
+    // The API's sentence travels as it is — it is the one that refused — and the
+    // generic is ours and therefore lives in the catalogue.
+    error = errorMessage(e, locale, copy.unexpectedError);
+    failedIntent = intent;
+    submitted = submittedValues(fd);
+  }
+}
+
+// The posting. A 404 here is the API's own answer to «does not exist» AND to
+// «is not yours», which is one answer on purpose: telling them apart is an
+// oracle for enumerating other studios' drafts (#60, #156). The screen answers
+// the same thing rather than dressing it up.
+let posting: JobPosting;
+try {
+  posting = await api.get<JobPosting>(`/v1/bolsa/tablon/${id}`, token);
+} catch {
+  return new Response('Not found', { status: 404 });
+}
+
+const [tenant, prefs, mine, own, alert] = await Promise.all([
+  api.get<Tenant>('/v1/tenant', token),
+  api.get<JobCandidatePrefs>('/v1/bolsa/preferencias', token).catch(() => null),
+  api.get<JobApplication[]>('/v1/bolsa/postulaciones', token).catch(() => [] as JobApplication[]),
+  api.get<JobPosting[]>('/v1/bolsa/anuncios', token).catch(() => [] as JobPosting[]),
+  // WHY this advert would reach you (#231, F3). Derived from the ACTUAL match
+  // and never from a query parameter, so it cannot be forged by editing an
+  // address and it is true however somebody arrived — from the bell, from the
+  // board, or from a link a friend sent. `.catch(null)` because it is an
+  // explanation and not the offer: nothing on this page may fail because of it.
+  api.get<JobAlertReason>(`/v1/bolsa/tablon/${id}/aviso`, token).catch(() => null),
+]);
+
+const sent = mine.find((a) => a.posting_id === id) ?? null;
+const open = posting.status === 'published';
+// «Es tuyo» is ASKED and not deduced. The tempting shortcut — «the count only
+// travels to the offering studio» — is wrong: `/tablon/{id}` serves no count at
+// all, to anybody. So the own list is what answers it, and the list is also the
+// only endpoint that can: the read policy lets this studio see its own postings
+// in any state, so a draft reaching this screen is by definition ours.
+const isOwn = own.some((p) => p.id === id);
+
+/** What sending would copy. Only asked for when there is something to send. */
+let projection: JobProjection | null = null;
+if (open && !isOwn && !sent) {
+  projection = await api
+    .get<JobProjection>(`/v1/bolsa/tablon/${id}/proyeccion`, token)
+    .catch(() => null);
+}
+
+const dateOf = (iso: string) => formatDate(iso, 'dayMonthYear', locale);
+const bands = DECLARED_HOURS_BANDS[locale];
+const reveal = sent?.revealed ?? {};
+const revealed = Object.values(reveal).some((v) => v !== null && v !== undefined);
+const pilotNamed = Boolean(
+  tenant.operator.pil_first_name?.trim() || tenant.operator.pil_first_surname?.trim(),
+);
+
+/**
+ * The two panels of this screen exist only in ONE of its three states: the
+ * offer is somebody else's, open, and not applied to yet. In the other two
+ * there is nothing to fill in — the offer is ours, or the application is
+ * already sent — and a button opening a form nobody can send would be an
+ * invitation to a dead end.
+ */
+const canApply = open && !isOwn && !sent;
+
+/**
+ * Which panel arrives open (issue #255).
+ *
+ * The screen used to be a 420 px column holding both forms one under the
+ * other, so the advert —the thing you came to read before deciding— shared the
+ * page with a form about yourself. Now the advert keeps the page and the two
+ * forms are asked for.
+ *
+ * `failedIntent` and not a plain `error != null`: saving the switches and
+ * sending the application are two different acts, and reopening both on any
+ * error would put the wrong form in front of somebody.
+ */
+const sharesOpen =
+  Astro.url.searchParams.has('compartir') || (error != null && failedIntent === 'preferencias');
+const applyOpen =
+  Astro.url.searchParams.has('postular') || (error != null && failedIntent === 'postular');
+
+/** The submission, by the same intent each panel reopens on. `retirar` is a
+ *  row button carrying an application id, so it repopulates nothing. */
+const sharesSubmitted = failedIntent === 'preferencias' ? submitted : null;
+const applySubmitted = failedIntent === 'postular' ? submitted : null;
+---
+
+<Studio title={copy.title} section="jobBoard">
+  <PageHeader
+    n="01"
+    kicker={copy.kicker}
+    title={dateOf(posting.flight_date)}
+    section="jobBoard"
+    trail={[{ label: dateOf(posting.flight_date) }]}
+    tight
+  >
+    {/* Two actions and only one of them is filled: applying is what this
+        screen exists for; saying what an application of yours may carry is the
+        step before it, done once. */}
+    {
+      canApply && (
+        <div slot="acciones" class="flex flex-wrap items-center gap-3">
+          <ActionButton panel="compartir" label={copy.sharesAction} open={sharesOpen} />
+          <ActionButton panel="postular" label={copy.applyAction} primary open={applyOpen} />
+        </div>
+      )
+    }
+  </PageHeader>
+
+  <Flash locale={locale} />
+
+  {error && <p class="border-destructive text-destructive mt-6 border p-3 font-mono text-sm">{error}</p>}
+
+  {
+    /* «TE AVISAMOS PORQUE…». A bell that says WHAT and never WHY is a bell
+       people mute: the first useless notice is indistinguishable from the first
+       useful one, and by the third nobody opens either.
+
+       Only when it MATCHES. A list of reasons why an advert would not reach you,
+       printed over the advert you are reading, is noise — the place to answer
+       that is the preferences screen, where the criteria are.
+
+       Every sentence is SERVED (`/tablon/{id}/aviso`), in the reader's own
+       language, and restates a criterion this person wrote and a fact the advert
+       published — never a word about whether the flight is legal or theirs to
+       fly (#223). */
+    alert?.matched && (
+      <section class="border-border mt-8 mb-10 border-l-2 pl-4">
+        <Kicker label={copy.alertKicker} />
+        <p class="text-muted-foreground mt-2 max-w-[60ch] text-sm">
+          {alert.active ? copy.alertLead : copy.alertOffLead}
+        </p>
+        <ul class="text-muted-foreground mt-2 max-w-[60ch] list-disc space-y-1 pl-5 text-sm">
+          {alert.reasons.map((reason) => (
+            <li>{reason}</li>
+          ))}
+        </ul>
+        {!alert.active && (
+          <a href="/studio/notificaciones#alertas" class="btn-line mt-4 inline-block">
+            {copy.alertLink}
+          </a>
+        )}
+      </section>
+    )
+  }
+
+  {/* The two forms are asked for now, and they unfold under the header at
+      full width (#255). What they were is a 420 px column carrying both, one
+      under the other, beside the advert somebody is reading in order to decide
+      — and on a phone that column fell UNDER the advert, so «postularme» was a
+      screen and a half of scrolling away.
+
+      They exist only while there is something to send: with the offer closed,
+      already applied to or one's own, there is no form and therefore no
+      button. Their numerals leave a gap in those states, which is what
+      `DESIGN.md` says a section with nothing to say here does. */}
+  {
+    canApply && (
+      <ActionPanel
+        id="compartir"
+        n="02"
+        title={copy.sharesKicker}
+        open={sharesOpen}
+        closeHref={`/studio/bolsa/${posting.id}`}
+      >
+        {/* What of yourself an application may carry. Born switched off:
+            forgetting leaves you OUT, which is the direction that cannot
+            hurt. */}
+        <p class="text-muted-foreground text-sm">{copy.sharesLead}</p>
+        {/* The PUT replaces all three answers. With the read failed the boxes
+            would come out unticked and saving would reset what the person
+            had chosen (2026-10-02 sweep), so the save goes off and says why. */}
+        {prefs === null && (
+          <Notice class="mt-5" tone="critical" title={copy.sharesUnavailable} />
+        )}
+        <form method="POST" class="mt-5">
+          <input type="hidden" name="intent" value="preferencias" />
+          {/* Each switch takes the whole row: a checkbox and the sentence that
+              explains it are one thing read left to right, and cut to a third
+              of the width the help line came out under the box in five lines. */}
+          <div class="col-span-full space-y-1">
+            <label class="check items-start text-sm whitespace-normal">
+              <input
+                type="checkbox"
+                name="share_credentials"
+                class="mt-0.5"
+                checked={fieldChecked(sharesSubmitted, prefs, 'share_credentials')}
+              />
+              <span>{copy.shareCredentials}</span>
+            </label>
+            <p class="text-meta-xs text-muted-foreground pl-6">{copy.shareCredentialsHelp}</p>
+          </div>
+          <label class="check col-span-full items-start text-sm whitespace-normal">
+            <input
+              type="checkbox"
+              name="share_declared_hours"
+              class="mt-0.5"
+              checked={fieldChecked(sharesSubmitted, prefs, 'share_declared_hours')}
+            />
+            <span>{copy.shareHours}</span>
+          </label>
+          <div>
+            <label for="declared_hours">{copy.hoursLabel}</label>
+            <select id="declared_hours" name="declared_hours">
+              <option value="">{copy.hoursNone}</option>
+              {bands.map(([value, text]) => (
+                <option
+                  value={value}
+                  selected={fieldValue(sharesSubmitted, prefs, 'declared_hours') === value}
+                >
+                  {text}
+                </option>
+              ))}
+            </select>
+            <p class="text-meta-xs text-muted-foreground mt-1">{copy.hoursHelp}</p>
+          </div>
+          <div class="col-span-full">
+            <button type="submit" class="btn-line" disabled={prefs === null}>
+              {copy.saveShares}
+            </button>
+          </div>
+        </form>
+      </ActionPanel>
+    )
+  }
+  {
+    canApply && (
+      <ActionPanel
+        id="postular"
+        n="03"
+        title={copy.projectionKicker}
+        open={applyOpen}
+        closeHref={`/studio/bolsa/${posting.id}`}
+      >
+        {/* THE OPT-IN. Exactly what is going to be copied, with the served
+            consent sentence and the button underneath. */}
+        <p class="text-muted-foreground text-sm">{copy.projectionLead}</p>
+
+        <dl class="mt-5 space-y-4 text-sm">
+          <div>
+            <dt class="text-meta text-muted-foreground">{copy.projectionName}</dt>
+            <dd class="mt-1">
+              {projection?.display_name || (
+                <span class="text-muted-foreground">{copy.projectionNameMissing}</span>
+              )}
+            </dd>
+          </div>
+          {projection && projection.credentials.length > 0 && (
+            <div>
+              <dt class="text-meta text-muted-foreground">{board.requires}</dt>
+              <dd class="mt-1 space-y-2">
+                {/* The SENTENCE the API composed, printed as it comes: it
+                    describes an archive and never judges it, and it is what
+                    gets stored. */}
+                {projection.credentials.map((c) => (
+                  <p class="text-muted-foreground">{c.sentence}.</p>
+                ))}
+              </dd>
+            </div>
+          )}
+          {projection?.declared_hours && (
+            <div>
+              <dt class="text-meta text-muted-foreground">{copy.projectionHours}</dt>
+              <dd class="mt-1 text-muted-foreground">{projection.declared_hours}</dd>
+            </div>
+          )}
+          {projection && projection.credentials.length === 0 && !projection.declared_hours && (
+            <p class="text-muted-foreground">{copy.projectionNothing}</p>
+          )}
+        </dl>
+
+        <form method="POST" class="mt-6">
+          <input type="hidden" name="intent" value="postular" />
+          {/* The message, the consent sentence and the button take the whole
+              row and keep that order: what is being agreed to goes IN FRONT of
+              the button and not in a column beside it (#216). */}
+          <div class="col-span-full">
+            <label for="message">{copy.messageLabel}</label>
+            <textarea id="message" name="message" rows="3" maxlength="2000"
+              >{fieldValue(applySubmitted, null, 'message')}</textarea
+            >
+            <p class="text-meta-xs text-muted-foreground mt-1">{copy.messageHelp}</p>
+          </div>
+          {projection && (
+            /* SERVED, never written here: it is stored with the row byte
+               for byte. `font-sans normal-case` because `global.css` styles
+               a bare `<label>` in the meta register, which is right for two
+               words and illegible for three lines somebody has to read. */
+            <p class="text-muted-foreground border-border col-span-full border-l-2 pl-3 text-sm leading-relaxed">
+              {projection.consent_text}
+            </p>
+          )}
+          <div class="col-span-full">
+            <button type="submit" class="btn-primary" disabled={!pilotNamed}>
+              {copy.apply}
+            </button>
+          </div>
+        </form>
+      </ActionPanel>
+    )
+  }
+
+  {/* The three states this screen tells apart, in the place the answer to
+      «¿puedo postularme?» belongs: over the advert, not beside it. */}
+  {
+    isOwn ? (
+      <div class="mt-10">
+        <Notice
+          tone="info"
+          kicker={copy.ownKicker}
+          title={copy.ownBody}
+          actionHref={`/studio/bolsa/anuncios/${posting.id}`}
+          actionLabel={copy.ownLink}
+        />
+      </div>
+    ) : sent ? (
+      <div class="mt-10">
+          /* Already applied. The state, what was revealed if somebody accepted,
+             and the way out — which stays open from ACCEPTED, because a pilot who
+             can no longer go has to be able to say so. */
+          <section class="border-border bg-card rounded-lg border p-6">
+            {/* `06` and not `04`, and the gap is the point. This section and
+                «qué compartes» are two DIFFERENT sections that never appear at
+                once — you have applied, or you have not — so sharing a numeral
+                would make it identify a POSITION instead of a section, different
+                depending on the state. `DESIGN.md`: a gap reads as «esa sección
+                no tiene nada que decir aquí»; a numeral that moves reads as
+                nothing at all. */}
+            <Kicker n="04" label={copy.sentKicker} />
+            <p class="mt-3">
+              <Tag
+                tone={applicationStateTone(sent.state)}
+                label={applicationStateLabel(sent.state, locale)}
+              />
+            </p>
+            <p class="text-muted-foreground mt-3 font-mono text-sm">
+              {copy.sentOn} {formatDate(sent.created_at, 'dayMonthYear', locale)}
+            </p>
+            {sent.message && (
+              <p class="text-muted-foreground mt-3 whitespace-pre-line text-sm">{sent.message}</p>
+            )}
+
+            {sent.state === 'accepted' && (
+              <div class="border-border mt-6 border-t pt-6">
+                <Kicker label={board.reveal.kicker} />
+                <p class="mt-2 text-sm">{board.reveal.heading}</p>
+                <p class="text-muted-foreground mt-1 text-sm">{board.reveal.lead}</p>
+                {sent.reveal_purged ? (
+                  <p class="text-muted-foreground mt-3 text-sm">{board.reveal.purged}</p>
+                ) : !revealed ? (
+                  <p class="text-muted-foreground mt-3 text-sm">{board.reveal.nothing}</p>
+                ) : (
+                  <dl class="mt-4 space-y-3 text-sm">
+                    {reveal.lat != null && reveal.lon != null && (
+                      <div>
+                        <dt class="text-meta text-muted-foreground">{board.reveal.point}</dt>
+                        {/* Mono, and with a point and not a comma: a coordinate is
+                            not a quantity to read, it is a code somebody
+                            transcribes into ENAIRE and into the Ministry's form. */}
+                        <dd class="mt-1 font-mono">
+                          {reveal.lat}, {reveal.lon}{' '}
+                          {/* Framed: it leaves the product. DESIGN.md (b). */}
+                          <a
+                            class={studioButtonVariants({ variant: 'row' })}
+                            href={`https://www.google.com/maps?q=${reveal.lat},${reveal.lon}`}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                          >
+                            {board.reveal.mapLink}
+                            <span aria-hidden="true">↗</span>
+                          </a>
+                        </dd>
+                      </div>
+                    )}
+                    {reveal.place_name && (
+                      <div>
+                        <dt class="text-meta text-muted-foreground">{board.reveal.place}</dt>
+                        <dd class="mt-1">{reveal.place_name}</dd>
+                      </div>
+                    )}
+                    {(reveal.start_time || reveal.end_time) && (
+                      <div>
+                        <dt class="text-meta text-muted-foreground">{board.reveal.window}</dt>
+                        <dd class="mt-1 font-mono">
+                          {reveal.start_time ?? '—'} – {reveal.end_time ?? '—'}
+                        </dd>
+                      </div>
+                    )}
+                    {reveal.access_notes && (
+                      <div>
+                        <dt class="text-meta text-muted-foreground">{board.reveal.access}</dt>
+                        <dd class="mt-1 whitespace-pre-line">{reveal.access_notes}</dd>
+                      </div>
+                    )}
+                    {(reveal.contact_name || reveal.contact_email || reveal.contact_phone) && (
+                      <div>
+                        <dt class="text-meta text-muted-foreground">{board.reveal.contact}</dt>
+                        <dd class="mt-1">
+                          {reveal.contact_name && <span>{reveal.contact_name}</span>}
+                          {reveal.contact_email && (
+                            <span class="block font-mono">{reveal.contact_email}</span>
+                          )}
+                          {reveal.contact_phone && (
+                            <span class="block font-mono">{reveal.contact_phone}</span>
+                          )}
+                        </dd>
+                      </div>
+                    )}
+                    {reveal.note && (
+                      <div>
+                        <dt class="text-meta text-muted-foreground">{board.reveal.note}</dt>
+                        <dd class="mt-1 whitespace-pre-line">{reveal.note}</dd>
+                      </div>
+                    )}
+                  </dl>
+                )}
+              </div>
+            )}
+
+            {sent.state !== 'withdrawn' && (
+              /* Confirmed IN THE ROW, and the destructive button where the one
+                 just pressed was NOT: a `confirm()` is walked through with Enter
+                 without reading it, and a button under the cursor gets the
+                 second click of whoever is in a hurry. */
+              <div class="border-border mt-6 border-t pt-6">
+                {Astro.url.searchParams.get('retirar') === String(sent.id) ? (
+                  <form method="POST" class="space-y-3">
+                    <p class="text-muted-foreground text-sm">{copy.withdrawAsk}</p>
+                    <input type="hidden" name="intent" value="retirar" />
+                    <input type="hidden" name="application" value={sent.id} />
+                    <div class="flex flex-wrap gap-3">
+                      <a href={`/studio/bolsa/${posting.id}`} class="btn-row">
+                        {copy.withdrawCancel}
+                      </a>
+                      <button type="submit" class="btn-danger">
+                        {copy.withdrawConfirm}
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <a
+                    href={`/studio/bolsa/${posting.id}?retirar=${sent.id}`}
+                    class="btn-row btn-row-danger"
+                  >
+                    {copy.withdraw}
+                  </a>
+                )}
+              </div>
+            )}
+
+            <a href="/studio/bolsa/candidaturas" class="btn-row mt-6 inline-block">
+              {copy.seeApplications}
+            </a>
+          </section>
+      </div>
+    ) : !open ? (
+      <div class="mt-10">
+        <Notice tone="info" kicker={copy.closedKicker} title={copy.closedBody} />
+      </div>
+    ) : null
+  }
+
+  <div>
+    <Kicker n="05" label={copy.factsKicker} />
+    <dl class="mt-4 grid gap-x-8 gap-y-4 sm:grid-cols-2">
+      <div>
+        <dt class="text-meta text-muted-foreground">{board.facts.date}</dt>
+        <dd class="mt-1 font-mono">{dateOf(posting.flight_date)}</dd>
+      </div>
+      <div>
+        {/* The WORKLOAD and not a calendar: the exact window is one of the two
+            things the snapshot was born without (owner decision 2). */}
+        <dt class="text-meta text-muted-foreground">{board.facts.workBefore.trim()}</dt>
+        <dd class="mt-1 font-mono">
+          {posting.work_hours
+            ? `${posting.work_hours}${board.facts.workAfter}`
+            : board.facts.workUnknown}
+        </dd>
+      </div>
+      <div>
+        <dt class="text-meta text-muted-foreground">{board.facts.region}</dt>
+        <dd class="mt-1">{posting.region}</dd>
+      </div>
+      <div>
+        <dt class="text-meta text-muted-foreground">{board.facts.operationType}</dt>
+        <dd class="mt-1">
+          {posting.operation_type
+            ? labelIn('operationTypes', posting.operation_type, locale)
+            : '—'}
+        </dd>
+      </div>
+      <div>
+        <dt class="text-meta text-muted-foreground">{board.facts.environment}</dt>
+        <dd class="mt-1">
+          {posting.environment ? labelIn('environments', posting.environment, locale) : '—'}
+        </dd>
+      </div>
+      <div>
+        <dt class="text-meta text-muted-foreground">{board.facts.height}</dt>
+        <dd class="mt-1 font-mono">{posting.max_height_m ? `${posting.max_height_m} m` : '—'}</dd>
+      </div>
+      <div>
+        <dt class="text-meta text-muted-foreground">
+          {posting.at_night ? board.facts.night : board.facts.day}
+        </dt>
+        <dd class="mt-1"><Tag tone="mute" label={posting.at_night ? board.facts.night : board.facts.day} /></dd>
+      </div>
+      <div>
+        <dt class="text-meta text-muted-foreground">{board.facts.operatedBy}</dt>
+        <dd class="mt-1 text-sm">
+          {posting.operated_by === 'PILOTO'
+            ? board.facts.operatedByPilot
+            : board.facts.operatedByCompany}
+        </dd>
+      </div>
+    </dl>
+
+    <p class="text-meta-2xs text-muted-foreground mt-6 max-w-2xl leading-relaxed">
+      {board.facts.zoneNote}
+    </p>
+  </div>
+
+  {/* The posting's own text comes after the facts and outside their block. */}
+  <div class="mt-8">
+      <p class="text-meta text-muted-foreground">{board.requires}</p>
+      {
+        posting.required_slots.length === 0 ? (
+          <p class="text-muted-foreground mt-2 text-sm">{board.requiresNone}</p>
+        ) : (
+          <ul class="mt-2 flex flex-wrap gap-2">
+            {posting.required_slots.map((s) => (
+              <li>
+                <Tag tone="default" label={slotLabel(s, locale)} />
+              </li>
+            ))}
+          </ul>
+        )
+      }
+    </div>
+
+    {
+      posting.description && (
+        <div class="mt-8">
+          <Kicker n="06" label={copy.descriptionKicker} />
+          <p class="text-muted-foreground mt-3 whitespace-pre-line text-sm">
+            {posting.description}
+          </p>
+        </div>
+      )
+    }
+</Studio>

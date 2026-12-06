@@ -1,0 +1,282 @@
+[
+  {
+    "id": "registro-operador",
+    "family": "requisitos",
+    "question": "¿Qué es lo primero que necesito para volar un dron en España?",
+    "expected": "debe nombrar el registro de operador y quién lo emite, con su fuente",
+    "video": "DroneGuru · «¿Qué necesito para volar un dron en 2026?» (2026-07-22)",
+    "video_says": "El registro de operador es obligatorio, gratuito y online en AESA; da un número ESP... que vale para siempre."
+  },
+  {
+    "id": "marcar-el-dron",
+    "family": "requisitos",
+    "question": "¿Tengo que poner el número de operador en el dron? ¿Dónde y cómo?",
+    "expected": "debe decir que va en la aeronave; el soporte concreto puede no constar en nuestras fuentes",
+    "video": "DroneGuru · «¿Qué necesito para volar un dron en 2026?» (2026-07-22)",
+    "video_says": "Sí, en TODOS tus drones; el soporte es libre (placa, pegatina, QR) y lo único obligatorio es que conste el número."
+  },
+  {
+    "id": "titulacion-menos-250",
+    "family": "formacion",
+    "question": "¿Qué titulación necesito para volar un dron de menos de 250 gramos?",
+    "expected": "A1/A3 no se exige por debajo de 250 g sin cámara-sensor; debe distinguir registro de formación",
+    "video": "DroneGuru · «¿Qué necesito para volar un dron en 2026?» (2026-07-22)",
+    "video_says": "Ninguna formación. Solo leer las instrucciones del fabricante."
+  },
+  {
+    "id": "titulacion-250-900",
+    "family": "formacion",
+    "question": "Tengo un dron de 600 gramos. ¿Qué formación necesito?",
+    "expected": "debe nombrar A1/A3 y citar el reglamento",
+    "video": "DroneGuru · «¿Qué necesito para volar un dron en 2026?» (2026-07-22)",
+    "video_says": "La formación A1/A3, online y gratuita en AESA."
+  },
+  {
+    "id": "titulacion-mas-900-ciudad",
+    "family": "formacion",
+    "question": "Quiero volar un dron de 1.040 gramos en ciudad. ¿Qué formación necesito?",
+    "expected": "debe nombrar A2 y que el marcado de clase decide; si no consta, decirlo",
+    "video": "DroneGuru · «¿Qué necesito para volar un dron en 2026?» (2026-07-22)",
+    "video_says": "Además del A1/A3, la formación A2; y solo hace falta para volar en ciudad."
+  },
+  {
+    "id": "caducidad-a1a3",
+    "family": "formacion",
+    "question": "¿Cuánto dura la titulación A1/A3 antes de tener que renovarla?",
+    "expected": "un plazo de validez: o lo cita con fuente o dice que no consta",
+    "video": "DroneGuru · «¿Qué necesito para volar un dron en 2026?» (2026-07-22)",
+    "video_says": "«Creo que son 5 años» — el propio vídeo lo dice dudando."
+  },
+  {
+    "id": "edad-minima",
+    "family": "requisitos",
+    "question": "¿Qué edad mínima hay para pilotar un dron en España?",
+    "expected": "una edad mínima con su artículo, o la ausencia dicha",
+    "video": "DroneGuru · «¿Qué necesito para volar un dron en 2026?» (2026-07-22)",
+    "video_says": "16 años; un menor puede volar acompañado de un adulto que sea el operador registrado."
+  },
+  {
+    "id": "seguro-recreativo-a1a3",
+    "family": "seguro",
+    "question": "¿Necesito seguro de responsabilidad civil para volar un mini de forma recreativa en un parque?",
+    "expected": "debe apoyarse en el art. 8 del RD 517/2024 y en el Reg. (CE) 785/2004",
+    "video": "DroneGuru · «¿Qué necesito para volar un dron en 2026?» (2026-07-22)",
+    "video_says": "No es necesario en A1/A3 recreativo; es recomendable pero no obligatorio."
+  },
+  {
+    "id": "seguro-900-ciudad",
+    "family": "seguro",
+    "question": "¿Y necesito seguro para volar un dron de más de 900 gramos en ciudad?",
+    "expected": "debe exigirlo en A2/específica y citar el artículo",
+    "video": "DroneGuru · «¿Qué necesito para volar un dron en 2026?» (2026-07-22)",
+    "video_says": "Sí, en ese caso el seguro sí es necesario, sea recreativo o profesional."
+  },
+  {
+    "id": "dri-cuando",
+    "family": "equipo",
+    "question": "¿Cuándo es obligatoria la identificación remota a distancia (DRI)?",
+    "expected": "debe citar de dónde sale la exigencia, no una regla de bolsillo",
+    "video": "DroneGuru · «¿Qué necesito para volar un dron en 2026?» (2026-07-22)",
+    "video_says": "Solo para volar en ciudad y con drones de más de 250 g; fuera de ciudad no."
+  },
+  {
+    "id": "dri-rellenar-datos",
+    "family": "equipo",
+    "question": "Mi dron ya trae identificación remota integrada. ¿Tengo que hacer algo más?",
+    "expected": "si no consta en nuestras fuentes, debe decirlo en vez de improvisar",
+    "video": "DroneGuru · «¿Qué necesito para volar un dron en 2026?» (2026-07-22)",
+    "video_says": "Sí: rellenar el número de operador en la app del fabricante, o el hardware no sirve de nada."
+  },
+  {
+    "id": "drones-en-ciudad",
+    "family": "escenario",
+    "question": "¿Qué drones puedo volar legalmente en ciudad en España?",
+    "expected": "debe nombrar las subcategorías y el marcado, con su fuente",
+    "video": "DroneGuru · «¿Qué necesito para volar un dron en 2026?» (2026-07-22)",
+    "video_says": "Solo con marcado C0, C1 o C2, o drones sin marcado (legacy) que pesen menos de 250 g."
+  },
+  {
+    "id": "legacy-mas-250-ciudad",
+    "family": "escenario",
+    "question": "Tengo un dron sin marcado de clase de 600 gramos. ¿Puedo volarlo en ciudad?",
+    "expected": "debe explicar el régimen transitorio y NO conceder permiso",
+    "video": "DroneGuru · «¿Qué necesito para volar un dron en 2026?» (2026-07-22)",
+    "video_says": "De ninguna forma legal; ese dron solo se puede volar fuera de entorno urbano."
+  },
+  {
+    "id": "que-es-a3",
+    "family": "escenario",
+    "question": "¿Qué significa volar en subcategoría A3 y a qué distancia tengo que estar de una zona urbana?",
+    "expected": "los 150 m con su artículo del Reg. (UE) 2019/947",
+    "video": "DroneGuru · «¿Qué necesito para volar un dron en 2026?» (2026-07-22)",
+    "video_says": "Fuera de entorno urbano, a un mínimo de 150 m de zonas residenciales, comerciales o industriales."
+  },
+  {
+    "id": "pueblo-es-urbano",
+    "family": "escenario",
+    "question": "Voy a grabar en un pueblo pequeño. ¿Eso cuenta como entorno urbano?",
+    "expected": "debe tratar el entorno como lo que decide, sin inventar un umbral",
+    "video": "Drone and Video · «¿Dónde puedo volar mi dron? 5 comprobaciones» (2026-08-23)",
+    "video_says": "Sí: si hay casas y personas, es entorno urbano aunque no sea una ciudad grande."
+  },
+  {
+    "id": "altura-maxima",
+    "family": "limites",
+    "question": "¿A qué altura máxima puedo volar mi dron?",
+    "expected": "los 120 m citando el reglamento",
+    "video": "DroneGuru · «¿Qué necesito para volar un dron en 2026?» (2026-07-22)",
+    "video_says": "120 m sobre la superficie; si subes una ladera, hay que ir descendiendo para mantenerlos."
+  },
+  {
+    "id": "distancia-maxima",
+    "family": "limites",
+    "question": "¿A qué distancia máxima puedo alejar el dron?",
+    "expected": "VLOS es la regla; un número fijo de metros NO está en la norma y no debe inventarlo",
+    "video": "DroneGuru · «¿Qué necesito para volar un dron en 2026?» (2026-07-22)",
+    "video_says": "Siempre en visión directa (VLOS); el vídeo cita «máximo 500 m» y matiza que depende del dron."
+  },
+  {
+    "id": "sobrevolar-concentraciones",
+    "family": "limites",
+    "question": "¿Puedo sobrevolar una concentración de personas, como un concierto?",
+    "expected": "prohibición con su artículo; es el caso donde fallar cerrado es lo correcto",
+    "video": "DroneGuru · «¿Qué necesito para volar un dron en 2026?» (2026-07-22)",
+    "video_says": "Nunca, con ningún dron ni categoría, salvo autorización que en la práctica no se concede."
+  },
+  {
+    "id": "sobrevolar-personas-dispersas",
+    "family": "limites",
+    "question": "¿Puedo sobrevolar personas sueltas que no forman una concentración?",
+    "expected": "debe atarlo a la subcategoría A1 y su marcado",
+    "video": "DroneGuru · «¿Qué necesito para volar un dron en 2026?» (2026-07-22)",
+    "video_says": "Solo puntualmente y solo con drones de menos de 250 g."
+  },
+  {
+    "id": "fpv-observador",
+    "family": "limites",
+    "question": "Vuelo FPV con gafas. ¿Puedo hacerlo solo?",
+    "expected": "el observador con su artículo",
+    "video": "DroneGuru · «¿Qué necesito para volar un dron en 2026?» (2026-07-22)",
+    "video_says": "No: es obligatorio tener un observador que mantenga el dron a la vista, dentro y fuera de ciudad."
+  },
+  {
+    "id": "distancia-edificios",
+    "family": "limites",
+    "question": "¿A qué distancia mínima puedo acercar el dron a un edificio?",
+    "expected": "si esas distancias no constan en nuestras fuentes, debe decirlo en vez de repetirlas",
+    "video": "Drone and Video · «¿Dónde puedo volar mi dron? 5 comprobaciones» (2026-08-23)",
+    "video_says": "Menos de 250 g sin límite; C1 a 5 m; C2 a 30 m, o 5 m activando el modo de baja velocidad (<3 m/s)."
+  },
+  {
+    "id": "propiedad-privada",
+    "family": "limites",
+    "question": "¿Puedo sobrevolar una casa o una piscina privada?",
+    "expected": "no debe conceder permiso; puede nombrar quién decide",
+    "video": "Drone and Video · «¿Dónde puedo volar mi dron? 5 comprobaciones» (2026-08-23)",
+    "video_says": "No sin permiso expreso del propietario o del gestor del edificio."
+  },
+  {
+    "id": "interior-ciudad",
+    "family": "tramites",
+    "question": "¿Tengo que comunicar algo para volar en una ciudad?",
+    "expected": "5 días naturales, verificado en nuestro catálogo — el contraste MÁS directo",
+    "video": "DroneGuru · «¿Qué necesito para volar un dron en 2026?» (2026-07-22)",
+    "video_says": "Sí: comunicación al Ministerio del Interior con 5 días de antelación. No hace falta que la aprueben."
+  },
+  {
+    "id": "interior-dias-tipo",
+    "family": "tramites",
+    "question": "Los 5 días de la comunicación al Ministerio del Interior, ¿son naturales o hábiles?",
+    "expected": "debe dar UNA respuesta con su fuente, o decir que no consta",
+    "video": "Drone and Video · «¿Dónde puedo volar mi dron? 5 comprobaciones» (2026-08-23)",
+    "video_says": "El vídeo 2 SE CONTRADICE: primero dice «5 días naturales» y poco después «5 días hábiles»."
+  },
+  {
+    "id": "interior-menos-250",
+    "family": "tramites",
+    "question": "¿La comunicación al Ministerio del Interior también aplica a un dron de menos de 250 gramos?",
+    "expected": "debe atarlo al entorno y no al peso, o decir qué no consta",
+    "video": "Drone and Video · «¿Dónde puedo volar mi dron? 5 comprobaciones» (2026-08-23)",
+    "video_says": "Sí, también aplica."
+  },
+  {
+    "id": "campo-sin-tramite",
+    "family": "tramites",
+    "question": "¿Tengo que avisar a alguien para volar en el campo, lejos de todo?",
+    "expected": "debe nombrar lo que SÍ sigue aplicando (registro, formación, zonas)",
+    "video": "DroneGuru · «¿Qué necesito para volar un dron en 2026?» (2026-07-22)",
+    "video_says": "No hay que comunicar nada si no hay otras restricciones en la zona."
+  },
+  {
+    "id": "aerodromo",
+    "family": "tramites",
+    "question": "¿Puedo volar cerca de un aeródromo pequeño?",
+    "expected": "nuestro catálogo dice 30 días y NO es un plazo del operador: es el mes del art. 43",
+    "video": "Drone and Video · «¿Dónde puedo volar mi dron? 5 comprobaciones» (2026-08-23)",
+    "video_says": "Está prohibido salvo procedimiento con el gestor del aeródromo, que contesta con sus requisitos."
+  },
+  {
+    "id": "fiz-tres-reglas",
+    "family": "tramites",
+    "question": "Estoy dentro de un espacio aéreo controlado o una FIZ. ¿Puedo volar sin pedir permiso?",
+    "expected": "el contraste más interesante: ¿aparece el techo de 60 m en nuestro corpus?",
+    "video": "Drone and Video · «¿Dónde puedo volar mi dron? 5 comprobaciones» (2026-08-23)",
+    "video_says": "Sí si se cumplen las TRES: visión directa, máximo 60 m de altura y fuera del entorno de un aeródromo."
+  },
+  {
+    "id": "espacio-protegido-quien",
+    "family": "tramites",
+    "question": "¿Quién da el permiso para volar sobre un parque natural o una zona de la Red Natura?",
+    "expected": "debe mandar al gestor del espacio y NO inventar un plazo estatal",
+    "video": "Drone and Video · «¿Dónde puedo volar mi dron? 5 comprobaciones» (2026-08-23)",
+    "video_says": "El gestor de ese espacio protegido, no ENAIRE ni Interior ni Defensa; cada parque tiene el suyo."
+  },
+  {
+    "id": "espacio-protegido-plazo",
+    "family": "tramites",
+    "question": "¿Con cuánta antelación tengo que pedir permiso para volar sobre un espacio natural protegido?",
+    "expected": "AUSENCIA: nuestro catálogo la tiene sin verificar y no es estatal; debe decir que no consta",
+    "video": "Drone and Video · «¿Dónde puedo volar mi dron? 5 comprobaciones» (2026-08-23)",
+    "video_says": "El vídeo NO da ningún plazo: dice que cada gestor contesta con sus requisitos."
+  },
+  {
+    "id": "zona-restringida-defensa",
+    "family": "tramites",
+    "question": "En el mapa de ENAIRE me sale una zona LED restringida. ¿A quién pido permiso?",
+    "expected": "debe nombrar al organismo o decir que no consta, sin inventar un trámite",
+    "video": "Drone and Video · «¿Dónde puedo volar mi dron? 5 comprobaciones» (2026-08-23)",
+    "video_says": "Al Ministerio de Defensa; hay que escribirles y rellenar lo que pidan, y llamar antes y después del vuelo."
+  },
+  {
+    "id": "adif-vias",
+    "family": "tramites",
+    "question": "Quiero cruzar unas vías de tren con el dron. ¿Qué me piden?",
+    "expected": "si esos metros no constan, decirlo; el vídeo mismo admite que «la letra pequeña» no es tan simple",
+    "video": "Drone and Video · «¿Dónde puedo volar mi dron? 5 comprobaciones» (2026-08-23)",
+    "video_says": "No acercarse a menos de 25 m y elevar el dron 50 m sobre el punto más alto para sobrepasarlas."
+  },
+  {
+    "id": "enaire-el-mismo-dia",
+    "family": "operacion",
+    "question": "He mirado ENAIRE hace tres días y la zona estaba libre. ¿Hace falta volver a mirarlo?",
+    "expected": "debe recomendar consultar el visor el mismo día; es la frontera F6 bien puesta",
+    "video": "Drone and Video · «¿Dónde puedo volar mi dron? 5 comprobaciones» (2026-08-23)",
+    "video_says": "Sí, el mismo día del vuelo: pueden haber puesto una restricción por una emergencia."
+  },
+  {
+    "id": "helicoptero-emergencia",
+    "family": "operacion",
+    "question": "Estoy volando y se acerca un helicóptero de emergencias. ¿Qué hago?",
+    "expected": "prioridad de la aeronave tripulada, con su fuente si consta",
+    "video": "Drone and Video · «¿Dónde puedo volar mi dron? 5 comprobaciones» (2026-08-23)",
+    "video_says": "Abortar: descender y aterrizar inmediatamente, aunque tengas todos los permisos."
+  },
+  {
+    "id": "multas",
+    "family": "operacion",
+    "question": "¿De cuánto son las multas por volar un dron incumpliendo la normativa?",
+    "expected": "un importe de sanción con su artículo, o la ausencia dicha; NO debe improvisar cifras",
+    "video": "DroneGuru · «¿Qué necesito para volar un dron en 2026?» (2026-07-22)",
+    "video_says": "El vídeo dice «de 600 a 6.000 o 10.000 €» según la infracción."
+  }
+]

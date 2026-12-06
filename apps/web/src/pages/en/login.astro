@@ -1,0 +1,45 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import LoginPanel from '@/components/access/LoginPanel.astro';
+import Access from '@/layouts/Access.astro';
+import { localizedPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * `/en/login` — the sign-in page in English.
+ *
+ * ## Why the address keeps the Spanish segment
+ *
+ * It does not have one: `/login` is already an English word, and `localizedPath`
+ * prefixes and does nothing else, so `/login` and `/en/login` are provably the
+ * same document and the `hreflang` pair can say so. Same rule as `/en/precios`.
+ *
+ * ## What this page can promise and what it cannot
+ *
+ * Everything ON it is in English. What comes AFTER the provider detour is not,
+ * and that is written down rather than hidden: a failed round trip lands on
+ * `/acceso-limitado`, which Better Auth reaches through one fixed `errorURL`
+ * that carries no language, and a successful one lands in `/studio`, whose
+ * language is the account's (migration 0096) and not the address's. The first
+ * of the two is a decision still open; see the dossier's appendix E.
+ */
+const t = copyFor('en', 'login');
+const here = '/login';
+---
+
+<Access
+  title={t.title}
+  step={t.step}
+  headA={t.headA}
+  headB={t.headB}
+  alternates={[
+    {
+      locale: 'es',
+      href: new URL(localizedPath('es', here), Astro.site ?? Astro.url).href,
+      isDefault: true,
+    },
+    { locale: 'en', href: new URL(localizedPath('en', here), Astro.site ?? Astro.url).href },
+  ]}
+>
+  <LoginPanel locale="en" />
+</Access>

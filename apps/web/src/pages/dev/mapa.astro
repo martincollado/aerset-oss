@@ -1,0 +1,36 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import MapaComunidad from '@/components/sections/home/MapaComunidad';
+import Base from '@/layouts/Base.astro';
+import { localeFromPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * Test bench for the shop-window map, full viewport and no scroll. ONLY in
+ * development, like /dev/tokens. It exists because on the home page the section
+ * lives three screens down and this harness lets it be seen (and shot) alone.
+ */
+if (import.meta.env.PROD) {
+  return new Response(null, { status: 404 });
+}
+
+// The island's copy comes down as a property since #226, so this harness
+// resolves it too — in the language of its own address, so the map can be
+// looked at in both.
+const mapCopy = copyFor(localeFromPath(Astro.url.pathname), 'home').community.map;
+---
+
+<Base title="Mapa escaparate — banco de pruebas">
+  {/* `?theme=dark` forces the theme BEFORE the island hydrates, so both modes
+      can be captured from a headless browser without touching the toggle. */}
+  <script is:inline>
+    if (new URLSearchParams(location.search).get('theme') === 'dark') {
+      document.documentElement.classList.add('dark');
+    }
+  </script>
+  <main class="bg-background text-foreground h-screen">
+    <div class="relative h-full w-full">
+      <MapaComunidad client:load copy={mapCopy} />
+    </div>
+  </main>
+</Base>

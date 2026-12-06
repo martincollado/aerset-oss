@@ -1,0 +1,246 @@
+/* Label sizes grow with the viewport (2026-09-24, the owner on a 4K screen at 90 %
+   zoom, a ~4 270 CSS px wide window: «en mi pantalla no se leen»). A fixed 11 px
+   is legible on a laptop and a speck there. The floor is the laptop size, the
+   ceiling keeps a label from covering its block. */
+:root {
+  --scene3d-fs: clamp(13px, 0.8vw, 20px);
+  --scene3d-fs-sm: clamp(12px, 0.7vw, 17px);
+}
+
+/*
+ * The 3D views' own styles (#292, #303): the take-off point, the sun, and
+ * MapLibre's controls dressed in the brand. Imported by `layers.ts`, so they
+ * arrive WITH the drawing — the shoot's view and the flight's wear the same ones,
+ * and a phone, which never loads the drawing, downloads none of it.
+ */
+/* The take-off point: ink over paper, the shoot map's own decision
+   (`LocationMap.astro`), colours written by the script from the tokens. */
+.ll-escena-punto {
+  box-sizing: content-box;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  border-style: solid;
+  border-width: 3px;
+}
+/* The sun's side of the scene. A disc and not a glyph: an emoji renders
+   differently on every system. `--warn` is not used on purpose — amber is a
+   zone condition here —, so it is paper with an ink ring. */
+.ll-escena-sol {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--background);
+  border: 2px solid var(--foreground);
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--background) 70%, transparent);
+}
+/* MapLibre's own pieces in the brand, as the shoot's 2D map dresses them
+   (`LocationMap.astro` scopes its rules to `.ll-mapa`, which this page does
+   not load). The attribution is a licence condition: it stays readable. */
+.ll-escena .maplibregl-ctrl.maplibregl-ctrl-group {
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: none;
+}
+.ll-escena .maplibregl-ctrl-group button + button {
+  border-top: 1px solid var(--border);
+}
+/* Two classes of MapLibre's own plus ours: its stylesheet arrives LATER (with
+   the dynamic import), so an equal specificity loses to it. */
+.ll-escena .maplibregl-ctrl.maplibregl-ctrl-attrib {
+  background: color-mix(in oklab, var(--card) 88%, transparent);
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+.ll-escena .maplibregl-ctrl.maplibregl-ctrl-attrib a {
+  color: var(--muted-foreground);
+}
+.ll-escena .maplibregl-ctrl.maplibregl-ctrl-scale {
+  background: color-mix(in oklab, var(--card) 88%, transparent);
+  color: var(--foreground);
+  border-color: var(--foreground);
+}
+.dark .ll-escena .maplibregl-ctrl-icon {
+  filter: invert(1);
+}
+.ll-escena-capa[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+  border-color: var(--input);
+}
+/* The card over a zone (`layers.ts::wireZoneHover`), in the brand and the theme. */
+.scene3d-zone-card .maplibregl-popup-content {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: 0 2px 8px color-mix(in oklab, var(--foreground) 14%, transparent);
+  font-size: var(--scene3d-fs);
+  line-height: 1.35;
+}
+.scene3d-zone-card .maplibregl-popup-tip {
+  display: none;
+}
+.scene3d-zone-card__item + .scene3d-zone-card__item {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.scene3d-zone-card__name {
+  font-weight: 600;
+}
+.scene3d-zone-card__band {
+  font-family: var(--font-mono);
+  font-size: var(--scene3d-fs-sm);
+  color: var(--muted-foreground);
+}
+.scene3d-zone-card__note {
+  margin-top: 2px;
+  font-size: var(--scene3d-fs-sm);
+  color: var(--muted-foreground);
+}
+/* A zone's block label (#308, 2026-09-25): placed by `zone-volumes.ts` over the
+   canvas at a point of the block (its floor when it floats, its top otherwise),
+   with a stem down to that point in the zone's own colour. */
+.scene3d-volume-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.scene3d-volume-label {
+  --zone: var(--destructive);
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 8px 4px 9px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--zone);
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--card) 94%, transparent);
+  color: var(--foreground);
+  font-size: var(--scene3d-fs);
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px color-mix(in oklab, var(--foreground) 12%, transparent);
+  will-change: transform;
+}
+.scene3d-volume-label::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: 100%;
+  width: 2px;
+  /* Set per frame by `zone-volumes.ts`: longer when the label had to be lifted
+     clear of another, so it still points at its block. */
+  height: var(--stem, 22px);
+  background: var(--zone);
+}
+.scene3d-volume-label[data-align='right'] {
+  border-left-width: 1px;
+  border-right: 4px solid var(--zone);
+}
+.scene3d-volume-label[data-align='right']::after {
+  left: auto;
+  right: 6px;
+}
+.scene3d-volume-label__name {
+  font-weight: 600;
+}
+.scene3d-volume-label__band {
+  font-family: var(--font-mono);
+  font-size: var(--scene3d-fs-sm);
+  color: var(--muted-foreground);
+}
+.scene3d-volume-label__note {
+  font-size: var(--scene3d-fs-sm);
+  color: var(--muted-foreground);
+}
+/* The pole under the aircraft (#308): the aircraft's estimated height, and a
+   tick at each zone floor the pole crosses, in that zone's colour. */
+.scene3d-pole-mark {
+  --zone: var(--foreground);
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--scene3d-fs);
+  line-height: 1;
+  white-space: nowrap;
+  will-change: transform;
+}
+.scene3d-pole-mark::before {
+  content: '';
+  display: block;
+  width: 14px;
+  height: 3px;
+  margin-left: -7px;
+  background: var(--zone);
+}
+.scene3d-pole-mark__text {
+  padding: 2px 5px;
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--card) 92%, transparent);
+  color: var(--foreground);
+  font-family: var(--font-mono);
+}
+.scene3d-pole-mark[data-kind='aircraft'][data-side='left'] {
+  flex-direction: row-reverse;
+}
+.scene3d-pole-mark__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.scene3d-pole-mark__inside {
+  font-weight: 600;
+  color: var(--zone);
+}
+.scene3d-pole-mark[data-kind='aircraft']::before {
+  margin-left: 0;
+  margin-right: -7px;
+  background: var(--foreground);
+}
+.scene3d-pole-mark[data-kind='aircraft'] .scene3d-pole-mark__text {
+  font-weight: 600;
+  border: 1px solid var(--zone);
+  box-shadow: inset 3px 0 0 var(--zone);
+}
+
+/* The record's photos over the 3D track (2026-10-01): a DOT, the ruler's own
+   shape, in `--info` with a paper ring so it reads over relief and over a zone's
+   tint alike. A real button — the overlay itself lets clicks through. */
+.scene3d-media-photo {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  padding: 0;
+  border-radius: 9999px;
+  border: 2px solid var(--background);
+  background: var(--info);
+  box-shadow: 0 1px 3px color-mix(in oklab, var(--foreground) 35%, transparent);
+  pointer-events: auto;
+  cursor: pointer;
+  will-change: transform;
+}
+.scene3d-media-photo:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+.scene3d-media-photo[data-live='true'] {
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border-color: var(--foreground);
+}

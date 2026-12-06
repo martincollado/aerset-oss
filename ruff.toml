@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+target-version = "py314"
+line-length = 100
+src = ["apps/api/src", "apps/mcp/src", "apps/agent/src", "packages/shared-domain/src"]
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "ASYNC", "RUF"]
+ignore = ["E501"]
+
+[lint.isort]
+known-first-party = ["aerset_domain", "aerset_api", "aerset_mcp", "aerset_agent"]

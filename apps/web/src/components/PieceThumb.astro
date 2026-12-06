@@ -1,0 +1,75 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { type PortfolioPiece, pieceThumbnail, pieceThumbnailFallback } from '@/lib/api';
+
+/**
+ * The 16:9 frame of a piece in the public portfolio grid.
+ *
+ * It exists because the thumbnail chain had THREE ways of ending in a hole and
+ * none of the three was drawn:
+ *
+ *   1. Vimeo does not publish a thumbnail URL that can be derived without
+ *      calling its API, so `pieceThumbnail` returns `null` and no `<img>` was
+ *      painted: the frame stayed empty, with nothing saying why.
+ *   2. A `thumbnail_url` of one's own that no longer answers left the browser's
+ *      broken-image icon with the `alt` overflowing the frame.
+ *   3. `mqdefault` was documented as «siempre existe», and it is not: for a
+ *      withdrawn video i.ytimg.com also returns the 120×90 grey, so the
+ *      fallback path ended at the placeholder itself scaled ×2,7.
+ *
+ * The three end here, in a drawn frame. It is NEUTRAL on purpose: whoever looks
+ * at this page is the tenant's client, and for them a missing thumbnail is not
+ * an incident, it is an empty box. `destructive` is reserved for what is wrong,
+ * and warning whoever cannot fix it is noise. Whoever can is warned in the
+ * studio, which is where they have the form in front of them.
+ */
+
+interface Props {
+  piece: PortfolioPiece;
+}
+
+const { piece } = Astro.props;
+const src = pieceThumbnail(piece);
+const fallback = pieceThumbnailFallback(piece);
+
+// The handlers go IN THE ATTRIBUTE and not in a `<script>`: with `loading="lazy"`
+// a thumbnail can fail before a deferred script gets to register itself, and
+// `error` does not bubble, so delegation would not work either.
+//
+// `dataset.fallback` only exists when the thumbnail is derived by the provider,
+// and that is why it does double duty: it is the fallback AND the mark of «this
+// image was chosen by nobody». The size check is limited to that case — 120×90
+// is i.ytimg.com's known placeholder, whereas a small image the tenant put there
+// by hand is their decision and is shown. Discarding it silently would take away
+// their only signal that they uploaded the wrong one.
+const DESCUBRIR = 'this.previousElementSibling.hidden=false;this.remove()';
+const AL_FALLAR = `if(this.dataset.fallback&&this.src!==this.dataset.fallback){this.src=this.dataset.fallback}else{${DESCUBRIR}}`;
+const AL_CARGAR = `if(this.dataset.fallback&&this.naturalWidth<=120){${AL_FALLAR}}`;
+---
+
+<div class="relative overflow-hidden border border-border bg-card" style="aspect-ratio: 16 / 9;">
+  {/* The drawn frame goes UNDERNEATH and hidden while there is an image on top:
+      if it stays visible, a PNG with transparency —a client's logo, which is
+      exactly what people put there— shows the label through its holes. */}
+  <div class="absolute inset-0 flex items-center justify-center p-4" hidden={src !== null}>
+    <span class="text-meta text-center text-muted-foreground">{piece.video_provider}</span>
+  </div>
+  {/* `alt=""` is deliberate: the thumbnail is DECORATIVE. The title is written
+      right underneath and inside the same link, so putting it here too made a
+      screen reader announce it twice per card. What must never happen is for the
+      `alt` to be the file name. */}
+  {
+    src && (
+      <img
+        src={src}
+        alt=""
+        class="absolute inset-0 h-full w-full object-cover"
+        loading="lazy"
+        decoding="async"
+        data-fallback={fallback}
+        onerror={AL_FALLAR}
+        onload={AL_CARGAR}
+      />
+    )
+  }
+</div>

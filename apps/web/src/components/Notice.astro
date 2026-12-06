@@ -1,0 +1,96 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+
+/**
+ * A notice: what claims attention without being the screen's work.
+ *
+ * It is built on `@/components/ui/alert`, which besides the skin brings the
+ * `role="alert"` that none of the hand-written blocks had — and without it a
+ * screen reader announces nothing, so the notice only existed for whoever
+ * looks.
+ *
+ * ## The label goes in front and the colour behind
+ *
+ * `--destructive` is the only warm colour of the system (`DESIGN.md`) and it
+ * already means one concrete thing: this stops you flying. That is why the
+ * notice is NOT painted red all over: the red is carried by the label and by the
+ * hairline on the left, the headline stays in `foreground` and the body in grey.
+ * A filled red box reads as an application error, which is exactly what it is
+ * not: an insurance about to lapse is not a bug in the program.
+ *
+ * The 2 px hairline is carried only by `critical`. With three notices on screen,
+ * if they all carry it it stops distinguishing anything — which is what was
+ * happening in the panel, where the MIR notice and the two document ones came
+ * out with the same rule and the same weight.
+ *
+ * ## The way out is FRAMED, since wave 69
+ *
+ * It was `variant="quiet"`, i.e. grey mono text under a grey mono paragraph: a
+ * notice that says «tu seguro caduca en 9 días» and whose only exit reads like
+ * the last line of the sentence. That is the owner's verdict word for word, and
+ * it is the widest single instance of it — **44 notices across the studio**, so
+ * one line here promotes all of them. `outline` + `→`; DESIGN.md, «Jerarquía de
+ * acciones», rules (b) and (c).
+ *
+ * The frame does NOT make the notice a red box: the colour is still carried by
+ * the label and by the left hairline, and the button is the neutral secondary.
+ * A `.btn-danger` here would say «this is where you break something», and the
+ * way out of a notice is the opposite.
+ */
+type Tone = 'critical' | 'warn' | 'info';
+
+interface Props {
+  tone?: Tone;
+  /**
+   * The severity label, **in lower case**: «Antes de volar», «Atención»,
+   * «Aviso». The caps are applied by `text-meta`.
+   */
+  kicker?: string;
+  /** The sentence that says what is happening. In plain Spanish. */
+  title: string;
+  /** The detail: why it happens and since when. */
+  description?: string;
+  /** The way out. With no `href` the notice offers none, which is legitimate. */
+  actionHref?: string;
+  /** The text of the way out, in lower case. */
+  actionLabel?: string;
+  class?: string;
+}
+
+const {
+  tone = 'info',
+  kicker,
+  title,
+  description,
+  actionHref,
+  actionLabel,
+  class: className = '',
+} = Astro.props;
+
+// The `info` label went in `text-muted-foreground/70`: 2,71:1 in light at 10 px,
+// that is, `DESIGN.md`'s anti-pattern on the notice's only line that says which
+// class of notice it is. Without the alpha it is 4,74:1, and the difference from
+// the other two tones is still said by the colour, which is what had to say it.
+const rotulo: Record<Tone, string> = {
+  critical: 'text-destructive',
+  warn: 'text-destructive',
+  info: 'text-muted-foreground',
+};
+---
+
+<Alert className={`gap-0 px-5 py-4 ${tone === 'critical' ? 'border-l-2 border-l-destructive' : ''} ${className}`}>
+  {kicker && <p class={`text-meta ${rotulo[tone]}`}>{kicker}</p>}
+  <AlertTitle className="mt-1 text-base font-normal text-foreground">{title}</AlertTitle>
+  {description && <AlertDescription className="mt-1">{description}</AlertDescription>}
+  {
+    actionHref && actionLabel && (
+      <a href={actionHref} class={`mt-3 w-fit ${studioButtonVariants({ variant: 'outline' })}`}>
+        {actionLabel}
+        <span aria-hidden="true">&rarr;</span>
+      </a>
+    )
+  }
+  <slot />
+</Alert>

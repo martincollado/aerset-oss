@@ -1,0 +1,1494 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import type { Locale } from '@/lib/i18n';
+import { locationMapCopy } from '@/lib/i18n/messages';
+
+interface ZoneOutline {
+  identifier?: string | null;
+  name?: string | null;
+  /** "Aeródromo" | "CTR" | "TMA" | "ATZ" | "R-Restringida" | "Helipuerto" … */
+  kind?: string | null;
+  /** ENAIRE's published instructions. Arrives as HTML; rendered as TEXT. */
+  message?: string | null;
+  /**
+   * Who to coordinate with, as ENAIRE publishes it per zone. Most zones carry
+   * nothing, so this is usually absent and the card simply omits the line.
+   */
+  contact?: {
+    phones: string[];
+    emails: string[];
+    url?: string | null;
+  } | null;
+  lower?: number | null;
+  lower_reference?: string | null;
+  upper?: number | null;
+  upper_reference?: string | null;
+  /** [[[lon, lat], ...], ...] — ENAIRE's own order. LON FIRST. */
+  rings?: number[][][] | null;
+  /** null = undecidable (AMSL floor), which is drawn as "check", never "clear". */
+  applies_at_height?: boolean | null;
+}
+
+interface Props {
+  lat: number;
+  lon: number;
+  name: string;
+  /**
+   * ENAIRE zones to outline over the point. Drawing them here answers the
+   * question a coordinate cannot: not "is there a zone" but "how close is its
+   * edge, and which way do I move to leave it".
+   *
+   * ENAIRE's own viewer stays the authority — this is a working sketch from the
+   * same published service, not a replacement for it.
+   */
+  zones?: ZoneOutline[];
+  /** Height the flight is planned at, used to dim zones it does not reach. */
+  heightM?: number | null;
+  /**
+   * The account's language (issue #226, phase 3), handed down by the screen.
+   *
+   * **Its default is Spanish and that default is not standing in for a
+   * decision**: the two screens that mount this both pass it, so today the
+   * default reaches nobody — it is there so a third screen that mounts the map
+   * tomorrow and forgets prints exactly what this component printed before the
+   * parameter existed, instead of blanking a safety surface.
+   */
+  locale?: Locale;
+  /**
+   * The shoot whose visible air traffic the map may show (#296). Absent, the
+   * toggle is not drawn at all: the layer hangs off a SHOOT on purpose (the API
+   * route is `/v1/shoots/{id}/traffic`, so it cannot be turned into a proxy that
+   * sweeps coordinates), and a map of a location with no shoot has nothing to ask.
+   */
+  trafficShootId?: string | null;
+}
+
+const {
+  lat,
+  lon,
+  name,
+  zones = [],
+  heightM = null,
+  locale = 'es',
+  trafficShootId = null,
+} = Astro.props;
+const copy = locationMapCopy(locale);
+// It still works with no JavaScript: a deep link to the point. It is a URL, not
+// the Maps API — it stays because it is the way out for whoever cannot load the
+// map, and it costs neither a request nor a key.
+const externalUrl = `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
+
+// Only zones that actually carry an outline reach the client; the rest would be
+// bytes the map cannot draw.
+const drawable = zones.filter((z) => z.rings && z.rings.length > 0);
+// Whether the legend needs to explain the dashed treatment at all.
+const anyOutOfReach = drawable.some((z) => z.applies_at_height === false);
+// The traffic layer's wiring: where to ask (our OWN origin — the CSP allows
+// nothing else, and the browser never talks to adsb.lol) and the words it paints.
+const traffic = trafficShootId
+  ? {
+      url: `/studio/api/trafico?shoot=${encodeURIComponent(trafficShootId)}`,
+      copy: copy.traffic,
+    }
+  : null;
+---
+
+{/* One root per map so the dialog can find ITS zones and not another map's.
+    It carries the SEVEN words the browser script paints —the zone card, the
+    failure notice and the satellite toggle— in `data-` attributes, which is the
+    only way copy can cross into an Astro `<script>`: `define:vars` makes the
+    compiler DROP every other attribute of the tag, the `nonce` included, and
+    then the CSP throws the script away with nothing said anywhere. */}
+<div
+  data-map-root
+  data-locale={locale}
+  data-zone-kind={copy.zoneKindFallback}
+  data-state-in={copy.stateIn}
+  data-state-out={copy.stateOut}
+  data-state-amsl={copy.stateUndecidable}
+  data-card-source={copy.cardSource}
+  data-load-error={copy.loadError}
+  data-satellite={copy.satellite}
+>
+  {
+    /* OUTSIDE the map's container. With Google it was COMPULSORY —`new
+       maps.Map(el)` EMPTIED the element it was mounted on and took this payload
+       down with it before anybody read it—; MapLibre empties nothing, it only
+       adds its `.maplibregl-canvas-container` (checked on the 6.1.0 that is
+       installed, `_setupContainer`). It stays outside all the same, but no
+       longer for that reason: what stops two maps on the same page from stealing
+       each other's zones is the search narrowed to `[data-map-root]`, not where
+       the JSON hangs. */
+    drawable.length > 0 && (
+      <script type="application/json" data-zones set:html={JSON.stringify(drawable)} />
+    )
+  }
+  {
+    /* The traffic layer's words and address, by the zones' own channel: a JSON
+       block is data and is never executed, so the CSP has nothing to say about
+       it, and `define:vars` would drop the script's nonce. */
+    traffic && (
+      <script type="application/json" data-traffic set:html={JSON.stringify(traffic)} />
+    )
+  }
+  <div
+    data-map
+    data-lat={lat}
+    data-lon={lon}
+    data-name={name}
+    data-height={heightM ?? ''}
+    data-map-loading
+    aria-busy="true"
+    class="relative h-[260px] w-full border border-border bg-card"
+  >
+  </div>
+  {
+    /* The legend is not decoration: without it a red outline is just a red
+       outline. It also states what the colour does NOT say — the type — and
+       points at the click, which is where identity actually lives. */
+    drawable.length > 0 && (
+      <ul class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+        <li class="flex items-center gap-2">
+          <span class="h-0 w-6 border-t-2 border-destructive" aria-hidden="true" />
+          {copy.legendAffects}
+        </li>
+        {anyOutOfReach && (
+          <li class="flex items-center gap-2">
+            <span
+              class="h-0 w-6 border-t border-dashed border-muted-foreground"
+              aria-hidden="true"
+            />
+            {copy.legendAboveHeight}
+          </li>
+        )}
+        <li class="text-muted-foreground">{copy.legendTap}</li>
+      </ul>
+    )
+  }
+
+  <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
+  <span class="font-mono text-sm text-muted-foreground">{lat.toFixed(5)}, {lon.toFixed(5)}</span>
+  <div class="flex items-center gap-3">
+    <button type="button" class="btn-row" data-map-expand>
+      {copy.expand}
+    </button>
+    <a
+      href={externalUrl}
+      target="_blank"
+      rel="noopener"
+      class="btn-row"
+    >
+      Google Maps ↗
+    </a>
+  </div>
+</div>
+
+{
+  /* A 260px strip is enough to say "there is a zone here" and not enough to
+     judge how far its edge is. <dialog> rather than a hand-rolled overlay:
+     Escape, the backdrop and focus containment come from the platform, already
+     correct. The large map is built the FIRST time it is opened: a second WebGL
+     context on every load would be paid for by everybody who never enlarges
+     anything, and a browser only grants a handful of contexts per tab. */
+  <dialog
+    data-map-dialog
+    class="m-auto max-h-[92vh] w-[min(1200px,94vw)] border border-border bg-background p-0 backdrop:bg-[rgb(0_0_0/0.55)]"
+  >
+    <div class="flex items-center justify-between gap-4 border-b border-border px-5 py-3">
+      <p class="min-w-0 truncate font-mono text-sm uppercase tracking-[0.12em] text-muted-foreground">
+        {name}
+      </p>
+      <button type="button" class="btn-row shrink-0" data-map-close>
+        {copy.close}
+      </button>
+    </div>
+    <div
+      data-map-big
+      data-map-loading
+      aria-busy="true"
+      data-lat={lat}
+      data-lon={lon}
+      data-name={name}
+      class="relative h-[74vh] w-full bg-card"
+    />
+    <p class="border-t border-border px-5 py-3 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+      {copy.sourceNote}
+    </p>
+  </dialog>
+}
+</div>
+
+{/* MapLibre moves the popup's content into its own subtree and mounts its
+    controls inside the container, so a scoped style would not reach them.
+    `is:global` with the `ll-` prefixes is the narrowest thing that works, and
+    the `.maplibregl-*` rules are narrowed to `.ll-mapa` so as not to dress the
+    home page's map, which is another component with other decisions. */}
+<style is:global>
+  .ll-zone {
+    max-width: 320px;
+    font-family: var(--font-sans);
+    color: var(--foreground);
+  }
+  .ll-zone-kind {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+  }
+  .ll-zone-name {
+    margin-top: 2px;
+    font-size: 15px;
+    line-height: 1.3;
+  }
+  .ll-zone-band {
+    margin-top: 6px;
+    font-family: var(--font-mono);
+    font-size: 14px;
+    color: var(--muted-foreground);
+  }
+  .ll-zone-state-in,
+  .ll-zone-state-out {
+    margin-top: 10px;
+    padding: 4px 0 4px 8px;
+    font-family: var(--font-mono);
+    font-size: 14px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .ll-zone-state-in {
+    border-left: 2px solid var(--destructive);
+    color: var(--destructive);
+  }
+  .ll-zone-state-out {
+    border-left: 2px solid var(--input);
+    color: var(--muted-foreground);
+  }
+  .ll-zone-msg {
+    margin-top: 10px;
+    font-size: 15px;
+    line-height: 1.45;
+    color: var(--muted-foreground);
+    white-space: pre-line; /* ENAIRE writes the instructions as paragraphs */
+    max-height: 190px;
+    overflow-y: auto;
+  }
+  .ll-zone-contact {
+    margin-top: 8px;
+    font-family: var(--font-mono);
+    font-size: 14px;
+    color: var(--foreground);
+    word-break: break-all;
+  }
+  .ll-zone-src {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+    font-family: var(--font-mono);
+    font-size: 13px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+  }
+
+  /* The shoot's dot is a DOM element and not a symbol inside the style, and
+     that is not convenience: a MapLibre `Marker` lives OUTSIDE the canvas, so it
+     survives intact the `setStyle` this component changes theme with. A symbol
+     inside the style would have to be replaced on every change, and that is what
+     gets forgotten once and leaves the screen's most important fact unpainted.
+     Its colour is written by the JavaScript, with the same palette as the
+     rest. */
+  .ll-punto {
+    box-sizing: content-box;
+    width: 14px;
+    height: 14px;
+    border-radius: 9999px;
+    border-style: solid;
+    border-width: 3px;
+  }
+
+  /* The satellite toggle. It goes INSIDE the container —MapLibre does not empty
+     it— and its position is written here and not with Tailwind utilities: the
+     JavaScript creates it, and a class that only exists inside a string is
+     exactly the one a change of scanner stops generating without warning. */
+  .ll-sat {
+    position: absolute;
+    z-index: 2;
+    left: 8px;
+    top: 8px;
+    background: var(--card);
+  }
+  .ll-sat[aria-pressed='true'] {
+    background: var(--accent);
+    color: var(--accent-foreground);
+    border-color: var(--input);
+  }
+
+  /* The visible-traffic toggle (#296), under the satellite one and dressed the
+     same way: its state is INK and BACKGROUND with `aria-pressed`, never a
+     colour, for the satellite toggle's reason. */
+  .ll-trafico-toggle {
+    position: absolute;
+    z-index: 2;
+    left: 8px;
+    top: 48px;
+    background: var(--card);
+    /* On a phone the label ran under the zoom buttons (measured at 375 px): it
+       keeps clear of them and wraps instead. */
+    max-width: calc(100% - 56px);
+    white-space: normal;
+    text-align: left;
+  }
+  .ll-trafico-toggle[aria-pressed='true'] {
+    background: var(--accent);
+    color: var(--accent-foreground);
+    border-color: var(--input);
+  }
+
+  /* One aircraft. It is `--info` because DESIGN.md gives that token exactly this
+     meaning —«es información, no una condición»—: red already says «esta zona
+     puede afectarte», `--ok` is operational state and the ink is the shoot's own
+     dot. The glyph carries a PAPER halo so it reads over the orthophoto and over
+     a zone's fill, the dot's decision applied to a second symbol. Only the glyph
+     turns with the track; the altitude label stays level to be read. */
+  .ll-avion {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    pointer-events: auto;
+    transition: opacity 400ms ease;
+  }
+  .ll-avion svg {
+    width: 22px;
+    height: 22px;
+    fill: var(--info);
+    stroke: var(--background);
+    stroke-width: 1.5px;
+    paint-order: stroke;
+  }
+  /* The Open Glider Network's aircraft wear the same glyph as an OUTLINE: the
+     source is read by shape (filled or not), never by a second colour (#304). */
+  .ll-avion-ogn svg {
+    fill: var(--background);
+    stroke: var(--info);
+    stroke-width: 2px;
+  }
+  .ll-avion-alt {
+    padding: 0 3px;
+    border-radius: 2px;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    line-height: 14px;
+    white-space: nowrap;
+  }
+  /* No movement is animated at all —a marker follows the map on every frame
+     and a transition on its transform would drag behind a pan—, and the one
+     transition there is, the fade of an old position, goes too. */
+  @media (prefers-reduced-motion: reduce) {
+    .ll-avion {
+      transition: none;
+    }
+  }
+
+  /* The notice that travels with the layer: study §5, «siempre visible, no en un
+     tooltip». Under the map and not over it, so it never covers an aircraft. */
+  .ll-trafico-panel {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-left: 2px solid var(--info);
+    background: var(--card);
+    font-size: 14px;
+    line-height: 1.45;
+    color: var(--muted-foreground);
+  }
+  .ll-trafico-panel p + p {
+    margin-top: 6px;
+  }
+  .ll-trafico-status {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    color: var(--foreground);
+  }
+  .ll-trafico-notas p {
+    margin-top: 6px;
+    color: var(--foreground);
+  }
+  /* The legend: two glyphs and their words, wrapping on a phone. The glyphs are
+     the markers' own, filled and outlined exactly as on the map. */
+  .ll-trafico-leyenda {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+  }
+  .ll-trafico-leyenda span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .ll-trafico-leyenda svg {
+    width: 16px;
+    height: 16px;
+    fill: var(--info);
+    stroke: var(--background);
+    stroke-width: 1.5px;
+    paint-order: stroke;
+    flex: none;
+  }
+  .ll-trafico-leyenda .ll-avion-ogn svg {
+    fill: var(--background);
+    stroke: var(--info);
+    stroke-width: 2px;
+  }
+  .ll-trafico-panel a {
+    color: var(--foreground);
+    text-decoration: underline;
+  }
+
+  /* The brand, over the pieces MapLibre brings. */
+  .ll-mapa .maplibregl-popup-content {
+    background: var(--popover);
+    color: var(--foreground);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+    padding: 12px 14px;
+  }
+  .ll-mapa .maplibregl-popup-anchor-top .maplibregl-popup-tip,
+  .ll-mapa .maplibregl-popup-anchor-top-left .maplibregl-popup-tip,
+  .ll-mapa .maplibregl-popup-anchor-top-right .maplibregl-popup-tip {
+    border-bottom-color: var(--popover);
+  }
+  .ll-mapa .maplibregl-popup-anchor-bottom .maplibregl-popup-tip,
+  .ll-mapa .maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,
+  .ll-mapa .maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip {
+    border-top-color: var(--popover);
+  }
+  .ll-mapa .maplibregl-popup-anchor-left .maplibregl-popup-tip {
+    border-right-color: var(--popover);
+  }
+  .ll-mapa .maplibregl-popup-anchor-right .maplibregl-popup-tip {
+    border-left-color: var(--popover);
+  }
+  .ll-mapa .maplibregl-popup-close-button {
+    color: var(--muted-foreground);
+    font-size: 18px;
+    padding: 0 6px;
+  }
+  .ll-mapa .maplibregl-ctrl-group {
+    background: var(--card);
+    border: 1px solid var(--border);
+    box-shadow: none;
+  }
+  .ll-mapa .maplibregl-ctrl-group button + button {
+    border-top: 1px solid var(--border);
+  }
+  .ll-mapa .maplibregl-ctrl-attrib {
+    background: color-mix(in oklab, var(--card) 88%, transparent);
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: 10px;
+  }
+  .ll-mapa .maplibregl-ctrl-attrib a {
+    color: var(--muted-foreground);
+  }
+</style>
+
+<script>
+  import { Map as LibreMap, Marker, NavigationControl, Popup } from 'maplibre-gl';
+  import 'maplibre-gl/dist/maplibre-gl.css';
+  // The shared boot: importing this module is what installs Vite's worker URL
+  // —the trap that leaves the map hanging without a single error—, and from it
+  // come the base style, the language, the IGN orthophoto with its licence
+  // attribution and the two 1×1 canvas functions with which an `oklch()` of the
+  // brand reaches a style that does not understand it.
+  //
+  // **Until 2026-08-13 this was a self-contained copy of ~120 lines**, and the
+  // written reason («here it is an Astro `<script>`, not a React island») was no
+  // reason at all: Vite bundles both alike. What does NOT go up to the common
+  // module is the palette below — this map DRESSES Positron layer by layer with
+  // the brand's tokens and the others derive the dark one from the style itself,
+  // which are two different decisions and not two copies.
+  import {
+    baseStyle,
+    hex,
+    maplibreLocale,
+    addOrthophoto,
+    token,
+    showOrthophoto,
+    settle,
+    settleOnLoad,
+  } from '@/lib/maplibre-comun';
+  import { formatDecimals, numberLocale } from '@numbers';
+  import type { ShootTraffic, TrafficAircraft } from '@/lib/api';
+  import type { TrafficLayerMessages } from '@/lib/i18n/messages';
+  import {
+    altitudeLabel,
+    credits,
+    type Glyph,
+    glyphFor,
+    kindWord,
+    opacityFor,
+    outOfDate,
+    scopeLine,
+    sourceMark,
+    sourceNotes,
+    staleFor,
+    statusLine,
+  } from '@/lib/traffic';
+
+  // ─── The map's colour comes from global.css ───────────────────────────────
+
+  /**
+   * The map's palette, resolved against the theme that is set RIGHT NOW.
+   *
+   * There is no `isDark()` at all: the theme is already inside the tokens, so
+   * the two modes cannot diverge because they are not two lists. The ten
+   * hexadecimals that were once written by hand here were two lists, and both
+   * were the whole of mc-theme.
+   *
+   * The ramp is the same in light and in dark, and that is why it works in
+   * both: it ALWAYS runs from the paper towards the ink. The land is the surface
+   * (`--muted`), the road is the hairline (`--border`, the same token DESIGN.md
+   * draws the grids with) and the water is one step further (`--ring`). The
+   * label is cut out against the land itself.
+   */
+  function paleta() {
+    const paper = hex(token('--background'), '#ffffff');
+    const tierra = hex(token('--muted'), paper);
+    // Every token name is written INSIDE its `token(...)` and never passed via
+    // a variable: that way `test_web_tokens.py` finds them by reading the file.
+    const over = (valor: string) => hex(valor, tierra);
+    return {
+      paper,
+      tierra,
+      /** Map labels and zones the flight does not reach: the same grey. */
+      gris: over(token('--muted-foreground')),
+      via: over(token('--border')),
+      agua: over(token('--ring')),
+      tinta: over(token('--foreground')),
+      alerta: over(token('--destructive')),
+    };
+  }
+  type Paleta = ReturnType<typeof paleta>;
+
+  // ─── The base style, dressed with the brand ───────────────────────────────
+
+  // biome-ignore lint/suspicious/noExplicitAny: a MapLibre style is JSON with no useful type here.
+  type Json = any;
+
+  /**
+   * Positron → the brand's ramp, layer by layer.
+   *
+   * It is the translation of the ten rules the Google style had, with the same
+   * semantics and not with the same names. It is decided by `source-layer`,
+   * which is OpenMapTiles' SCHEMA and therefore stable, never by the layer's
+   * `id`, which belongs to the style sheet and whose author changes it at will.
+   *
+   * What is hidden is what Google hid: the road labels
+   * (`transportation_name`, shields included) and urban transport. The icons are
+   * removed by taking away their `icon-image` —the exact equivalent of
+   * `labels.icon: off`—, which along the way takes the black dot Positron paints
+   * beside every city name. And everything that is not water, road or boundary
+   * ends up as land, just as the previous style's first rule painted ALL the
+   * geometry before the others corrected it: the buildings and the parks
+   * disappear because they are the colour of the ground, not because they are
+   * switched off.
+   */
+  function vestirCapa(capa: Json, p: Paleta): Json {
+    const sourceLayer: string | undefined = capa['source-layer'];
+
+    const oculta = sourceLayer === 'transportation_name' || String(capa.id).startsWith('railway_transit');
+    if (oculta) return { ...capa, layout: { ...(capa.layout ?? {}), visibility: 'none' } };
+
+    const tinta =
+      sourceLayer === 'water' || sourceLayer === 'waterway'
+        ? p.agua
+        : sourceLayer === 'transportation' || sourceLayer === 'aeroway' || sourceLayer === 'boundary'
+          ? p.via
+          : p.tierra;
+
+    if (capa.type === 'background')
+      return { ...capa, paint: { ...(capa.paint ?? {}), 'background-color': p.tierra } };
+
+    if (capa.type === 'fill')
+      return {
+        ...capa,
+        paint: { ...(capa.paint ?? {}), 'fill-color': tinta, 'fill-outline-color': tinta },
+      };
+
+    if (capa.type === 'line')
+      return { ...capa, paint: { ...(capa.paint ?? {}), 'line-color': tinta } };
+
+    if (capa.type === 'symbol') {
+      const layout = { ...(capa.layout ?? {}) };
+      delete layout['icon-image'];
+      // Positron labels in `name:latin`/`name_en`, that is «Spain» on a page
+      // where everything else is in Spanish. The OpenMapTiles tiles carry
+      // `name:es`.
+      if (layout['text-field'] && JSON.stringify(layout['text-field']).includes('name'))
+        layout['text-field'] = [
+          'coalesce',
+          ['get', 'name:es'],
+          ['get', 'name:latin'],
+          ['get', 'name'],
+        ];
+      return {
+        ...capa,
+        layout,
+        paint: {
+          ...(capa.paint ?? {}),
+          // `label_city` does not declare `text-color`, so the specification's
+          // default is BLACK: here replacing a colour is not enough, it has to
+          // be set.
+          'text-color': p.gris,
+          'text-halo-color': p.tierra,
+          'text-halo-width': 1.2,
+        },
+      };
+    }
+
+    return capa;
+  }
+
+  function vestir(bruto: Json, p: Paleta): Json {
+    return { ...bruto, layers: bruto.layers.map((capa: Json) => vestirCapa(capa, p)) };
+  }
+
+  // ─── ENAIRE's zones ───────────────────────────────────────────────────────
+
+  type Zone = {
+    identifier?: string | null;
+    name?: string | null;
+    kind?: string | null;
+    message?: string | null;
+    contact?: { phones: string[]; emails: string[]; url?: string | null } | null;
+    lower?: number | null;
+    lower_reference?: string | null;
+    upper?: number | null;
+    upper_reference?: string | null;
+    rings?: number[][][] | null;
+    applies_at_height?: boolean | null;
+  };
+
+  /**
+   * ENAIRE's `message` arrives as HTML — `<p>`, `<b>`, `<font color=…>`, and a
+   * custom `<elem>`. It is third-party content, so it is never inserted as
+   * markup: parsed to a document (DOMParser runs no scripts and fetches
+   * nothing) and reduced to text, keeping paragraph breaks because the
+   * coordination instructions are written as separate paragraphs.
+   */
+  function plainText(html: string): string {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    doc.querySelectorAll('p, br, div').forEach((n) => n.after('\n'));
+    return (doc.body.textContent ?? '')
+      .replace(/[ \t]+/g, ' ')
+      .replace(/\s*\n\s*/g, '\n')
+      .trim();
+  }
+
+  /**
+   * "60 m AGL – 1372 m AMSL", or null when ENAIRE published no band.
+   *
+   * Each limit carries ITS OWN reference (#292): it printed the upper one for
+   * the pair, so an ATZ from 60 m AGL read «60–1372 m AMSL». Metres, because
+   * `/v1/geo/airspace` converts the zones published in feet.
+   */
+  function band(z: Zone): string | null {
+    if (z.lower == null && z.upper == null) return null;
+    const lo = z.lower != null ? `${Math.round(z.lower)} m ${z.lower_reference ?? ''}` : '?';
+    const hi = z.upper != null ? `${Math.round(z.upper)} m ${z.upper_reference ?? ''}` : '?';
+    return `${lo.trim()} – ${hi.trim()}`;
+  }
+
+  function el(tag: string, cls: string, text?: string): HTMLElement {
+    const n = document.createElement(tag);
+    n.className = cls;
+    if (text) n.textContent = text; // textContent, never innerHTML
+    return n;
+  }
+
+  /**
+   * The seven words this script paints, in the account's language.
+   *
+   * They come off `[data-map-root]` as `data-` attributes and NOT through
+   * `define:vars` — see the comment on that element. Read from the ROOT and not
+   * from the map's own node, for the same reason `zonasDe` is: the dialog's
+   * large map lives outside the small one, and both belong to the same root.
+   *
+   * There is no Spanish fallback and there must not be: a second copy of these
+   * sentences here is exactly the drift the catalogue exists to prevent, and the
+   * component always emits all seven. An empty string would be a visible hole,
+   * which is the loud failure this repository prefers.
+   */
+  type Words = {
+    zoneKind: string;
+    stateIn: string;
+    stateOut: string;
+    stateAmsl: string;
+    cardSource: string;
+    loadError: string;
+    satellite: string;
+  };
+
+  /**
+   * The language MapLibre's OWN controls speak, off the same root.
+   *
+   * Kept out of `Words` on purpose: those seven are OUR sentences and have no
+   * fallback because a hole in one is a visible hole. This is a two-letter code
+   * handed to `maplibreLocale`, which folds anything it does not carry back to
+   * the source language and never throws — so the empty string is a legitimate
+   * answer here and would be a bug up there.
+   */
+  function localeOf(nodo: HTMLElement): string {
+    return (nodo.closest<HTMLElement>('[data-map-root]') ?? nodo).dataset.locale ?? '';
+  }
+
+  function wordsOf(nodo: HTMLElement): Words {
+    const d = (nodo.closest<HTMLElement>('[data-map-root]') ?? nodo).dataset;
+    return {
+      zoneKind: d.zoneKind ?? '',
+      stateIn: d.stateIn ?? '',
+      stateOut: d.stateOut ?? '',
+      stateAmsl: d.stateAmsl ?? '',
+      cardSource: d.cardSource ?? '',
+      loadError: d.loadError ?? '',
+      satellite: d.satellite ?? '',
+    };
+  }
+
+  /**
+   * What ENAIRE's own viewer gives on click, in our own words: what the zone is,
+   * the band it occupies, whether it reaches this flight, the published
+   * instructions, and who to contact.
+   *
+   * Built as DOM nodes rather than an HTML string so no value from the service
+   * can ever be parsed as markup: viaja por `setDOMContent`, nunca por
+   * `setHTML`.
+   */
+  function zoneCard(z: Zone, w: Words): HTMLElement {
+    const box = el('div', 'll-zone');
+    box.append(el('p', 'll-zone-kind', z.kind || w.zoneKind));
+    box.append(el('p', 'll-zone-name', z.name || z.identifier || ''));
+
+    const b = band(z);
+    if (b) box.append(el('p', 'll-zone-band', b));
+
+    // The operational answer first: it is what the pilot came for.
+    box.append(
+      el(
+        'p',
+        z.applies_at_height === false ? 'll-zone-state-out' : 'll-zone-state-in',
+        z.applies_at_height === false
+          ? w.stateOut
+          : z.applies_at_height === null
+            ? w.stateAmsl
+            : w.stateIn,
+      ),
+    );
+
+    if (z.message) box.append(el('p', 'll-zone-msg', plainText(z.message)));
+    // Phones first: coordinating a flight is a call, and inside a popup a plain
+    // line beats a link — the map is a summary, and the shoot's own airspace
+    // section carries the one-tap `tel:`/`mailto:` version.
+    const reach = [...(z.contact?.phones ?? []), ...(z.contact?.emails ?? [])];
+    if (reach.length) box.append(el('p', 'll-zone-contact', reach.join(' · ')));
+    box.append(el('p', 'll-zone-src', w.cardSource));
+    return box;
+  }
+
+  /** The zones belonging to THIS map, read from its own `[data-map-root]`. */
+  function zonasDe(nodo: HTMLElement): Zone[] {
+    // Narrowed to this component's root: the large map lives outside the small
+    // one, and on a page with two locations a document-level search would draw
+    // the wrong zones over the wrong point.
+    const root = nodo.closest('[data-map-root]') ?? document;
+    const raw = root.querySelector<HTMLScriptElement>('script[data-zones]')?.textContent;
+    if (!raw) return [];
+    try {
+      return JSON.parse(raw);
+    } catch {
+      // A malformed payload draws nothing; the list beside it goes on telling
+      // the truth.
+      return [];
+    }
+  }
+
+  /**
+   * The zones, as GeoJSON.
+   *
+   * THE COORDINATE ORDER WAS THE TRAP, and here it disappears: ENAIRE emits
+   * `[lon, lat]` (x, y — GeoJSON's convention) and MapLibre wants exactly that.
+   * With Google every point had to be flipped, and doing it the wrong way round
+   * put Santander off the coast of Somalia with no error anywhere at all.
+   *
+   * **A ring is a polygon, not a hole**, just as before: the service returns
+   * several enclosures per zone and the previous map created one Google
+   * `Polygon` per ring. Putting them all into a single GeoJSON `Polygon` would
+   * turn the second one into a hole in the first — a different drawing, and one
+   * that says there is NO zone there.
+   */
+  function aGeoJson(zonas: Zone[]) {
+    const rasgos: Json[] = [];
+    let oeste = 180;
+    let sur = 90;
+    let east = -180;
+    let norte = -90;
+
+    zonas.forEach((z, i) => {
+      for (const anillo of z.rings ?? []) {
+        const points = anillo.filter((c) => Array.isArray(c) && c.length >= 2);
+        if (points.length < 4) continue;
+        // A GeoJSON ring closes on itself; ENAIRE does not always send it
+        // closed.
+        const first = points[0];
+        const last = points[points.length - 1];
+        const cerrado =
+          last[0] === first[0] && last[1] === first[1] ? points : [...points, first];
+
+        for (const [x, y] of cerrado) {
+          if (x < oeste) oeste = x;
+          if (x > east) east = x;
+          if (y < sur) sur = y;
+          if (y > norte) norte = y;
+        }
+
+        rasgos.push({
+          type: 'Feature',
+          // Numeric and per feature: it is what `setFeatureState` needs to
+          // thicken the stroke on hover.
+          id: rasgos.length,
+          properties: { i, fuera: z.applies_at_height === false },
+          geometry: { type: 'Polygon', coordinates: [cerrado] },
+        });
+      }
+    });
+
+    const bounds: [[number, number], [number, number]] | null = rasgos.length
+      ? [
+          [oeste, sur],
+          [east, norte],
+        ]
+      : null;
+    return { fc: { type: 'FeatureCollection', features: rasgos }, bounds };
+  }
+
+  /**
+   * The colour says ONE single thing: whether this can reach the flight.
+   *
+   * It deliberately does NOT encode the zone type. Six types would ask for six
+   * tones, and the palette validator put the red against the amber at ΔE 1,9
+   * under deuteranopia — the same colour for one man in twelve. The identity is
+   * carried by the card the click opens and by the list beside it, which reach
+   * everybody. The out-of-reach zones are also DASHED, so the distinction
+   * survives with no colour vision at all; with MapLibre that is
+   * `line-dasharray`, while with Google the outline had to be repeated as a
+   * polyline of icons on top.
+   *
+   * And a zone the flight does not reach is drawn thinner and with no fill
+   * instead of hiding: «esto existe pero tus 40 m te dejan por debajo» is
+   * information, and removing it would look like there is nothing there.
+   */
+  const CAPAS_ZONA: Array<{ id: string; type: 'fill' | 'line'; filter: Json; pinta: (p: Paleta) => Json }> = [
+    {
+      id: 'zonas-fondo',
+      type: 'fill',
+      filter: ['!', ['get', 'fuera']],
+      pinta: (p) => ({ 'fill-color': p.alerta, 'fill-opacity': 0.08 }),
+    },
+    {
+      id: 'zonas-borde',
+      type: 'line',
+      filter: ['!', ['get', 'fuera']],
+      pinta: (p) => ({
+        'line-color': p.alerta,
+        'line-opacity': 0.95,
+        'line-width': ['case', ['boolean', ['feature-state', 'hover'], false], 3, 2],
+      }),
+    },
+    {
+      id: 'zonas-fuera',
+      type: 'line',
+      filter: ['get', 'fuera'],
+      pinta: (p) => ({
+        'line-color': p.gris,
+        'line-opacity': 0.65,
+        'line-dasharray': [2, 2.5],
+        'line-width': ['case', ['boolean', ['feature-state', 'hover'], false], 2, 1],
+      }),
+    },
+  ];
+
+  // ─── Visible air traffic (#296, EXPERIMENTAL) ─────────────────────────────
+
+  type TrafficConfig = { url: string; copy: TrafficLayerMessages };
+
+  /** This map's traffic wiring, off its own root — `zonasDe`'s reason. */
+  function trafficOf(nodo: HTMLElement): TrafficConfig | null {
+    const root = nodo.closest('[data-map-root]') ?? document;
+    const raw = root.querySelector<HTMLScriptElement>('script[data-traffic]')?.textContent;
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The glyphs, top-down and pointing NORTH, so rotating by the track is enough.
+   * A rotorcraft wears its own because the study names it as the traffic that
+   * flies at a drone's height; since #304 a glider (long thin wings, T-tail) and a
+   * paraglider or hang glider (a canopy and its pilot) wear theirs, because they
+   * are what the Open Glider Network adds; a balloon, a parachutist or a drone is
+   * a plain dot; everything else is an aeroplane. Written as SVG strings built
+   * here, never parsed from anything that came over the wire.
+   */
+  const GLYPHS: Record<Glyph, string> = {
+    plane:
+      'M12 2c.8 0 1.3.9 1.3 2v5.2l7.2 4.1v2l-7.2-2.1v4.6l2.2 1.7v1.6L12 20.2l-3.5.9v-1.6l2.2-1.7v-4.6l-7.2 2.1v-2l7.2-4.1V4c0-1.1.5-2 1.3-2z',
+    rotor:
+      'M11 3h2v5.1a4 4 0 0 1 2.8 3.2l4.9-2.8 1 1.7-5.2 3a4 4 0 0 1-2.5 3.6V21h-2v-4.2a4 4 0 0 1-2.5-3.6l-5.2-3 1-1.7 4.9 2.8A4 4 0 0 1 11 8.1z',
+    glider:
+      'M11.3 3.4c0-.8.3-1.4.7-1.4s.7.6.7 1.4v5.8l10.3.6v1.6l-10.3.7v6.8l2.6.4v1.4l-3.3.4-3.3-.4v-1.4l2.6-.4v-6.8L1 11.4V9.8l10.3-.6z',
+    wing: 'M2.5 9.2C5.6 6.4 8.8 5 12 5s6.4 1.4 9.5 4.2l-1.1 1.7C17.7 8.6 14.9 7.5 12 7.5S6.3 8.6 3.6 10.9zM12 14.2a2.3 2.3 0 1 1 0 4.6 2.3 2.3 0 0 1 0-4.6z',
+    dot: 'M12 6.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11z',
+  };
+
+  /** A glyph as an `<svg>`, for a marker and for the legend. */
+  function glyphSvg(glyph: Glyph): SVGSVGElement {
+    const svgNs = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNs, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(svgNs, 'path');
+    path.setAttribute('d', GLYPHS[glyph]);
+    svg.append(path);
+    return svg;
+  }
+
+  function aircraftElement(a: TrafficAircraft, copy: TrafficLayerMessages, locale: string) {
+    // The source is the FILL: solid for ADS-B, an outline for the Open Glider
+    // Network — a shape, not a second colour, so it survives any colour vision.
+    const box = el('div', `ll-avion ll-avion-${a.source === 'ogn' ? 'ogn' : 'adsb'}`);
+    const svg = glyphSvg(glyphFor(a.category));
+    // Only the glyph turns; with no track it points north and says nothing more.
+    if (a.track_deg !== null) svg.style.transform = `rotate(${a.track_deg}deg)`;
+    box.append(svg);
+    box.append(el('span', 'll-avion-alt', altitudeLabel(a, copy)));
+    // What a pointer or a screen reader gets: what it is, how high, how fast and
+    // how far. The type is a model code and travels untranslated.
+    const parts = [
+      kindWord(a.category, copy),
+      a.type_code ?? '',
+      sourceMark(a.source, copy),
+      altitudeLabel(a, copy),
+      a.ground_speed_kt === null ? '' : `${Math.round(a.ground_speed_kt)} kt`,
+      `${formatDecimals(a.distance_km, 1, '—', numberLocale(locale))} km`,
+    ].filter(Boolean);
+    box.setAttribute('role', 'img');
+    box.setAttribute('aria-label', parts.join(' · '));
+    box.title = parts.join(' · ');
+    return box;
+  }
+
+  /**
+   * The toggle, the notice and the polling, for ONE map instance.
+   *
+   * - **It asks only while it is on AND the tab is visible** (Page Visibility):
+   *   a forgotten background tab costs adsb.lol nothing. Coming back to the tab
+   *   asks at once instead of waiting for the next tick.
+   * - **The cadence is the API's** (`refresh_s`), so the screen carries no copy of
+   *   the number the cache was sized against.
+   * - **The notice is not a tooltip**: the three sentences of the study's §5, the
+   *   radius and ceiling the API served, the status and the ODbL attribution sit
+   *   under the map for as long as the layer is on (`nodo.after`, so the dialog's
+   *   large map carries its own).
+   * - **Aircraft are DOM markers**, like the shoot's dot, so a theme change
+   *   (`setStyle`) cannot take them down, and the fade of an old position is one
+   *   CSS property that `prefers-reduced-motion` can switch off.
+   *
+   * Returns the cleanup the page swap calls.
+   */
+  function wireTraffic(map: LibreMap, nodo: HTMLElement): (() => void) | null {
+    const cfg = trafficOf(nodo);
+    if (!cfg) return null;
+    const { copy, url } = cfg;
+    const locale = localeOf(nodo);
+
+    const toggle = el('button', 'btn-row ll-trafico-toggle', copy.toggle) as HTMLButtonElement;
+    toggle.type = 'button';
+    toggle.setAttribute('aria-pressed', 'false');
+    nodo.append(toggle);
+
+    const panel = el('div', 'll-trafico-panel');
+    panel.hidden = true;
+    panel.append(el('p', '', copy.what), el('p', '', copy.missing), el('p', '', copy.altitude));
+    // The legend: which fill is which network, drawn with the markers' own glyphs.
+    const legend = el('p', 'll-trafico-leyenda');
+    for (const [source, glyph, label] of [
+      ['adsb', 'plane', copy.legendAdsb],
+      ['ogn', 'glider', copy.legendOgn],
+    ] as const) {
+      const item = el('span', `ll-avion-${source}`);
+      item.append(glyphSvg(glyph), document.createTextNode(label));
+      legend.append(item);
+    }
+    const scope = el('p', '');
+    const status = el('p', 'll-trafico-status', copy.loading);
+    status.setAttribute('aria-live', 'polite');
+    // One sentence per source that is missing, stale or incomplete, NAMING it.
+    const notes = el('div', 'll-trafico-notas');
+    notes.setAttribute('aria-live', 'polite');
+    const credit = el('p', 'll-trafico-creditos');
+    panel.append(legend, scope, status, notes, credit);
+    nodo.after(panel);
+
+    let on = false;
+    let asking = false;
+    let refreshS = 10;
+    let lastAnswerMs = 0;
+    let timer: number | undefined;
+    let markers: Marker[] = [];
+
+    const clear = () => {
+      for (const m of markers) m.remove();
+      markers = [];
+    };
+
+    const fade = () => {
+      for (const m of markers) {
+        const node = m.getElement();
+        node.style.opacity = String(Math.min(Number(node.style.opacity || 1), 0.35));
+      }
+    };
+
+    // Both licences, whatever each source answered: ODbL §4.3 for each network.
+    const paintCredit = (body: ShootTraffic) => {
+      credit.replaceChildren();
+      credits(body).forEach(({ label, href }, i) => {
+        if (i > 0) credit.append(document.createTextNode(' · '));
+        const link = document.createElement('a');
+        link.href = href;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.textContent = label;
+        credit.append(link);
+      });
+    };
+
+    const paintNotes = (body: ShootTraffic | null) => {
+      notes.replaceChildren(...sourceNotes(body, copy).map((line) => el('p', '', line)));
+    };
+
+    const paint = (body: ShootTraffic | null) => {
+      paintNotes(body);
+      if (body === null || !body.available) {
+        // Nothing recent enough to vouch for: the dots go, the sentence stays.
+        clear();
+        status.textContent = statusLine(body, copy);
+        if (body) paintCredit(body);
+        return;
+      }
+      refreshS = body.refresh_s || refreshS;
+      lastAnswerMs = Date.now();
+      scope.textContent = scopeLine(body, copy);
+      status.textContent = statusLine(body, copy);
+      paintCredit(body);
+      clear();
+      for (const a of body.aircraft) {
+        const node = aircraftElement(a, copy, locale);
+        node.style.opacity = String(opacityFor(a.age_s, staleFor(a, body)));
+        markers.push(new Marker({ element: node }).setLngLat([a.lon, a.lat]).addTo(map));
+      }
+    };
+
+    async function ask() {
+      if (!on || asking || document.visibilityState !== 'visible') return;
+      asking = true;
+      try {
+        const res = await fetch(url, { headers: { Accept: 'application/json' } });
+        if (!on) return;
+        paint(res.ok ? ((await res.json()) as ShootTraffic) : null);
+      } catch {
+        if (!on) return;
+        // Our own route failed. What is on the map may still be young; past three
+        // periods it is faded and the sentence says we could not ask.
+        if (outOfDate(lastAnswerMs, Date.now(), refreshS)) {
+          fade();
+          status.textContent = statusLine(null, copy);
+        }
+      } finally {
+        asking = false;
+      }
+    }
+
+    const start = () => {
+      window.clearInterval(timer);
+      timer = window.setInterval(() => void ask(), refreshS * 1000);
+    };
+
+    const onVisible = () => {
+      if (on && document.visibilityState === 'visible') void ask();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    toggle.addEventListener('click', () => {
+      on = !on;
+      toggle.setAttribute('aria-pressed', String(on));
+      panel.hidden = !on;
+      if (on) {
+        status.textContent = copy.loading;
+        void ask().then(start);
+      } else {
+        window.clearInterval(timer);
+        clear();
+      }
+    });
+
+    return () => {
+      on = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      clear();
+    };
+  }
+
+  // ─── La instancia ─────────────────────────────────────────────────────────
+
+  /**
+   * The live maps, with their cleanup.
+   *
+   * A WebGL context is not collected on its own and a browser grants a handful
+   * per tab: with Astro's router moving through the studio without reloading,
+   * leaving one map per navigation ends in maps that do not paint and in no
+   * error. They are closed on `astro:before-swap`, which runs before the old DOM
+   * disappears.
+   */
+  const vivos = new Map<LibreMap, () => void>();
+
+  function failure(nodo: HTMLElement, texto: string) {
+    // The placeholder goes first: a map that is not coming must stop saying it is.
+    settle(nodo);
+    const notice = el(
+      'div',
+      'absolute inset-0 flex items-center justify-center p-4 text-center',
+    );
+    notice.append(
+      el('p', 'font-mono text-xs uppercase tracking-[0.12em] text-destructive', texto),
+    );
+    nodo.append(notice);
+  }
+
+  async function initMap(nodo: HTMLElement) {
+    if (nodo.dataset.montado) return;
+    const lat = Number(nodo.dataset.lat);
+    const lon = Number(nodo.dataset.lon);
+    if (Number.isNaN(lat) || Number.isNaN(lon)) {
+      settle(nodo);
+      return;
+    }
+    nodo.dataset.montado = '1';
+
+    // The words FIRST: they are needed by the failure notice as much as by the
+    // zone card, and reading them after the `await` would leave the one path
+    // that has no map without a sentence.
+    const w = wordsOf(nodo);
+
+    let bruto: Json;
+    try {
+      bruto = await baseStyle();
+    } catch {
+      failure(nodo, w.loadError);
+      return;
+    }
+
+    const zonas = zonasDe(nodo);
+    const { fc, bounds } = aGeoJson(zonas);
+    let p = paleta();
+    let satelite = false;
+    // The dialog is a dedicated screen; the small map is a band inside a page
+    // being read with the wheel or with a finger, and a map that keeps the wheel
+    // —or the only finger— is a scroll trap.
+    const grande = nodo.hasAttribute('data-map-big');
+
+    nodo.classList.add('ll-mapa');
+
+    const map = new LibreMap({
+      container: nodo,
+      style: vestir(bruto, p),
+      center: [lon, lat],
+      zoom: 14,
+      minZoom: 3,
+      maxZoom: 18,
+      dragRotate: false,
+      pitchWithRotate: false,
+      cooperativeGestures: !grande,
+      attributionControl: { compact: false },
+      // MapLibre's own controls, in the account's language (issue #226,
+      // phase 4). It is read from a `data-` attribute for the same reason as
+      // the other seven strings of this component: `define:vars` makes the
+      // compiler drop the `nonce` and the CSP then throws the script away.
+      locale: maplibreLocale(localeOf(nodo)),
+    });
+    settleOnLoad(map, nodo);
+    map.touchZoomRotate.disableRotation();
+    map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
+    if (import.meta.env.DEV) {
+      // A handle for debugging from the console. A map that does not paint gives
+      // no error, so the only thing that answers «why?» is the instance.
+      // biome-ignore lint/suspicious/noExplicitAny: development handle.
+      ((window as any).__llmapas ??= []).push(map);
+    }
+
+    // The count is kept AS IT WAS, and it goes here: hanging off the INSTANCE,
+    // which is the unit it had with Google. There is no per-load bill any more
+    // —OpenFreeMap does not charge and the PNOA is a public service— but
+    // counting is not billing: it is what dimensions this screen's volume and
+    // what would let self-hosting be decided with the series in view.
+    //
+    // **It deliberately does NOT hang off the `load` event.** `load` means «the
+    // style arrived», so an OpenFreeMap outage would stop counting screens their
+    // operators DID open, and a counter that falls on its own gives no error —
+    // which is exactly the failure shape this migration leaves armed. With
+    // `sendBeacon` so it does not delay the map, does not block the page and
+    // survives a half-finished navigation; a count that fails must never get as
+    // far as breaking the map.
+    try {
+      navigator.sendBeacon?.('/studio/api/usage/map');
+    } catch {
+      /* counting is best-effort; the map is not */
+    }
+
+    /**
+     * Everything this component adds to the style.
+     *
+     * It is IDEMPOTENT and it is called many times on purpose: changing theme is
+     * a `setStyle`, and MapLibre's diff takes down the sources and layers that
+     * are not in the new style — that is, ours. Putting them back here, hanging
+     * off the style's events, is what stops the zones from disappearing when the
+     * theme switch is pressed.
+     */
+    function mountOwnLayers() {
+      if (!map.isStyleLoaded()) return;
+
+      // The orthophoto, with its attribution inside the source: MapLibre only
+      // publishes the credit of the sources that are ON SCREEN, so switching the
+      // layer off withdraws it by itself and switching it on brings it back,
+      // with no line synchronising it — and the PNOA credit is a licence
+      // condition (`CC BY 4.0 scne.es`), not decoration.
+      //
+      // **It goes UNDER the labels since 2026-08-13**, which is what the common
+      // module does: the imagery covers the vector fill and the place names stay
+      // on top. Before it was stacked on top of everything, that is, plain
+      // satellite — the `mapTypeId: 'hybrid'` this map reproduced had been lost
+      // along the way.
+      addOrthophoto(map, { visible: satelite });
+
+      if (!fc.features.length) return;
+
+      if (!map.getSource('zonas')) map.addSource('zonas', { type: 'geojson', data: fc });
+      // The click target: an invisible fill over ALL the zones. With Google, a
+      // polygon with no fill was still clickable over its whole area; here it
+      // has to be said, and without this layer an out-of-reach zone —which
+      // carries no fill— could only be touched right on top of its line.
+      // `fill-opacity: 0` does not take it out of `queryRenderedFeatures`;
+      // `visibility: none` does, which is why it is not switched off that way.
+      if (!map.getLayer('zonas-toque'))
+        map.addLayer({
+          id: 'zonas-toque',
+          type: 'fill',
+          source: 'zonas',
+          paint: { 'fill-opacity': 0 },
+        } as Json);
+
+      for (const capa of CAPAS_ZONA) {
+        const pintura = capa.pinta(p);
+        if (map.getLayer(capa.id)) {
+          for (const [clave, valor] of Object.entries(pintura))
+            map.setPaintProperty(capa.id, clave as Json, valor);
+        } else {
+          map.addLayer({
+            id: capa.id,
+            type: capa.type,
+            source: 'zonas',
+            filter: capa.filter,
+            layout: capa.type === 'line' ? { 'line-join': 'round', 'line-cap': 'round' } : {},
+            paint: pintura,
+          } as Json);
+        }
+      }
+    }
+
+    map.on('load', mountOwnLayers);
+    map.on('styledata', mountOwnLayers);
+    // Fallback: `styledata` may have fired all its times with the style still
+    // half done. `idle` arrives after everything and the function costs nothing
+    // once it is already mounted.
+    map.on('idle', mountOwnLayers);
+
+    // The layer listeners are registered ONCE and survive the `setStyle`: they
+    // belong to the map, not to the style. MapLibre filters by the layers that
+    // exist at the moment of the event (`_createDelegatedListener`), so
+    // registering them before the layer exists is correct.
+    const popup = new Popup({ maxWidth: '340px' });
+    map.on('click', 'zonas-toque', (e) => {
+      const rasgo = e.features?.[0];
+      const z = rasgo ? zonas[Number(rasgo.properties?.i)] : undefined;
+      if (!z) return;
+      popup.setLngLat(e.lngLat).setDOMContent(zoneCard(z, w)).addTo(map);
+    });
+
+    let resaltada: number | null = null;
+    const resaltar = (id: number | null) => {
+      if (id === resaltada) return;
+      if (resaltada != null) map.setFeatureState({ source: 'zonas', id: resaltada }, { hover: false });
+      resaltada = id;
+      if (resaltada != null) map.setFeatureState({ source: 'zonas', id: resaltada }, { hover: true });
+    };
+    map.on('mousemove', 'zonas-toque', (e) => {
+      map.getCanvas().style.cursor = 'pointer';
+      const id = e.features?.[0]?.id;
+      resaltar(typeof id === 'number' ? id : null);
+    });
+    map.on('mouseleave', 'zonas-toque', () => {
+      map.getCanvas().style.cursor = '';
+      resaltar(null);
+    });
+
+    // Frame the zones instead of staying at a fixed zoom, so that their edges
+    // can be seen — where the boundary runs is the entire reason for drawing
+    // them. With caps: a nationwide zone would zoom the map out to the country.
+    // And when the cap bites, the map comes back to the SHOOT: `setZoom` alone
+    // kept the centre of a TMA a hundred kilometres wide, which left the shoot's
+    // dot (and the traffic around it) off the map — measured on Fuentemilanos and
+    // Algodonales, both under a TMA, on 2026-09-23.
+    if (bounds) {
+      map.fitBounds(bounds, { padding: 24, animate: false, maxZoom: 14 });
+      if (map.getZoom() < 9) map.jumpTo({ center: [lon, lat], zoom: 9 });
+    }
+
+    /**
+     * The shoot's dot: INK over PAPER, and nothing else.
+     *
+     * It is the screen's most important fact, so it carries no colour of its
+     * own: it carries the brand's maximum-contrast pair, which also inverts
+     * itself with the theme. Measured with `brand.py`'s conversion, against the
+     * map's land: 18,15:1 in light (#0a0a0a over #f5f5f5) and 14,48:1 in dark
+     * (#fafafa over #262626). The worst case is the marker over water in dark,
+     * 4,53:1, well above the 3:1 WCAG 1.4.11 asks for something that is not
+     * text. What was there before gave 1,12:1 and 1,22:1.
+     *
+     * And it can NOT be a colour: red already means «esta zona puede afectarte»
+     * and the green `--ok` is reserved for operational state (DESIGN.md). A
+     * coloured marker here would be inventing a third meaning.
+     *
+     * The paper ring is barely visible over the land —1,09:1 in light— and that
+     * is not a defect: it exists to separate the dot from whatever dark passes
+     * underneath (the water, a zone's fill, the orthophoto), where it is needed.
+     */
+    const point = el('span', 'll-punto');
+    point.title = nodo.dataset.name || '';
+    const dressPoint = (q: Paleta) => {
+      point.style.background = q.tinta;
+      point.style.borderColor = q.paper;
+    };
+    dressPoint(p);
+    // A `Marker` is ALWAYS painted above the canvas, so no zone fill and no
+    // orthophoto can bury it.
+    new Marker({ element: point }).setLngLat([lon, lat]).addTo(map);
+
+    // ── The satellite toggle ──
+    //
+    // It is created here and not in the template because the dialog's large map
+    // needs it just the same, and a button that does nothing without JavaScript
+    // cannot live in the served HTML. It goes INSIDE the container —MapLibre
+    // does not empty it— above the canvas.
+    //
+    // The state goes in `aria-pressed` and is seen through INK and BACKGROUND,
+    // never through a colour: here red already means «esta zona puede afectarte»
+    // and `--ok` is operational state, so a third meaning does not fit
+    // (DESIGN.md, the same decision as the assistant's thumb).
+    const boton = el('button', 'btn-row ll-sat', w.satellite) as HTMLButtonElement;
+    boton.type = 'button';
+    boton.setAttribute('aria-pressed', 'false');
+    nodo.append(boton);
+    boton.addEventListener('click', () => {
+      satelite = !satelite;
+      boton.setAttribute('aria-pressed', String(satelite));
+      showOrthophoto(map, satelite);
+    });
+
+    // Re-dress the map if somebody changes theme with it open. The whole style
+    // is remade; the marker and the controls are DOM and never notice.
+    const observador = new MutationObserver(() => {
+      p = paleta();
+      map.setStyle(vestir(bruto, p));
+      dressPoint(p);
+    });
+    observador.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+
+    // The visible-traffic layer (#296), only on a map that belongs to a shoot.
+    const stopTraffic = wireTraffic(map, nodo);
+
+    // MapLibre brings its own `ResizeObserver` over the container
+    // (`_setupResizeObserver`), so a map that is born with size zero —a hidden
+    // tab, the closed dialog— repositions itself. With Google it had to be done
+    // by hand.
+    vivos.set(map, () => {
+      observador.disconnect();
+      stopTraffic?.();
+    });
+  }
+
+  /**
+   * The enlarge-to-modal wiring.
+   *
+   * The large map is built on the FIRST opening, never on page load.
+   * `showModal()` (not `show()`) is what gives the backdrop, the Escape key and
+   * the focus containment.
+   */
+  function wireDialog(root: HTMLElement) {
+    if (root.dataset.cableado) return;
+    const dialog = root.querySelector<HTMLDialogElement>('[data-map-dialog]');
+    const open = root.querySelector<HTMLElement>('[data-map-expand]');
+    const close = root.querySelector<HTMLElement>('[data-map-close]');
+    const big = root.querySelector<HTMLElement>('[data-map-big]');
+    if (!dialog || !open || !big) return;
+    root.dataset.cableado = '1';
+
+    open.addEventListener('click', () => {
+      dialog.showModal();
+      // After `showModal`: a map created while its container is at
+      // `display:none` measures 0×0.
+      initMap(big);
+    });
+    close?.addEventListener('click', () => dialog.close());
+    // Clicking the backdrop closes it. The dialog element itself covers the
+    // whole overlay, so a click that lands ON the dialog but outside its content
+    // box is a backdrop click.
+    dialog.addEventListener('click', (e) => {
+      if (e.target === dialog) dialog.close();
+    });
+  }
+
+  function boot() {
+    for (const nodo of document.querySelectorAll<HTMLElement>('[data-map]')) initMap(nodo);
+    for (const root of document.querySelectorAll<HTMLElement>('[data-map-root]')) wireDialog(root);
+  }
+
+  // `astro:page-load` fires on the first load AND after every view transition.
+  // A bare call would run once and leave the map dead on every later navigation,
+  // which is the classic way a client router breaks an embedded widget.
+  document.addEventListener('astro:page-load', boot);
+  document.addEventListener('astro:before-swap', () => {
+    for (const [map, limpia] of vivos) {
+      limpia();
+      map.remove();
+    }
+    vivos.clear();
+  });
+</script>

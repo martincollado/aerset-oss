@@ -1,0 +1,225 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Kicker from '@/components/Kicker.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import VideoEmbed from '@/components/VideoEmbed.astro';
+import Portfolio from '@/layouts/Portfolio.astro';
+import { api, type PublicPiece, type PublicProfile, pieceThumbnail } from '@/lib/api';
+import { canonicalTenantUrl, customDomainOf } from '@/lib/hosts';
+
+/**
+ * A single published piece inside a tenant's public portfolio.
+ * The profile is fetched too: it provides the tenant chrome and the back link.
+ */
+
+/**
+ * The alt of the shared card describes THIS piece's thumbnail (wave 66).
+ *
+ * `Portfolio.astro`'s default names the PORTFOLIO, which is right for
+ * `/p/<slug>` and the wrong subject on a page about one piece: the image is
+ * that piece's thumbnail and the title names it, so the alt was the only tag
+ * left describing something else. It is what a screen reader announces and what
+ * some clients print under the card — hence `ogImageAlt` further down.
+ */
+const { slug, piece: pieceSlug } = Astro.params;
+const tenantSlug = slug ?? '';
+// On a tenant's own domain the middleware rewrites here with the `_domain`
+// sentinel, so the tenant is resolved by domain rather than by slug. The domain
+// comes from the HOST and not from `Astro.locals`: that `local` does not survive
+// the middleware's own rewrite — see `customDomainOf`, with the measurement.
+const customDomain = customDomainOf(Astro.url);
+const query =
+  tenantSlug === '_domain' && customDomain
+    ? `domain=${encodeURIComponent(customDomain)}`
+    : `slug=${encodeURIComponent(tenantSlug)}`;
+
+// The two calls go in parallel but are resolved SEPARATELY. With a single `try`
+// around `Promise.all`, a 404 on the piece —an old link, a piece that got
+// unpublished— brought the profile down too, so the error page was left with no
+// tenant header and no link back even though the portfolio was perfectly alive.
+// Each response answers for its own.
+const [resProfile, resPiece] = await Promise.allSettled([
+  api.get<PublicProfile>(`/v1/public/portfolio?${query}`),
+  api.get<PublicPiece>(
+    `/v1/public/portfolio/piece?piece_slug=${encodeURIComponent(pieceSlug ?? '')}&${query}`,
+  ),
+]);
+const profile: PublicProfile | null = resProfile.status === 'fulfilled' ? resProfile.value : null;
+const piece: PublicPiece | null = resPiece.status === 'fulfilled' ? resPiece.value : null;
+
+if (!profile || !piece) Astro.response.status = 404;
+
+// The link carries an address this studio released (issue #101). It redirects
+// **even when the piece does not exist**: whoever pastes an old link has to end
+// up in the new house, and there the piece's 404 awaits with the tenant header
+// and the way back to the portfolio, which beats a 404 at an address that is no
+// longer called that. The reason for the 302 is in `[slug].astro`.
+if (profile && tenantSlug !== '_domain' && profile.slug !== tenantSlug) {
+  return Astro.redirect(canonicalTenantUrl(Astro.url, profile.slug, pieceSlug), 302);
+}
+
+// The PUBLIC address of this piece. Same reason as in `[slug].astro`: what the
+// server sees is the already rewritten path, so the canonical cannot come out
+// of there (issue #165). It is composed the same with no profile, so the 404
+// does not publish the sentinel either.
+const canonicalUrl = canonicalTenantUrl(Astro.url, profile?.slug ?? tenantSlug, pieceSlug);
+
+// credits_md is markdown; printed verbatim as monospaced text, never as HTML.
+const credits = piece?.credits_md?.trim() ?? '';
+
+// The summary is written in a `<textarea>`, so it arrives with line breaks, and
+// in a single HTML `<p>` they collapse: a three-line summary came out as one
+// run-on paragraph. Same treatment as `bio_md` on the front — text, never HTML.
+const summaryParagraphs = (piece?.summary ?? '')
+  .split(/\n{2,}|\n/)
+  .map((p) => p.trim())
+  .filter((p) => p.length > 0);
+
+// Neighbours in the portfolio's own order, so a visitor can keep watching
+// without going back to the grid.
+const siblings = profile?.pieces ?? [];
+const here = siblings.findIndex((p) => p.slug === piece?.slug);
+const prevPiece = here > 0 ? siblings[here - 1] : null;
+const nextPiece = here >= 0 && here < siblings.length - 1 ? siblings[here + 1] : null;
+---
+
+{
+  profile === null || piece === null ? (
+    /* If the portfolio DOES exist and what is missing is the piece —an old
+       link, an unpublished piece— the visitor stays inside the tenant's house:
+       with its header, its name and the theme switch. Losing the whole frame
+       over a badly copied URL leaves the client on a page that looks like
+       nobody's. */
+    <Portfolio
+      title={profile ? `Pieza no disponible — ${profile.name}` : 'Pieza no disponible'}
+      description="Esta pieza no existe o no está publicada."
+      tenantName={profile?.name}
+      tenantSlug={profile?.slug}
+      canonical={canonicalUrl}
+    >
+      <section class="mx-auto max-w-[1200px] px-6 py-32">
+        <Kicker n="404" label="No encontrado" />
+        <h1 class="mt-4 text-3xl tracking-tight md:text-4xl">PIEZA NO DISPONIBLE</h1>
+        <p class="mt-6 max-w-[52ch] text-muted-foreground">
+          Esta pieza no existe, no está publicada o el portfolio no está activo.
+        </p>
+        <a
+          href={`/p/${tenantSlug}`}
+          class="mt-10 inline-block border border-border px-4 py-[9px] font-mono text-sm uppercase text-muted-foreground transition-colors duration-[120ms] hover:border-foreground hover:text-foreground"
+        >
+          ← VOLVER AL PORTFOLIO
+        </a>
+      </section>
+    </Portfolio>
+  ) : (
+    <Portfolio
+      title={`${piece.title} — ${profile.name}`}
+      description={piece.summary ?? `${piece.title}, pieza del portfolio de ${profile.name}.`}
+      tenantName={profile.name}
+      tenantSlug={profile.slug}
+      ogImage={pieceThumbnail(piece)}
+      ogImageAlt={`${piece.title} — ${profile.name}`}
+      canonical={canonicalUrl}
+    >
+      <article class="mx-auto max-w-[1000px] px-6 py-16">
+        <a href={`/p/${profile.slug}`} class={studioButtonVariants({ variant: 'row' })}>
+          ← TRABAJOS
+        </a>
+
+        {/* «Para quién» is what turns a portfolio into references, and it is
+            what the visitor looks for before the technical sheet — hence it
+            goes in the kicker and not buried down at the bottom.
+
+            It only appears if the tenant has allowed it TWICE: on the client's
+            record and by not marking the project as confidential. The server
+            already returns `null` when either of the two is missing, so there
+            is no condition here that could be written the wrong way round. */}
+        <Kicker
+          n="01"
+          label={piece.client_name ? `Pieza · para ${piece.client_name}` : 'Pieza'}
+          class="mt-10"
+        />
+        <h1 class="mt-4 text-3xl tracking-tight md:text-4xl">{piece.title}</h1>
+        {summaryParagraphs.length > 0 && (
+          <div class="mt-6 max-w-[60ch] space-y-4">
+            {summaryParagraphs.map((parrafo) => (
+              <p class="text-lg text-muted-foreground">{parrafo}</p>
+            ))}
+          </div>
+        )}
+
+        <div class="mt-10">
+          <VideoEmbed provider={piece.video_provider} videoId={piece.video_id} title={piece.title} />
+        </div>
+
+        {credits && (
+          <section class="rule-top mt-12 pt-8">
+            <Kicker n="02" label="Ficha técnica" />
+            <pre class="mt-4 whitespace-pre-wrap font-mono text-sm text-muted-foreground">{credits}</pre>
+          </section>
+        )}
+
+        {/* Someone who just watched the whole piece is as convinced as they
+            will ever be. Give them the next piece and a way to write. */}
+        {(prevPiece || nextPiece) && (
+          /* `bg-border` + `pt-8` on the SAME element painted the 32 px of top
+             padding grey: a solid band from side to side right above the
+             navigation, on every piece. And the gap of the missing column —the
+             first piece has no previous, the last has no next— was another grey
+             block. The rules go on the cells; here the vertical one that
+             separates the two is enough. */
+          <nav class="rule-top mt-12 grid pt-8 sm:grid-cols-2">
+            {prevPiece ? (
+              <a
+                href={`/p/${profile.slug}/${prevPiece.slug}`}
+                class="group py-5 pr-5 sm:border-r sm:border-border"
+              >
+                <span class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                  ← ANTERIOR
+                </span>
+                <span class="mt-2 block transition-colors duration-[120ms] group-hover:text-foreground underline underline-offset-4">
+                  {prevPiece.title}
+                </span>
+              </a>
+            ) : (
+              /* Spacer so "next" keeps its column on two-up; on one column it
+                 would just be an empty block. No rule: a separator between
+                 nothing and something separates nothing. */
+              <span class="hidden sm:block" />
+            )}
+            {nextPiece && (
+              <a
+                href={`/p/${profile.slug}/${nextPiece.slug}`}
+                class="group py-5 sm:pl-5 sm:text-right"
+              >
+                <span class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                  SIGUIENTE →
+                </span>
+                <span class="mt-2 block transition-colors duration-[120ms] group-hover:text-foreground underline underline-offset-4">
+                  {nextPiece.title}
+                </span>
+              </a>
+            )}
+          </nav>
+        )}
+
+        <section class="rule-top mt-12 flex flex-wrap items-center justify-between gap-6 pt-8">
+          <p class="font-mono text-sm uppercase text-muted-foreground">
+            {profile.headline ?? `${profile.name} — portfolio`}
+          </p>
+          {profile.contact_email ? (
+            <a href={`mailto:${profile.contact_email}`} class="btn-primary">
+              CONTACTAR
+            </a>
+          ) : (
+            /* No address published: at least send them back to the rest of the
+               work rather than into the footer. */
+            <a href={`/p/${profile.slug}`} class="border-border text-foreground hover:bg-accent inline-flex items-center rounded-md border px-4 py-2 text-sm font-medium transition-colors">
+              VER MÁS TRABAJOS
+            </a>
+          )}
+        </section>
+      </article>
+    </Portfolio>
+  )
+}

@@ -1,0 +1,735 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Aerset — regulatory corpus manifest
+#
+# Each [[document]] declares one source document for the RAG corpus. Fill in the
+# documents you have, drop the PDF in corpus/files/ (or give a public `url`), and
+# set `enabled = true`. Then run:
+#
+#     uv run python -m aerset_worker.ingest_corpus
+#
+# Running it from the HOST (not inside the worker container): compose publishes
+# Postgres on 5433, not 5432, and Ollama is on localhost — so
+#     ADMIN_DATABASE_URL=postgresql+asyncpg://aerset:aerset@localhost:5433/aerset \
+#     EMBEDDINGS_BACKEND=ollama EMBEDDINGS_URL=http://localhost:11434 \
+#     uv run python -m aerset_worker.ingest_corpus
+# The backend MUST match the API's, or retrieval is noise.
+#
+# Rules:
+#   - Exactly one of `path` (a file under corpus/files/) or `url` (fetched).
+#   - `pages`    (optional, local PDF only) takes only part of a file, 1-based and
+#                inclusive as the document prints them: "37-203, 297-331". For a
+#                compilation that carries several guides. Several entries may
+#                share one `path` — each gets its own identity from its range.
+#   - `source`   groups documents and drives the citation label: AESA, MITECO, ...
+#   - `doc_type` is the category the answer cites: A1_A3, STS-01, STS-02, A2, ...
+#   - `vintage`  is the edition/year the text reflects — shown so a reader knows
+#                how current the cite is. This is NOT legal advice.
+#   - MITECO data is CC-BY: keep its `license`/`attribution` — it is an obligation.
+#
+# Entries are `enabled = false` until the document is actually collected, so a
+# run never fails on a file that isn't there yet. These are placeholders: verify
+# the edition and get the current PDF from AESA/MITECO before enabling.
+
+# ── AESA — categoría abierta (A1/A2/A3) ──────────────────────────────────────
+# Official AESA pages, fetched live so the citation points at the living source
+# rather than a downloaded copy. One page covers the operational limits of all
+# three subcategories, the other the training/exam requirements.
+#
+# Use the /es/ path. These were on /en/, which really does serve English (a
+# retrieval test returned "at a minimum horizontal safety distance of 150 m"),
+# so the agent was answering in Spanish while citing English sources.
+
+[[document]]
+source = "AESA"
+title = "Categoría abierta A1/A2/A3 — operaciones y límites"
+doc_type = "OPEN_CATEGORY_OPS"
+vintage = "2026"
+url = "https://www.seguridadaerea.gob.es/es/ambitos/drones/operaciones-uas-drones/operaciones-con-uas-drones---categoria-abierta-subcategorias-a1-a2-y-a3"
+attribution = "AESA — Agencia Estatal de Seguridad Aérea"
+enabled = true
+
+[[document]]
+source = "AESA"
+title = "Categoría abierta A1/A3 y A2 — formación y examen de piloto"
+doc_type = "OPEN_CATEGORY_TRAINING"
+vintage = "2026"
+url = "https://www.seguridadaerea.gob.es/es/ambitos/drones/formacion-de-pilotos-a-distancia-de-uas-drones/formacion-de-pilotos-uas-drones-en-categoria-rabiertar"
+attribution = "AESA — Agencia Estatal de Seguridad Aérea"
+enabled = true
+
+# The official AESA training syllabus for A1/A3 — the single richest A1/A3
+# source we have (161 pages, marked DOCUMENTACIÓN PÚBLICA). Verified 2026-07-24:
+# aesa still serves this exact file as the current edition, so Ed.12 is live and
+# not superseded.
+#
+# DECIDED 2026-07-24 — the EASA "Easy Access Rules for UAS" is deliberately NOT
+# here. Measured: 617 pages / 1.53M chars ≈ 1600 chunks, versus ~190 for this
+# whole corpus, and it is English-only. Ingesting it would swamp the Spanish
+# sources and the agent would answer in Spanish while citing English. Most of its
+# bulk is the 'specific' category, LUC and 'certified' — not what open-category
+# operators need. If it is ever wanted, take only the open-category pages
+# (Arts. 1-11, 14-16, Annex PART A, and the C0-C4 class requirements), which
+# needs a `pages` field here. Latest revision is 30-06-2026, not the "Ed.3
+# 17-07-2025" a secondary source claimed.
+#
+# ENMENDADO 2026-08-14 (issue #36) — ENTRA, y la decisión de arriba no estaba
+# equivocada: estaba contestando OTRA pregunta. Todo lo que dice sigue siendo
+# cierto para un operador de categoría ABIERTA, y por eso las páginas de abierta
+# (Parte A, las clases C0-C4) siguen fuera. Lo que cambió es de quién se habla:
+# la #36 pide justamente la guía de la categoría ESPECÍFICA, así que «la mayor
+# parte de su volumen es específica, LUC y certificada» dejó de ser el argumento
+# para dejarlo fuera y pasó a ser la razón para traerlo. El `pages` que aquella
+# nota daba por necesario existe desde hoy, y las páginas que se toman son las
+# de específica y no las de abierta. La revisión vigente sigue siendo la que
+# aquella nota había medido bien: 30-06-2026. Los tres bloques y lo que se
+# excluye de ellos están más abajo, en su propia sección.
+
+[[document]]
+source = "AESA"
+title = "Temario oficial de formación A1/A3 (Ed. 12)"
+doc_type = "A1_A3"
+vintage = "2024 (Ed. 12)"  # `vintage` is VARCHAR(20) — keep it short
+path = "aesa/formacion-a1-a3-ed12.pdf"
+attribution = "AESA — Agencia Estatal de Seguridad Aérea"
+enabled = true
+
+# ── Categoría específica — escenarios estándar (STS) ─────────────────────────
+# These are the EUROPEAN standard scenarios of Implementing Regulation (EU)
+# 2019/947, NOT the Spanish national ones. Spain's STS-ES-01 / STS-ES-02 expired
+# on 31-12-2025 and no longer authorise operations; AESA published a conversion
+# guide (STS-ES → STS-EU, UAS-FOR-P01-GU13). Anything sourced here must describe
+# the EU scenarios or the agent would cite a regime that no longer applies.
+#
+# There is no standalone AESA PDF for them: the scenarios are Appendix 1 to the
+# Annex of 2019/947, inserted by Implementing Regulation (EU) 2020/639. That act
+# is the authoritative Spanish text and covers BOTH scenarios, so it is one
+# entry, not two. Taken from the BOE's DOUE mirror because EUR-Lex answers 202
+# with an empty body to non-browser clients:
+#   https://www.boe.es/doue/2020/150/L00001-00031.pdf
+#
+# Confirmed in the text itself: STS-01 is VLOS up to 120 m over a controlled
+# ground area in a populated environment with a class C5 UAS; STS-02 is BVLOS
+# within 2 km using airspace observers, with C6.
+#
+# `vintage` says 2020 because this is the act that INTRODUCED the scenarios, not
+# a consolidated text. Checked 2026-07-24 against EASA's Easy Access Rules
+# (revision Jun 2026), which prints the act that last amended each point: of the
+# nine points of Appendix 1, seven are still 2020/639. The only later amendment
+# is Reg. (EU) 2024/1110 on UAS.STS-01.040 and UAS.STS-02.040 — it is the next
+# entry, so the pair is complete.
+
+[[document]]
+source = "UE"
+title = "Escenarios estándar europeos STS-01 y STS-02 (Reg. (UE) 2020/639)"
+doc_type = "STS"
+vintage = "2020 (Reg 2020/639)"
+path = "ue/reg-2020-639-escenarios-estandar.pdf"
+attribution = "Diario Oficial de la Unión Europea (vía BOE)"
+enabled = true
+
+# The one later amendment to Appendix 1, applicable from 01-05-2025. Narrow: it
+# replaces UAS.STS-01.040(2)(f) and UAS.STS-02.040(2)(e) — the remote pilot
+# "shall not transfer control of the unmanned aircraft to another CMU". Without
+# it the corpus would state the 2020 wording of the remote pilot's duties.
+# BOE's DOUE mirror: https://www.boe.es/doue/2024/1110/L00001-00007.pdf
+
+[[document]]
+source = "UE"
+title = "Modificación de los escenarios estándar — responsabilidades del piloto (Reg. (UE) 2024/1110)"
+doc_type = "STS"
+vintage = "2024 (Reg 2024/1110)"
+path = "ue/reg-2024-1110-modificacion.pdf"
+attribution = "Diario Oficial de la Unión Europea (vía BOE)"
+enabled = true
+
+# ── AESA — formación para los escenarios estándar ────────────────────────────
+# There is no single "temario completo" for STS the way there is for A1/A3:
+# AESA does not publish a full theory curriculum for the 'specific' category —
+# entities and declared operators develop the training. What AESA does publish,
+# and what is here, is the theory syllabus, the exam subjects, and the guide for
+# delivering the practical training. All three are EUROPEAN STS (zero mentions
+# of STS-ES, the expired national scenarios — the older "Syllabus STS v1" of
+# 28-12-2020 was rejected as superseded).
+
+[[document]]
+source = "AESA"
+title = "Temario de formación de conocimientos teóricos STS-01 y STS-02"
+doc_type = "STS_TRAINING"
+vintage = "2023 (Ed. 02)"
+path = "aesa/sts-temario-teorico.pdf"
+attribution = "AESA — Agencia Estatal de Seguridad Aérea"
+enabled = true
+
+[[document]]
+source = "AESA"
+title = "Materias del examen de conocimientos teóricos — categoría específica (STS)"
+doc_type = "STS_TRAINING"
+vintage = "2023"
+path = "aesa/sts-materias-examen.pdf"
+attribution = "AESA — Agencia Estatal de Seguridad Aérea"
+enabled = true
+
+[[document]]
+source = "AESA"
+title = "Guía para impartir formación práctica en STS-01/STS-02 (UAS-FOR-P01-GU12)"
+doc_type = "STS_TRAINING"
+vintage = "2024 (GU12 Ed.02)"
+path = "aesa/sts-formacion-practica-gu12.pdf"
+attribution = "AESA — Agencia Estatal de Seguridad Aérea"
+enabled = true
+
+# ── MITECO — espacios naturales protegidos (contenido técnico) ───────────────
+# The polygons are already imported (migration 0002 + IEPNB WFS). This entry is
+# for the *explanatory* text: what an ENP / Red Natura 2000 designation implies
+# for a flight, so the agent can explain the "cómo" behind a protected-area hit.
+#
+# ENCENDIDO el 2026-08-21 (issue #80). Llevaba `enabled = false` desde el día que
+# se escribió el manifiesto y el motivo era el que dice la cabecera de este
+# fichero: **un marcador, no una decisión** — la entrada existía y el documento
+# nunca se llegó a conseguir. Comprobado antes de tocar nada:
+# `files/miteco/` contenía SOLO su `.gitkeep`, la entrada no declaraba ningún
+# `url` que seguir, y `PROTECTED_AREA_AUTH` era por eso la única regla del
+# catálogo global sin ningún documento propio (medido en la #80).
+#
+# El documento oficial SÍ existe y es exactamente el «texto explicativo» que la
+# entrada describía, escrito por la misma dirección general que publica el
+# IEPNB. Localizado y leído el 2026-08-21:
+#
+#   «Criterios orientativos sobre las zonas de protección necesarias para
+#    salvaguardar los objetivos de conservación de las especies protegidas en
+#    los espacios naturales en relación con la navegación aérea civil»
+#   MITECO · Secretaría de Estado de Medio Ambiente · D.G. de Biodiversidad,
+#   Bosques y Desertificación. Versión acordada a través de la Comisión estatal
+#   para el patrimonio natural y la biodiversidad. 14 páginas.
+#   https://www.miteco.gob.es/content/dam/miteco/es/biodiversidad/temas/espacios-protegidos/comenp-21_11_criteriosaeronautica_tcm30-546790.pdf
+#
+# Es LA guía que el artículo 19.1 del RD 1180/2018 manda elaborar, y es la que la
+# Guía de zonas geográficas de AESA está citando cuando remite «al gestor del
+# espacio protegido». Lleva las distancias de seguridad por grupo de especies
+# con columna PROPIA para UAS (100 m horizontales / 120 m verticales para aves
+# rupícolas y grandes rapaces), los cuatro supuestos del 19.1, y el criterio
+# operativo: «Se recomienda excluir la operación de UAS en los espacios
+# protegidos salvo que cuenten con una autorización administrativa de parte de
+# las autoridades competentes».
+#
+# LA LICENCIA SE LEYÓ, NO SE HEREDÓ, y la que había escrita estaba MAL. El
+# `CC-BY 4.0` de esta entrada era el del CONJUNTO DE DATOS del IEPNB —los
+# polígonos de la migración 0002— y no dice nada de las publicaciones del
+# ministerio. Lo que rige es el aviso legal de miteco.gob.es, o sea el régimen
+# general de la Ley 37/2007 y el RD 1495/2011: el contenido «puede ser utilizado
+# en parte o en su integridad, sin necesidad de autorización expresa, siempre
+# que se cite la fuente», sin excluir el uso comercial, con dos obligaciones —
+# no insinuar patrocinio del ministerio, y conservar los metadatos de
+# reutilización—. Las dos las cumple una cita que dice de dónde sale y de cuándo,
+# que es lo que hace el corpus con todo lo demás.
+#
+# `vintage` es la fecha del PDF (`creationDate` 2022-10-24) porque el documento
+# NO imprime la suya: dice «Versión acordada a través de la Comisión estatal»
+# y nada más. Va como fecha del fichero a propósito, para que quien lo cite sepa
+# que la vigencia hay que contrastarla y no la afirma el propio texto.
+#
+# **NO trae ningún plazo, y eso es un hallazgo y no un hueco**: cero apariciones
+# de «días» y cero de «antelación» en sus 34.789 caracteres. Confirma por una
+# fuente nueva lo que la 0064 dejó SIN verificar (`PROTECTED_AREA_AUTH`, 30 días)
+# y lo que el banco fija como negativa en `espacio-protegido-sin-plazo`: quien
+# autoriza es el órgano gestor y el calendario no es estatal.
+
+[[document]]
+source = "MITECO"
+title = "Criterios orientativos sobre zonas de protección de especies frente a la navegación aérea"
+doc_type = "PROTECTED_AREAS"
+vintage = "2022-10-24"
+path = "miteco/criterios-aeronauticos-espacios-protegidos.pdf"
+license = "Reutilización libre con cita de la fuente (Ley 37/2007 y RD 1495/2011)"
+attribution = "MITECO — Dirección General de Biodiversidad, Bosques y Desertificación; criterios acordados en la Comisión estatal para el patrimonio natural y la biodiversidad"
+enabled = true
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Añadido 2026-08-01 junto con la carga real del corpus (backend `gemini`).
+#
+# TRES REGLAS QUE SE APLICARON AQUÍ Y QUE HAY QUE SEGUIR APLICANDO:
+#
+# 1. `source` es lo que el agente ENSEÑA como procedencia. No se estira.
+#    Un apunte de curso no se etiqueta AESA por muy bueno que sea el apunte:
+#    quien lee «AESA» entiende «esto lo dice el regulador», y si resulta que no,
+#    el daño no es a esa respuesta sino a todas las demás.
+#
+# 2. Una edición derogada NO entra. La guía de zonas geográficas venía en
+#    Ed.01 (25/06/2024) y Ed.02 (12/11/2024) y solo está la Ed.02. Con las dos,
+#    la búsqueda devolvería pasajes de la derogada con su `vintage` correcto —
+#    honesto campo a campo y engañoso en conjunto.
+#
+# 3. Un texto consolidado no es el texto auténtico, y lo dice él mismo en su
+#    primera página. Va en la atribución, no en un comentario aquí.
+# ═════════════════════════════════════════════════════════════════════════════
+
+# ── El Real Decreto, que es la norma española de referencia ──────────────────
+# CORREGIDO 2026-10-19 (issue #478), por decisión del dueño. Hasta hoy el fichero de
+# esta fila (`boe/rd-517-2024.pdf`) era la disposición ORIGINAL del BOE núm. 136 de
+# 05-06-2024 (75 págs., 1.101.150 bytes, 290 trozos) y no el texto consolidado, y por
+# eso servía como vigentes los arts. 53 a 58 (registro de aeronaves no tripuladas de
+# Interior y registro de comercialización y venta), que el Tribunal Supremo anuló por
+# Sentencia de 19-06-2025 (BOE-A-2025-14308). Ahora es el CONSOLIDADO de boe.es (71
+# págs., 956.303 bytes, MD5 7b56dcf4662d10bc1bb6402694735afe, última modificación
+# 11-07-2025, 300 trozos), que marca esos seis artículos como «(Anulado)». Misma clave
+# en el bucket: la identidad del documento no cambia y no queda ninguna fila `extra`.
+# El fichero sustituye al anterior en los buckets con `sync_corpus_files.py` (plan:
+# REEMPLAZAR). Alcance medido: ninguna regla, semilla, código del motor ni copia de la
+# web hacía referencia a esos artículos; era solo el texto del corpus.
+[[document]]
+source = "BOE"
+title = "Real Decreto 517/2024 — régimen jurídico de las operaciones con UAS"
+doc_type = "RD_517_2024"
+vintage = "cons. 2025-07-11"
+path = "boe/rd-517-2024.pdf"
+license = "Reutilización con cita de la fuente, texto consolidado informativo y fecha de actualización (condiciones de reutilización de boe.es, Res. de 27-06-2024)"
+attribution = "Basado en datos de la Agencia Estatal Boletín Oficial del Estado (https://www.boe.es), BOE-A-2024-11377 (https://www.boe.es/buscar/act.php?id=BOE-A-2024-11377). Texto CONSOLIDADO de carácter meramente informativo y sin valor jurídico; última modificación 11-07-2025, que recoge la nulidad de los arts. 53 a 58 declarada por Sentencia del TS de 19-06-2025 (BOE-A-2025-14308); el texto auténtico es el publicado en el BOE"
+enabled = true
+
+# ── BOE — espacios naturales: la Ley que ENAIRE cita y el RD que manda la guía ─
+# Añadido 2026-10-19 (issue #478), decisión del dueño. ENAIRE reetiquetó TODOS los
+# espacios naturales y ZEPA del visor ENAIRE Drones como «zona informativa, Datos
+# NO AIP: no implica restricción ni autorización aeronáutica; no obstante, está
+# prohibido … molestar o inquietar intencionadamente a los animales silvestres …
+# conforme al artículo 54.5 de la Ley 42/2007 … contacte con el gestor del
+# espacio». El corpus tenía la guía de MITECO y la de zonas geográficas de AESA y
+# NO tenía ni la Ley que ENAIRE cita ni el RD que las dos guías nombran: el
+# asistente podía repetir «contacte con el gestor» y no podía enseñar de dónde
+# sale.
+#
+# QUÉ NORMA ES CADA UNA, leído en boe.es el 2026-10-19 (NUNCA con WebFetch: el
+# texto legal baja con `curl` y se lee entero):
+#
+#   Ley 42/2007, de 13 de diciembre, del Patrimonio Natural y de la Biodiversidad
+#     BOE-A-2007-21490 · texto consolidado, última modificación 31-12-2020.
+#     https://www.boe.es/buscar/act.php?id=BOE-A-2007-21490
+#   Real Decreto 1180/2018, de 21 de septiembre, por el que se desarrolla el
+#     Reglamento del aire y disposiciones operativas comunes para los servicios y
+#     procedimientos de navegación aérea (y modifica el RCA y otros tres reales
+#     decretos) · BOE-A-2018-15406 · consolidado, última modificación 05-06-2024.
+#     https://www.boe.es/buscar/act.php?id=BOE-A-2018-15406
+#
+# EL NÚMERO Y EL ARTÍCULO CUADRAN, comprobado contra el consolidado del RD 517/2024
+# (BOE-A-2024-11377): su artículo 37.1 define las zonas geográficas de UAS generales
+# «definidas, respectivamente, en los artículos 18, 19, 20 y 17 del Real Decreto
+# 1180/2018», y el 37.2.b) dice que en las zonas restringidas para la protección
+# medioambiental «las prohibiciones y restricciones al uso de UAS son las
+# establecidas en el artículo 19, apartados 2 y 3, del Real Decreto 1180/2018». Y
+# el artículo 19.1 del propio RD 1180 es el que manda al ministerio de Transición
+# Ecológica elaborar las guías de zonas de protección: la que está arriba, de MITECO.
+# La disposición final sexta del RD 517/2024 modifica el RD 1180 (art. 15.1, 33.1.a
+# y la DF novena) y esa es la «última modificación» del consolidado: este PDF ya
+# la lleva. Su capítulo XI (RPAS, arts. 44 a 46) sale como «(Derogado)» y sin el
+# texto viejo, que es la regla 2 de más arriba cumplida por la propia BOE.
+#
+# DOS HALLAZGOS DEL TEXTO que el asistente no podía saber sin leerlos:
+#
+# 1. LA PROHIBICIÓN DEL 54.5 ES DE LA CONDUCTA INTENCIONADA, no del lugar ni del
+#    aparato: «Queda prohibido dar muerte, dañar, molestar o inquietar
+#    intencionadamente a los animales silvestres, sea cual fuere el método
+#    empleado o la fase de su ciclo biológico». No dice dron, no dice vuelo, no dice
+#    ZEPA. Resumirlo como «está prohibido volar en una ZEPA» sería inventar una
+#    prohibición en bloque; resumirlo como «ENAIRE no lo marca, luego se puede» sería
+#    conceder el permiso que el producto nunca da (#223). Lo que el texto sostiene
+#    es lo que dice la nota de ENAIRE: la norma existe, aplica a la conducta, y quien
+#    conoce el caso concreto es el gestor del espacio.
+# 2. LA DISPOSICIÓN ADICIONAL UNDÉCIMA de la Ley es el puente entre las dos normas:
+#    «las limitaciones o prohibiciones de vuelo a las aeronaves en los espacios
+#    naturales protegidos y en los espacios protegidos de la Red Natura 2000 se
+#    establecerán por el Gobierno de conformidad con … el artículo 3 de la Ley
+#    48/1960». Esas limitaciones SON el artículo 19 del RD 1180: sobrevuelo de
+#    aeronaves de motor que impida el normal uso del espacio o altere los objetivos
+#    de conservación, sobrevuelo en zonas de nidificación y de concentración de aves,
+#    y sobrevuelo turístico no autorizado por el gestor; y su apartado 3.c) deja a
+#    salvo lo «autorizado por el gestor del espacio protegido».
+#
+# LA LEY ENTRA POR TROZOS Y NO ENTERA, y no por el dinero sino por lo que es:
+#
+#   consolidado entero   115 pág   361.063 car   390 trozos
+#   los dos bloques       22 pág    90.216 car   104 trozos   (el 19% de las páginas)
+#
+# El resto es el preámbulo (8 págs.), los instrumentos de planificación del Título I,
+# la conservación ex situ y las especies exóticas invasoras, la caza y la pesca, las
+# reservas de la biosfera, los recursos genéticos y el fomento, las disposiciones
+# finales que modifican otras leyes y los OCHO ANEXOS (listas de hábitats y de
+# especies con su nombre científico, ~50 págs.): páginas que ninguna pregunta de
+# un piloto de drones recupera con razón y sí con ruido.
+#
+# SON DOS ENTRADAS Y NO UNA por la regla del bloque EASA de más abajo:
+# `_MAX_POR_DOCUMENTO = 2` en `aerset_domain/retrieval.py` cuenta por TÍTULO. El
+# 54.5 no dice «dron» ni «ZEPA», y es previsible que a «¿puedo volar en una ZEPA?» se
+# le parezca más el artículo 44 (la definición de ZEPA) que él. Con una sola fila la
+# Ley tendría DOS huecos por respuesta y los gastarían los trozos de «qué es el
+# espacio»; con dos filas hay dos huecos para cada mundo: el de «qué es el espacio» y
+# el de «qué se prohíbe en él». Los dos títulos empiezan por «Ley 42/2007», así que el
+# banco casa con ambos.
+# Esto es DISEÑO y no una ganancia medida: el backend semántico del portátil no
+# estaba disponible el día que se escribió (ver el informe del PR); la recuperación
+# real se comprueba en stg tras la ingesta con los casos nuevos del banco.
+#
+# LOS RANGOS SON DE ESTA EDICIÓN (consolidado con última modificación 31-12-2020,
+# PDF generado por la BOE el 2024-10-30, 115 págs., 779.037 bytes, MD5
+# 2803db949006250a27f1437419db0ff8). Cualquier consolidación nueva mueve las
+# páginas: hay que volver a medirlas con el índice delante y no reutilizarlas. Un
+# rango fuera del documento es un error de ingesta; un rango que cae en OTRO
+# artículo NO lo es, y por eso este comentario lo dice. Bloque A = págs. 27-35 (de
+# la mitad del art. 27 al 53); bloque B = págs. 36-41 (arts. 54 a 61) y 53-59
+# (arts. 79 a 83, las doce disposiciones adicionales —la 11.ª en la 59— y las
+# transitorias). Se dejan fuera las págs. 42 a 52 y de la 60 en adelante.
+#
+# EL RD 1180/2018 ENTRA SOLO CON SUS DOCE CAPÍTULOS (págs. 6-32): 27 págs. de las
+# 190 del consolidado, 120 trozos de 690. Lo que se deja fuera es la disposición
+# final primera (págs. 33-130, ~100 págs. de modificaciones del Reglamento de
+# Circulación Aérea, que es otro texto y se cita por el suyo), los anexos de niveles
+# de crucero, planes de vuelo (25 págs. de formularios) y fraseología. Lo que entra
+# es lo que un operador de UAS cita: el capítulo IV (arts. 15 a 24, restricciones y
+# reservas del espacio aéreo, con el 19 de zonas medioambientales, el 18 de Defensa
+# y el 20 de ZRVF), el II (protección de personas y propiedad, alturas mínimas) y el
+# XII (exenciones para operaciones especiales). PDF generado por la BOE el
+# 2024-06-05, 190 págs., 5.799.429 bytes, MD5 b3808c3436c3edfa2553a4cc7be67c5e.
+#
+# COSTE DE EMBEBER, medido con el extractor y el troceador de hoy (2026-10-19), a
+# 4,04 car/token —la medida contra el proveedor de la #36— y el precio de
+# `gemini-embedding-2` de `costs.py`: 224 trozos, 233.056 car (con solape y cabecera),
+# ≈ 57.700 tokens ≈ 0,0106 € por entorno (`cost_nanoeuros` de `costs.py`, que ya
+# convierte el precio del proveedor). Con 3,5 car/token (el castellano suele ser más
+# denso que el inglés que se midió) serían ≈ 0,0123 €. Entero habría sido 1.080
+# trozos ≈ 0,055 €: la diferencia es calderilla y no es el argumento.
+#
+# LICENCIA, LEÍDA Y NO HEREDADA (la del bloque MITECO es de otro régimen): las
+# condiciones de reutilización de https://www.boe.es/informacion/aviso_legal/ (licencia
+# tipo, Resolución de la Agencia de 27-06-2024) permiten el uso comercial con tres
+# obligaciones que cumple la atribución de cada fila: citar la fuente «Basado en datos
+# de la Agencia Estatal Boletín Oficial del Estado» con enlace a boe.es; indicar
+# expresamente que es un texto CONSOLIDADO de carácter meramente informativo; y
+# mencionar la fecha de la última actualización. Y no sugerir que la Agencia
+# participe, patrocine o apoye. La cita de un PDF local es una identidad `file://` que
+# la web no pinta como enlace (`isFollowable`), así que el ENLACE a boe.es que la
+# licencia exige va DENTRO de la atribución, con la MISMA forma en las tres filas de
+# esta sección y en la del RD 517/2024 de más arriba. Cada página del PDF imprime «Este documento es de
+# carácter informativo y no tiene valor jurídico»: va en la atribución, regla 3.
+
+[[document]]
+source = "BOE"
+title = "Ley 42/2007 del Patrimonio Natural y de la Biodiversidad — espacios naturales protegidos y Red Natura 2000 (arts. 28 a 53)"
+doc_type = "LEY_42_2007"
+vintage = "cons. 2020-12-31"
+path = "boe/ley-42-2007.pdf"
+pages = "27-35"
+license = "Reutilización con cita de la fuente, texto consolidado informativo y fecha de actualización (condiciones de reutilización de boe.es, Res. de 27-06-2024)"
+attribution = "Basado en datos de la Agencia Estatal Boletín Oficial del Estado (https://www.boe.es), BOE-A-2007-21490 (https://www.boe.es/buscar/act.php?id=BOE-A-2007-21490). Texto CONSOLIDADO de carácter meramente informativo y sin valor jurídico; última modificación 31-12-2020; el texto auténtico es el publicado en el BOE"
+enabled = true
+
+[[document]]
+source = "BOE"
+title = "Ley 42/2007 del Patrimonio Natural y de la Biodiversidad — especies silvestres (art. 54), infracciones y sanciones, disposiciones adicionales"
+doc_type = "LEY_42_2007"
+vintage = "cons. 2020-12-31"
+path = "boe/ley-42-2007.pdf"
+pages = "36-41, 53-59"
+license = "Reutilización con cita de la fuente, texto consolidado informativo y fecha de actualización (condiciones de reutilización de boe.es, Res. de 27-06-2024)"
+attribution = "Basado en datos de la Agencia Estatal Boletín Oficial del Estado (https://www.boe.es), BOE-A-2007-21490 (https://www.boe.es/buscar/act.php?id=BOE-A-2007-21490). Texto CONSOLIDADO de carácter meramente informativo y sin valor jurídico; última modificación 31-12-2020; el texto auténtico es el publicado en el BOE"
+enabled = true
+
+[[document]]
+source = "BOE"
+title = "Real Decreto 1180/2018 — reglamento del aire y restricciones del espacio aéreo (art. 19: zonas medioambientales)"
+doc_type = "RD_1180_2018"
+vintage = "cons. 2024-06-05"
+path = "boe/rd-1180-2018.pdf"
+pages = "6-32"
+license = "Reutilización con cita de la fuente, texto consolidado informativo y fecha de actualización (condiciones de reutilización de boe.es, Res. de 27-06-2024)"
+attribution = "Basado en datos de la Agencia Estatal Boletín Oficial del Estado (https://www.boe.es), BOE-A-2018-15406 (https://www.boe.es/buscar/act.php?id=BOE-A-2018-15406). Texto CONSOLIDADO de carácter meramente informativo y sin valor jurídico; última modificación 05-06-2024; el texto auténtico es el publicado en el BOE"
+enabled = true
+
+# ── Reglamentos europeos, versiones CONSOLIDADAS ─────────────────────────────
+# Las consolidadas llevan impreso «no surte efecto jurídico»: son instrumento de
+# documentación, y el auténtico es el DOUE. Se ingieren porque son la forma
+# legible de la norma vigente, y la atribución lo dice para que nadie las cite
+# como si fueran el original.
+[[document]]
+source = "UE"
+title = "Reglamento Delegado (UE) 2019/945 — sistemas de aeronaves no tripuladas (consolidado)"
+doc_type = "EU_945"
+vintage = "2020-08-09"
+path = "ue/reg-2019-945-consolidado.pdf"
+attribution = "EUR-Lex — texto CONSOLIDADO, instrumento de documentación sin efecto jurídico; el auténtico es el DOUE"
+enabled = true
+
+[[document]]
+source = "UE"
+title = "Reglamento de Ejecución (UE) 2019/947 — normas y procedimientos de operación (consolidado)"
+doc_type = "EU_947"
+vintage = "2021-08-05"
+path = "ue/reg-2019-947-consolidado.pdf"
+attribution = "EUR-Lex — texto CONSOLIDADO, instrumento de documentación sin efecto jurídico; el auténtico es el DOUE"
+enabled = true
+
+# ── AESA — guías operativas ──────────────────────────────────────────────────
+# La de zonas geográficas es la que más se va a consultar: es la que traduce
+# «dónde estoy» a «qué necesito», que es la pregunta del producto.
+[[document]]
+source = "AESA"
+title = "Guía sobre requisitos y limitaciones al vuelo de UAS por lugar de operación (zonas geográficas)"
+doc_type = "UAS_ZONES"
+vintage = "Ed.02 (12/11/2024)"
+path = "aesa/zonas-geograficas-ed02.pdf"
+attribution = "AESA — Agencia Estatal de Seguridad Aérea"
+enabled = true
+
+[[document]]
+source = "AESA"
+title = "Guía para operaciones transfronterizas, fuera del Estado de registro o por terceros países"
+doc_type = "CROSS_BORDER"
+vintage = "Ed.01"
+path = "aesa/operaciones-transfronterizas-ed01.pdf"
+attribution = "AESA — Agencia Estatal de Seguridad Aérea"
+enabled = true
+
+[[document]]
+source = "AESA"
+title = "Marcado de clase e identificación a distancia directa (DRI)"
+doc_type = "CLASS_MARKING"
+vintage = "Ed.02 (01/01/2024)"
+path = "aesa/marcado-clase-dri-ed02.pdf"
+attribution = "AESA — Agencia Estatal de Seguridad Aérea"
+enabled = true
+
+[[document]]
+source = "AESA"
+title = "Servicios de información aeronáutica (AIS)"
+doc_type = "AIS"
+vintage = "Feb 2024"
+path = "aesa/servicios-informacion-aeronautica.pdf"
+attribution = "AESA — Agencia Estatal de Seguridad Aérea"
+enabled = true
+
+# ── AESA — material formativo de categoría específica ────────────────────────
+# El nombre del fichero dice Ed.05 y el pie de cada página dice Ed.06. Manda lo
+# que dice el documento: el nombre del fichero es de quien lo descargó.
+[[document]]
+source = "AESA"
+title = "Formación categoría específica — meteorología"
+doc_type = "STS_TRAINING"
+vintage = "Ed.06"
+path = "aesa/formacion-meteorologia.pdf"
+attribution = "AESA — Agencia Estatal de Seguridad Aérea"
+enabled = true
+
+[[document]]
+source = "AESA"
+title = "Formación categoría específica — rendimiento del vuelo del UAS"
+doc_type = "STS_TRAINING"
+vintage = "Ed.06"
+path = "aesa/formacion-rendimiento-vuelo.pdf"
+attribution = "AESA — Agencia Estatal de Seguridad Aérea"
+enabled = true
+
+[[document]]
+source = "AESA"
+title = "Formación categoría específica — riesgo en tierra"
+doc_type = "STS_TRAINING"
+vintage = "Ed.06"
+path = "aesa/formacion-riesgo-en-tierra.pdf"
+attribution = "AESA — Agencia Estatal de Seguridad Aérea"
+enabled = true
+
+# ── EASA y OACI ──────────────────────────────────────────────────────────────
+# El PDRA está EN INGLÉS y es el único del corpus que lo está. Se marca `lang`
+# para que se note: ya pasó una vez que unas páginas en inglés hicieran que el
+# agente respondiera en español citando texto inglés.
+[[document]]
+source = "EASA"
+title = "PDRA-S01 — predefined risk assessment (VLOS, controlled ground area)"
+doc_type = "PDRA"
+vintage = "V1.2"
+lang = "en"
+path = "easa/pdra-s01-v12.pdf"
+attribution = "EASA — European Union Aviation Safety Agency"
+enabled = true
+
+# ── EASA — Easy Access Rules for UAS, categoría ESPECÍFICA (issue #36) ───────
+# La guía AMC/GM de la categoría específica, que es lo que faltaba: el corpus
+# tenía los escenarios estándar y la formación, y no tenía CÓMO se autoriza una
+# operación — ni el SORA, ni los PDRA, ni la declaración operacional.
+#
+# Revisión de JUNIO DE 2026 (publicada el 30/06/2026, incorpora la ED Decision
+# 2025/018/R), descargada de easa.europa.eu el 2026-08-14. 617 páginas, 8,6 MB.
+# La licencia es del propio documento y permite el uso COMERCIAL con atribución:
+# «© European Union, 1998-2026. Unless otherwise specified, you can re-use the
+# legal documents published in EUR-Lex for commercial or non-commercial purposes».
+# Y lleva su propio descargo, que va en la atribución igual que el de los textos
+# consolidados: «this document is not an official publication».
+#
+# ENTRA A TROZOS, Y NO ES POR TAMAÑO. Lo medido el 2026-08-14, con el extractor
+# de hoy y el troceador de verdad:
+#
+#   libro entero          617 pág   1.712.956 car   1.647 trozos   ≈ 0,1051 €
+#   estos tres bloques    346 pág     962.987 car     876 trozos   ≈ 0,0591 €
+#
+# El corpus vivo son 2.266 trozos, así que entero sería el 42% del corpus en
+# inglés; a trozos es el 28%. Pero el ahorro no es el argumento — estos tres son
+# los que hay que leer:
+#
+# 1. EL LIBRO REIMPRIME, EN INGLÉS, LO QUE ESTE CORPUS YA SIRVE EN CASTELLANO.
+#    Los Reglamentos 2019/947 y 2019/945 están arriba, consolidados y activos.
+#    Las páginas 20-36, 399-446, 511-529 y 559-616 son esos dos reglamentos otra
+#    vez. Ingerirlas es tener la misma norma dos veces y en dos idiomas.
+# 2. EL PDRA-S01 YA ESTÁ, SUELTO, JUSTO DEBAJO. `easa/pdra-s01-v12.pdf` ES el
+#    AMC4 Article 11 de este libro (págs. 332-349), comprobado frase a frase el
+#    2026-08-14: «no autonomous operations» 1/1, «self-declaration» 15/14,
+#    «controlled ground area» 3/4. Así que el AMC4 se EXCLUYE del rango. No es
+#    solo gasto repetido: `_MAX_POR_DOCUMENTO = 2` en `aerset_domain/retrieval.py` impide
+#    que UN documento se lleve la respuesta entera, y no puede hacer nada contra
+#    el mismo texto llegando desde DOS. Duplicar un documento no desperdicia una
+#    guarda: la desarma.
+# 3. HAY DOS SORA VIGENTES A LA VEZ Y SOLO ENTRA UNA. AMC1 es el SORA v2.5
+#    (edición septiembre 2025) y AMC1bis es el SORA v2.0 (diciembre 2020), y las
+#    DOS llevan la misma ED Decision 2025/018/R: no es una edición derogada —la
+#    regla 2 de arriba— sino dos metodologías que EASA mantiene a propósito
+#    durante la transición. Para este corpus da igual el matiz: sus tablas de
+#    riesgo dan resultados distintos, el asistente no puede saber bajo cuál está
+#    quien pregunta, y un GRC contestado con la versión que no toca es
+#    exactamente el daño que este producto no acepta. Entra la que EASA pone
+#    primero. Reponer el v2.0 es añadir `204-296` a un bloque nuevo, con esta
+#    conversación delante y no de tapadillo.
+#
+# SON TRES ENTRADAS Y NO UNA porque la cita tiene que decir QUÉ es, y porque
+# `_MAX_POR_DOCUMENTO` cuenta por documento: con las tres fundidas en una fila,
+# el SORA —que es la mitad de los trozos— ahogaría a la declaración operacional
+# en cualquier respuesta. El `#page=` que las distingue lo pone `origin_url`.
+#
+# Y VAN EN INGLÉS, con `lang = "en"`, que es el aviso que ya lleva el PDRA-S01:
+# ya pasó una vez que unas páginas en inglés hicieran que el agente respondiera
+# en castellano citando texto inglés. No hay versión española: EASA no la
+# publica, y traducirla nosotros sería inventarnos una fuente.
+#
+# Los rangos son 1-based e inclusivos, tal y como el propio libro numera sus
+# páginas. Están atados a ESTA revisión: una revisión nueva mueve todo y hay que
+# volver a medirlos con el índice delante, no reutilizarlos.
+
+[[document]]
+source = "EASA"
+title = "SORA — evaluación del riesgo operacional (AMC1 Art. 11, SORA v2.5)"
+doc_type = "SORA"
+vintage = "Jun 2026 (v2.5)"
+lang = "en"
+path = "easa/easy-access-rules-uas-jun2026.pdf"
+pages = "37-203"
+attribution = "EASA — Easy Access Rules for UAS, rev. Jun 2026; © European Union, 1998-2026, reutilizable con atribución. NO es una publicación oficial: el texto auténtico es el DOUE"
+enabled = true
+
+# Los PDRA que quedan tras quitar el S01, que ya está suelto arriba: G01 y G02
+# (AMC2 y AMC3, págs. 297-331) y S02 y G03 (AMC5 y AMC6, págs. 350-386).
+[[document]]
+source = "EASA"
+title = "Evaluaciones de riesgo predefinidas PDRA-G01, G02, S02 y G03 (AMC2-AMC6 Art. 11)"
+doc_type = "PDRA"
+vintage = "Jun 2026"
+lang = "en"
+path = "easa/easy-access-rules-uas-jun2026.pdf"
+pages = "297-331, 350-386"
+attribution = "EASA — Easy Access Rules for UAS, rev. Jun 2026; © European Union, 1998-2026, reutilizable con atribución. NO es una publicación oficial: el texto auténtico es el DOUE"
+enabled = true
+
+# El «cómo se tramita»: el artículo 5 (qué cae en la categoría específica), el 12
+# y el 13 con sus AMC (cómo se autoriza y qué pasa fuera del Estado de registro),
+# la parte B del anexo entera —UAS.SPEC.010 a 100, la declaración operacional y
+# las responsabilidades— y los apéndices 1 a 6, que son los STS y los impresos.
+# NO entra la parte C (LUC, págs. 511-529): es el certificado de operador ligero,
+# que ningún cliente de este producto tiene ni va a pedir por ahora.
+[[document]]
+source = "EASA"
+title = "Categoría específica — autorización, declaración operacional y responsabilidades (Art. 5, 12 y 13, Parte B y apéndices)"
+doc_type = "SPECIFIC_CATEGORY"
+vintage = "Jun 2026"
+lang = "en"
+path = "easa/easy-access-rules-uas-jun2026.pdf"
+pages = "32-33, 387-398, 447-510, 530-558"
+attribution = "EASA — Easy Access Rules for UAS, rev. Jun 2026; © European Union, 1998-2026, reutilizable con atribución. NO es una publicación oficial: el texto auténtico es el DOUE"
+enabled = true
+
+# Edición de 2007. Se ingiere igual porque son abreviaturas y códigos, que es lo
+# más estable que publica OACI — pero el `vintage` lo dice, y si algún día se
+# cita para algo que no sea una abreviatura, ese es el momento de actualizarlo.
+[[document]]
+source = "OACI"
+title = "Doc 8400 — abreviaturas y códigos de la OACI"
+doc_type = "ABBREVIATIONS"
+vintage = "2007"
+path = "oaci/doc-8400-abreviaturas.pdf"
+attribution = "OACI — Organización de Aviación Civil Internacional"
+enabled = true
+
+# ── APUNTES — material de estudio, NO publicación oficial ────────────────────
+# Aquí es donde la regla 1 hace su trabajo. Estos tres son buenos y cubren
+# huecos que ningún documento oficial cubre igual de bien, pero NO los firma un
+# regulador. `source = "APUNTES"` es lo que verá quien lea la respuesta, y la
+# atribución lo repite. Si mañana el agente dice algo raro y la cita pone
+# APUNTES, se sabe al instante de qué lado mirar.
+[[document]]
+source = "APUNTES"
+title = "Normativa y reglamentación aeronáutica — introducción a la categoría específica"
+doc_type = "STUDY_NOTES"
+vintage = "sin fecha"
+path = "apuntes/categoria-especifica-sts.pdf"
+attribution = "Apuntes de curso — NO es una publicación oficial de AESA ni de EASA"
+enabled = true
+
+# ── RETIRADO el 2026-08-21 (issue #80) ───────────────────────────────────────
+# `enabled = false` NO es «todavía no lo tenemos»: es una retirada, y el motivo
+# va aquí porque es el único sitio que se lee antes de volver a encenderlo.
+#
+# DOS CONTRADICCIONES MEDIDAS, las dos contra fuente oficial, las dos escritas
+# en el capítulo «Lo que hay DENTRO del corpus, medido» de CLAUDE.md (#80,
+# medido el 2026-08-12 en los tres entornos):
+#
+# 1. Afirma «comunicación previa al Ministerio del Interior con un plazo de 10
+#    días» contra los CINCO días naturales que la migración 0064 verificó, con
+#    su cita literal, sobre la Guía de zonas geográficas de AESA (apartado
+#    2.4.2.1). Es el ÚNICO de los seis plazos del catálogo que salió verificado,
+#    así que el apunte contradice justamente el número que más trabajo costó
+#    afirmar. El banco lo tiene fijado en `interior-cinco-dias`, cuyo
+#    `not_contains` nombra el 10 precisamente por este documento.
+# 2. Enseña los escenarios estándar NACIONALES (STS-ES-01 y STS-ES-02) como el
+#    régimen vigente, sin decir que expiraron el 31-12-2025. La sección de STS
+#    de este mismo manifiesto lleva escrito desde el principio que «cualquier
+#    cosa que salga de aquí tiene que describir los escenarios EUROPEOS o el
+#    agente citaría un régimen que ya no aplica». Caso `sts-es-caducados`.
+#
+# No sale el primero en ninguna pregunta directa —la penalización de fuente de
+# 0,06 y las guías de AESA lo tapan— pero SÍ entraba en la ventana: medido el
+# 2026-08-21 sobre las 33 consultas del banco, aparecía en SEIS ventanas, una de
+# ellas la del Interior (puesto 6) y otra la de los STS-ES (puestos 3 y 6). Un
+# trozo que entra en la ventana es un trozo que se puede citar.
+#
+# LOS DEMÁS APUNTES SE QUEDAN: no tienen ninguna contradicción medida, y la
+# regla 1 de arriba ya hace su trabajo — quien lea la respuesta ve `APUNTES` y
+# sabe de qué lado mirar. Se retira lo medido, no la categoría.
+#
+# QUÉ HACE FALTA PARA VOLVER A ENCENDERLO: una edición del curso en la que los
+# dos pasajes estén corregidos, comprobada leyéndolos. Reponer el fichero no
+# basta — es el mismo PDF el que contiene las dos afirmaciones.
+#
+# Y RETIRARLO DEL MANIFIESTO YA BORRA, desde esta misma issue: hasta hoy
+# `enabled = false` dejaba las filas en la base para siempre, así que el
+# documento seguía entrando en la ventana y seguía citándose. Lo retira
+# `python -m aerset_worker.ingest_corpus --purge-extra`, que es un acto de una
+# persona y hay que ejecutarlo en cada entorno. Ver `corpus/purge.py`.
+[[document]]
+source = "APUNTES"
+title = "Curso de gestor de operador — legislación y registro"
+doc_type = "STUDY_NOTES"
+vintage = "v2"
+path = "apuntes/gestor-de-operador.pdf"
+attribution = "Apuntes de curso — NO es una publicación oficial de AESA"
+enabled = false
+
+[[document]]
+source = "APUNTES"
+title = "Radiofonista — definiciones, abreviaturas y fraseología aeronáutica"
+doc_type = "STUDY_NOTES"
+vintage = "sin fecha"
+path = "apuntes/radiofonista.pdf"
+attribution = "Apuntes de curso — NO es una publicación oficial"
+enabled = true

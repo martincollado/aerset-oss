@@ -1,0 +1,462 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import MeridianAction from '@/components/MeridianAction.astro';
+import Calculadora from '@/components/sections/pricing/calculadora';
+import Ledger from '@/components/sections/pricing/ledger';
+import type { PlanOption } from '@/lib/api';
+import {
+  type CapabilityKey,
+  capabilityLabel,
+  gatesWaitForBeta,
+  waitsForBeta,
+} from '@/lib/capacidades';
+import { MEDIA_LIBRARY_ENABLED, PRIVATE_PREVIEW } from '@/lib/config';
+import { CONTACT_EMAIL } from '@/lib/constants';
+import { isDraftLocale, type Locale, localizedPath, pathIn } from '@/lib/i18n';
+import { CATALOGUE, copyFor } from '@/lib/i18n/messages';
+import {
+  foundersOffer,
+  type LimitRow,
+  NO,
+  PLANES,
+  planCalculator,
+  planTiers,
+  printLimit,
+} from '@/lib/planes';
+
+/**
+ * `/precios`, con su copia en el catálogo en vez de escrita dentro (issue #226).
+ *
+ * ## Por qué ESTA página fue la primera del lote y no la portada
+ *
+ * Porque es la única de las tres candidatas que puede salir ENTERA en el
+ * segundo idioma, y eso se comprobó antes de elegirla:
+ *
+ * - La portada monta el mockup del estudio en el hero (`mockups/dashboard.tsx`)
+ *   y el mapa vivo de la comunidad. Un mockup es una FOTO del producto, no
+ *   copia, y el estudio se sirve en castellano: traducir la foto anunciaría una
+ *   pantalla que no existe.
+ * - `/producto` CITA la norma en su sección del asistente («Según el Reglamento
+ *   (UE) 2019/947, 120 m sobre el terreno…»), y una cita no entra en el
+ *   catálogo — lo prohíbe `test_i18n_frontier.py`, porque un pasaje se cita en
+ *   el idioma en que lo publicó su autoridad (#218).
+ *
+ * Aquí no hay ni foto ni cita: hay una tabla de límites, cuatro billetes y una
+ * calculadora, y las tres cosas son copia y números. Los números no se traducen
+ * —salen de `entitlements.py` y de Stripe— y la copia sí.
+ *
+ * ## Lo que este fichero NO decide
+ *
+ * Ni un importe (Stripe, vía `planCatalogue`), ni un tope (`planes.ts`, espejo
+ * de `entitlements.py`), ni el nombre de un plan (`PLAN_INFO`, sin traducir en
+ * ningún idioma), ni el nombre de una capacidad (`capacidades.ts`, que es el
+ * mismo que lee el aviso dentro del estudio — la lección de la #65).
+ *
+ * ## La dirección no se traduce, y es una decisión de esta fase
+ *
+ * El inglés se sirve en `/en/precios` y no en `/en/pricing`: `localizedPath`
+ * antepone el prefijo y no toca el resto, así que las dos direcciones son el
+ * mismo documento y el `hreflang` puede decirlo. Traducir el segmento pediría
+ * un mapa de slugs por idioma, y con él la dirección de una página dejaría de
+ * poder derivarse de la otra — que es justo lo que hace barato añadir el tercer
+ * idioma. El `?anual` viaja igual por el mismo motivo: es un identificador de
+ * estado, no copia.
+ */
+interface Props {
+  locale: Locale;
+  /**
+   * WHAT STRIPE CHARGES TODAY, read by the PAGE and handed down (wave 83).
+   *
+   * It used to be read here, and it is now required from above for one reason:
+   * `/precios` also publishes a `SoftwareApplication` with its `offers` in
+   * JSON-LD, and a second `planCatalogue()` for that would be «dos fotos de lo
+   * que cobra Stripe» — the exact sentence this file already carried for the
+   * tickets and the calculator. If the two disagreed, the structured data would
+   * announce a price the page does not show, in the one place nobody looks and
+   * that an assistant repeats for months.
+   *
+   * Required and NOT optional-with-a-fallback: a prop that silently reads for
+   * itself when it is forgotten is a prop that silently produces the second
+   * photo again.
+   */
+  catalogue: PlanOption[];
+}
+
+const { locale, catalogue } = Astro.props;
+const t = copyFor(locale, 'pricing');
+const gates = copyFor(locale, 'planGates');
+const draftNotice = isDraftLocale(locale) ? CATALOGUE[locale].draftNotice : '';
+
+// Annual is chosen with a query parameter rather than a client-side toggle: the
+// page is server-rendered, this keeps it working with no JavaScript, and the
+// chosen interval survives being shared as a link.
+const annual = Astro.url.searchParams.has('anual');
+const here = '/precios';
+const selfPath = localizedPath(locale, here);
+const annualPath = `${selfPath}?anual`;
+
+// A pricing page that 500s sells nothing, so a failed lookup degrades to "price
+// not available" rather than taking the page down. La oferta de fundadores
+// viaja aparte y con la misma regla: si no se puede leer NADA (la API caída),
+// no se pinta — sin saber si queda alguna plaza no hay oferta que anunciar.
+//
+// El catálogo se lee UNA vez y se reparte entre los billetes, la calculadora y
+// —desde la oleada 83— el `SoftwareApplication` de JSON-LD que publica la propia
+// página (issue #104): dos lecturas serían dos fotos de lo que cobra Stripe, y el
+// día que no coincidieran esta página enseñaría dos precios del mismo plan sin
+// que nada fallara. Por eso llega como propiedad y esta línea ya no lo lee.
+// Named in English because this is an identifier and not copy (#222). It used
+// to be the second half of a destructuring, which `test_code_is_english.py`
+// cannot see — turning it into a declaration is what exposed the old name.
+const offer = await foundersOffer();
+const tiers = await planTiers({ annual, catalogo: catalogue, locale });
+
+/** Cómo se llama aquí lo que también se nombra dentro del estudio. */
+const deCapacidades = (key: CapabilityKey): LimitRow => {
+  const label = capabilityLabel(key, locale);
+  return { key, label: label.nombre, ...(label.nota ? { note: label.nota } : {}) };
+};
+
+// Las que un plan puede NO incluir toman su nombre de `capacidades.ts`, que es
+// de donde lo toma también el aviso que ve el cliente dentro del estudio el día
+// que choca con una de ellas. Dos listas de nombres para la misma cosa es como
+// se acaba vendiendo «lectura automática de documentos» y negando «lectura de
+// caducidades», que suenan a funciones distintas.
+//
+// Aquí había una fila de «Dominio propio» y salió el 2026-08-12 (issue #157, de
+// la #102): la oferta se retira porque no se puede entregar —el saludo TLS se
+// corta con un SNI que no conocemos y cada dominio pediría certificado, entrada
+// en el mapa, edición de la HTTPRoute y despliegue—, y una tabla de precios es
+// el último sitio donde puede quedar. Lo que NO cambia es el subdominio
+// `<slug>.lowlevel.studio`, que es gratis en los cuatro planes (ADR-011) y por
+// eso nunca ha tenido fila en esta tabla.
+const MEDIA_ROWS: LimitRow[] = [
+  { key: 'media_storage', label: t.rows.mediaStorage, note: t.rows.mediaStorageNote },
+  { key: 'media_downloads', label: t.rows.mediaDownloads, note: t.rows.mediaDownloadsNote },
+  { key: 'media_photo_max', label: t.rows.mediaPhotoMax },
+  { key: 'media_video_max', label: t.rows.mediaVideoMax },
+];
+
+const rows: LimitRow[] = [
+  { key: 'projects', label: t.rows.projects },
+  { key: 'locations', label: t.rows.locations },
+  { key: 'equipment', label: t.rows.equipment },
+  { key: 'portfolio_pieces', label: t.rows.portfolioPieces },
+  { key: 'clients', label: t.rows.clients },
+  { key: 'members', label: t.rows.members },
+  deCapacidades('custom_permit_rules'),
+  deCapacidades('document_ocr'),
+  { key: 'agent', label: t.rows.agent, note: t.rows.agentNote },
+  deCapacidades('storyboards'),
+  // Las dos palancas de plan del 2026-08-12 (issues #66 y #98). Los IMPORTES no
+  // se tocan —eso es #63 y es de quien manda—; lo que entra aquí es qué incluye
+  // cada plan, que es lo que `capacidades.ts` ya nombra dentro del estudio.
+  // Dejarlas fuera de esta tabla haría que la única diferencia visible entre
+  // Estudio y Productora no se pudiera ver en la página donde se elige.
+  deCapacidades('unbranded_storyboards'),
+  deCapacidades('extended_forecast'),
+  // El reparto de septiembre (issue #306), impreso como QUEDARÁ al terminar la
+  // beta: la tabla es la de `entitlements.py`, sin maquillar. Lo que dice que hoy
+  // están abiertas en los cuatro planes es la línea de debajo de la tabla, que
+  // solo se pinta mientras `PLAN_GATES_ENFORCED` esté apagado.
+  deCapacidades('advanced_weather'),
+  deCapacidades('flight_3d'),
+  deCapacidades('gnss_terrain'),
+  deCapacidades('cadastre_heights'),
+  deCapacidades('equipment_labels'),
+  // «Rodando» (#341): la vista en vivo del día del rodaje está en TODOS los planes
+  // y en pruebas —se enciende cuenta por cuenta desde el panel—, así que su fila
+  // dice «Sí» en los cuatro y su nota dice que la puerta es una invitación, no un
+  // plan. Lo único que dimensiona un plan dentro de ella es la voz premium:
+  // minutos al mes, espejo de `entitlements.py` como cualquier otra celda.
+  // Imprimir una puerta cerrada sin decir que lo está sería el CTA que DESIGN.md
+  // prohíbe; decirlo es el arreglo. (Sin apóstrofos en estos comentarios: el
+  // lector de `action_inventory.py` toma uno como apertura de cadena.)
+  { key: 'live_view', label: t.rows.liveView, note: t.rows.liveViewNote },
+  { key: 'premium_voice', label: t.rows.premiumVoice, note: t.rows.premiumVoiceNote },
+  // La biblioteca de fotos y videos (ADR-060, epica #383): capacidad, descargas de
+  // originales y tamano maximo por archivo. SOLO mientras MEDIA_LIBRARY_ENABLED
+  // este encendido, que es el mismo interruptor que abre las rutas: imprimir una
+  // capacidad que la pantalla no deja usar seria el CTA a una puerta cerrada.
+  ...(MEDIA_LIBRARY_ENABLED ? MEDIA_ROWS : []),
+];
+
+/**
+ * Filas por las que la calculadora NO pregunta: «Rodando» se abre por invitación
+ * mientras está en pruebas, así que recomendar un plan por ella —o por sus minutos
+ * de voz— sería vender una puerta que quien compra aún no puede cruzar.
+ */
+const NOT_ASKED_WHILE_IN_TRIALS = new Set<LimitRow['key']>([
+  'live_view',
+  'premium_voice',
+  // Ni la capacidad ni las descargas se preguntan: nadie sabe cuantos GB va a
+  // subir antes de usar el producto, y una pregunta asi fabrica la respuesta. Y las
+  // celdas mezclan MB y GB, que el lector de tramos no compara.
+  'media_storage',
+  'media_downloads',
+  'media_photo_max',
+  'media_video_max',
+]);
+
+// Mientras la beta las deja abiertas, la calculadora NO pregunta por ellas: una
+// pregunta «¿la quieres?» sobre una puerta que hoy no está cerrada recomendaría
+// un plan por algo que Gratis ya tiene. El día que el interruptor se encienda
+// entran solas, sin tocar este fichero.
+const beta = gatesWaitForBeta();
+const calculatorRows = (beta ? rows.filter((row) => !waitsForBeta(row.key)) : rows).filter(
+  (row) => !NOT_ASKED_WHILE_IN_TRIALS.has(row.key),
+);
+
+// La calculadora (issue #104) se resuelve aquí, en el servidor, y baja como
+// propiedades: la isla no puede importar `planes.ts` —eso lee
+// `astro:env/server`— y tampoco puede pedir nada, porque la CSP de esta web
+// solo admite `connect-src 'self'` (regla escrita por la #183).
+//
+// Recibe las MISMAS filas que pinta la tabla de abajo, con el mismo rótulo, y
+// el MISMO catálogo de Stripe que pone el precio en los billetes de arriba. Ése
+// es literalmente el encargo de la issue: que no haya un quinto sitio donde el
+// precio pueda mentir.
+const calculadora = planCalculator({ catalogo: catalogue, tiers, filas: calculatorRows, locale });
+
+// Las dos notas de debajo de los precios (fundadores y vista previa) llenan la
+// columna del contenedor, como todo bloque de la pagina (ADR-058): antes eran
+// tarjetas sueltas con un ancho maximo, al 55-59 % de la columna en escritorio.
+// Para que la prosa siga siendo legible a todo el ancho, desde lg la tarjeta es
+// una fila de tres pistas (rotulo, texto, texto) y no un parrafo de 1.200 px.
+const NOTE_CARD =
+  'border-border bg-card mt-8 grid grid-cols-1 gap-3 rounded-lg border p-5 lg:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_minmax(0,1fr)] lg:gap-8';
+---
+
+<section class="container pt-32 pb-12 md:pt-40">
+  {
+    draftNotice && (
+      /* Dentro del flujo y encima del titular, no una cinta en una esquina: lo
+         que modifica es todo lo de debajo. `--warn` es el token de «esto aplica
+         y no impide» (issue #212). */
+      <p class="border-warn/40 bg-warn/5 text-warn mb-10 rounded-lg border px-4 py-3 text-sm">
+        {draftNotice}
+      </p>
+    )
+  }
+  <p class="text-meta text-muted-foreground">// 01 · {t.kicker}</p>
+  <h1 class="font-display mt-4 max-w-3xl text-5xl leading-[0.95] tracking-tight text-balance md:text-7xl">
+    {t.headingLead} <span class="text-chrome">{t.headingAccent}</span>
+  </h1>
+  <p class="text-muted-foreground mt-6 max-w-2xl text-base leading-relaxed md:text-lg">
+    {t.leadBefore} <span class="font-mono">{t.leadSlugExample}</span> {t.leadAfter}
+  </p>
+
+  {/* Server-rendered: la elección funciona sin JavaScript y sobrevive al compartirse.
+
+      Oleada 75: la pestaña NO elegida se pintaba `variant="ghost"`, que en el kit
+      editorial es `border-transparent` — o sea, la otra opción del conmutador
+      escrita como una palabra. Se le puso `className="border-control-border"` y
+      el guardia de `action_inventory.py` pasó a verde.
+
+      **Oleada 78: aquello no llegó a la pantalla, y el guardia no podía verlo.**
+      `<Button asChild>` con `ghost` monta `Slot.Root`, y en un `.astro` SIN
+      `client:` los hijos no son elementos de React, así que no hay a quién
+      clonarle la clase: lo servido era `<a href="/precios?anual">Anual · 2 meses
+      gratis</a>` **sin una sola clase**, la mitad no elegida del conmutador
+      escrita como prosa por segunda vez y por otro motivo. Medido sobre el HTML
+      del build, que es lo que ahora comprueba `action-frames.test.ts`.
+
+      Las dos van con `MeridianAction`, que escribe las clases del kit sobre un
+      `<a>` de verdad: la elegida con la píldora oscura, la otra con la clara.
+      Las dos llevan marco, la diferencia entre ellas es el relleno, y ninguna
+      depende de que se hidrate nada. */}
+  <div class="mt-8 flex flex-wrap items-center gap-2">
+    <MeridianAction href={selfPath} variant={annual ? 'secondary' : 'default'}>
+      {t.monthlyTab}
+    </MeridianAction>
+    <MeridianAction href={annualPath} variant={annual ? 'default' : 'secondary'}>
+      {t.annualTab}
+    </MeridianAction>
+  </div>
+  <p class="text-meta text-muted-foreground mt-5">{t.trialNote}</p>
+
+  {/* La oferta de fundadores (issue #175). Tres estados, y cada uno se pinta
+      distinto a propósito:
+      - quedan plazas → la oferta con su contador, leído de Stripe;
+      - Stripe no se pudo leer → la oferta SIN número (`quedan: null`) — nunca
+        un «quedan 25» inventado, que dejaría de bajar cuando alguien compre;
+      - agotada, sin configurar o la API caída → no se pinta nada.
+      La escasez es verdad (25 plazas contadas por Stripe), así que se puede
+      contar sin faltar a la regla de DESIGN.md sobre cifras inventadas. */}
+  {
+    offer?.activa && (
+      <div class={NOTE_CARD}>
+        <p class="text-meta text-muted-foreground">{t.foundersKicker}</p>
+        <p
+          class:list={[
+            'text-muted-foreground text-sm leading-relaxed',
+            !(typeof offer.quedan === 'number' && typeof offer.total === 'number') && 'lg:col-span-2',
+          ]}
+        >
+          <span class="text-foreground">{t.foundersStrong}</span> {t.foundersRest}
+        </p>
+        {typeof offer.quedan === 'number' && typeof offer.total === 'number' && (
+          <p class="font-mono text-xs text-foreground">
+            {t.foundersSeatsBefore} {offer.quedan} {t.foundersSeatsMiddle} {offer.total}{' '}
+            {t.foundersSeatsAfter}
+          </p>
+        )}
+      </div>
+    )
+  }
+
+  {/* Durante la vista previa privada esto NO es un adorno: el estudio solo
+      admite invitados, así que cobrar sería vender algo que el comprador no
+      puede usar. Los precios se enseñan igual — son reales y no van a cambiar
+      al abrir — pero no hay forma de contratar. */}
+  {
+    PRIVATE_PREVIEW && (
+      <div class={NOTE_CARD}>
+        <p class="text-meta text-muted-foreground">{t.previewKicker}</p>
+        <p class="text-muted-foreground text-sm leading-relaxed">{t.previewBody}</p>
+        {/* Antes esto era un `mailto:` y nada más, así que el interés que
+            llegaba aquí se perdía si nadie escribía — y quien escribía no
+            tenía forma de saber si le habíamos apuntado (issue #155). */}
+        <p class="text-muted-foreground text-sm leading-relaxed">
+          {t.previewAskBefore}{' '}
+          <a href={pathIn(locale, '/lista-de-espera')} class="text-foreground underline underline-offset-4">
+            {t.previewAskLinkLabel}
+          </a>{' '}
+          {t.previewAskMiddle}{' '}
+          <a href={`mailto:${CONTACT_EMAIL}`} class="text-foreground underline underline-offset-4">
+            {CONTACT_EMAIL}
+          </a>
+          {t.previewAskAfter}
+        </p>
+      </div>
+    )
+  }
+</section>
+
+{/* Los tickets del template Meridian. `client:load` y no `client:visible`
+    porque están inmediatamente debajo del titular: si esperaran al scroll,
+    la animación de entrada saltaría cuando ya se están mirando. */}
+<Ledger
+  client:load
+  tiers={tiers}
+  copy={t.ledger}
+  className="pb-16"
+  pie={{
+    texto: annual ? t.footerAnnual : t.footerMonthly,
+    enlace: annual
+      ? { href: selfPath, label: t.seeMonthly }
+      : { href: annualPath, label: t.seeAnnual },
+  }}
+/>
+
+{/* «¿Qué plan me toca?» (issue #104). Va DESPUÉS de los billetes y ANTES de
+    la comparativa completa, que es el orden en que se decide: primero se mira
+    lo que hay, luego se pregunta cuál toca, y la tabla queda debajo para
+    comprobarlo límite por límite.
+
+    `client:load` y no `client:visible`, que es lo que pediría estar por
+    debajo del pliegue: esto son controles, y un control que se ve y todavía
+    no responde es la regla que este repositorio ya escribió para `Combobox`.
+    Además `client:visible` cuelga de un `IntersectionObserver` que no dispara
+    con `visibilityState` en `hidden` —el panel del navegador—, así que sería
+    una sección que a veces no funciona y nunca da un error. */}
+<Calculadora
+  client:load
+  preguntas={calculadora.preguntas}
+  planes={calculadora.planes}
+  copy={t.calculator}
+  tableKicker={t.tableKicker}
+  oferta={offer}
+  contacto={CONTACT_EMAIL}
+  className="pb-24"
+/>
+
+{/* La comparativa completa. Los tickets enseñan cinco líneas por plan porque
+    son un billete; quien está decidiendo entre Estudio y Productora necesita ver los
+    diez límites juntos, y esa persona es justo la que paga más. */}
+<section class="container pb-24">
+  <p class="text-meta text-muted-foreground">// 03 · {t.tableKicker}</p>
+  <h2 class="font-display mt-4 max-w-2xl text-3xl leading-[0.95] tracking-tight text-balance md:text-5xl">
+    {t.tableHeading}
+  </h2>
+
+  {/* Desplazamiento horizontal PROPIO: en móvil una tabla de cinco columnas
+      no cabe, y sin este contenedor la que se desplaza es la página entera. */}
+  <div class="mt-10 overflow-x-auto">
+    <table class="w-full min-w-[46rem] border-collapse text-left">
+      <thead>
+        <tr class="border-border border-b">
+          <th class="text-meta text-muted-foreground py-3 pr-4 font-normal">
+            {t.tableLimitHeader}
+          </th>
+          {
+            PLANES.map((plan) => (
+              <th class="text-meta py-3 pr-4 font-normal">
+                <span class={plan.destacado ? 'text-foreground' : 'text-muted-foreground'}>
+                  {plan.name}
+                </span>
+              </th>
+            ))
+          }
+        </tr>
+      </thead>
+      <tbody>
+        {
+          rows.map((row) => (
+            <tr class="border-border border-b last:border-b-0">
+              <th scope="row" class="py-4 pr-4 text-left font-normal">
+                <span class="text-sm">{row.label}</span>
+                {row.note && (
+                  <span class="text-meta-xs text-muted-foreground mt-1 block">{row.note}</span>
+                )}
+              </th>
+              {PLANES.map((plan) => (
+                <td class="py-4 pr-4 font-mono text-xs">
+                  <span
+                    class={
+                      plan.limits[row.key] === NO || plan.limits[row.key] === false
+                        ? 'text-muted-foreground'
+                        : 'text-foreground'
+                    }
+                  >
+                    {printLimit(plan.limits[row.key], locale)}
+                  </span>
+                  {plan.key === 'FREE' && row.key === 'agent' && (
+                    <span class="text-meta-xs text-muted-foreground mt-1 block font-sans">
+                      {t.freeTrialNote}
+                    </span>
+                  )}
+                </td>
+              ))}
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="container pb-16">
+  <p class="text-meta text-muted-foreground">{t.tableNote}</p>
+  {/* El reparto de septiembre (issue #306). La línea de la beta es verdad solo
+      mientras el interruptor esté apagado, así que se pinta solo entonces; la de
+      lo que es gratis para siempre es verdad siempre. Registro de información,
+      no de aviso: no hay nada roto ni nada que impida volar. */}
+  {
+    beta && (
+      <p class="border-border mt-4 max-w-3xl border-l-2 pl-3 text-sm text-muted-foreground" data-plan-gates-beta>
+        {gates.pricingBeta}
+      </p>
+    )
+  }
+  <p class="mt-4 max-w-3xl text-sm text-muted-foreground" data-plan-gates-free>
+    {gates.pricingAlwaysFree}
+  </p>
+</section>
+
+<section class="border-border border-t">
+  <div class="container py-16">
+    <p class="text-meta text-muted-foreground">// 04 · {t.noticeKicker}</p>
+    <p class="text-muted-foreground mt-4 max-w-2xl text-sm leading-relaxed">{t.noticeBody}</p>
+  </div>
+</section>

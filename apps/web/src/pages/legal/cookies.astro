@@ -1,0 +1,142 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import NotaBorrador from '@/components/legal/NotaBorrador.astro';
+import Marketing from '@/layouts/Marketing.astro';
+import { LEGAL_ACTUALIZADO } from '@/lib/legal';
+
+/**
+ * The cookie policy the banner can finally link to (issue #210: the banner
+ * asked for consent without saying to what).
+ *
+ * The «volver a decidir» button reuses the `data-abrir-cookies` hook that
+ * `ConsentBanner.astro` already listens for — withdrawing consent has to be
+ * as easy as giving it, and that hook exists for exactly this.
+ *
+ * What this page states is what the code does: GA4 starts DENIED (Consent
+ * Mode v2 in `Analytics.astro`), the decision lives in `localStorage` under
+ * `ae-consent`, and saying no leaves the platform working just the same. The
+ * Google sign-in prompt (`g_state`) follows the same decision: Google's script
+ * is not requested on /login unless `ae-consent` is `granted`.
+ */
+
+const COOKIES = [
+  {
+    nombre: 'Sesión (better-auth)',
+    tipo: 'Cookie esencial',
+    para: 'Mantenerte dentro de tu cuenta. Sin ella no hay estudio que abrir',
+    dura: 'La sesión',
+    pide: 'No pide consentimiento: es la técnica imprescindible',
+  },
+  {
+    nombre: 'theme',
+    tipo: 'localStorage',
+    para: 'Recordar si prefieres el tema claro u oscuro',
+    dura: 'Hasta que lo cambies o borres el almacenamiento',
+    pide: 'No pide consentimiento: es una preferencia de pantalla, no te identifica',
+  },
+  {
+    nombre: 'ae-consent',
+    tipo: 'localStorage',
+    para: 'Recordar qué contestaste al banner, para no volver a preguntarte en cada página',
+    dura: 'Hasta que la cambies desde esta página',
+    pide: 'Es el registro de tu propia decisión',
+  },
+  {
+    nombre: '_GRECAPTCHA (Google reCAPTCHA)',
+    tipo: 'Cookie de seguridad',
+    para: 'Comprobar que quien envía la lista de espera o el formulario de contacto es una persona',
+    dura: 'La fija Google',
+    pide: 'Solo se escribe al pulsar enviar en esos dos formularios. El resto de la web no carga reCAPTCHA',
+  },
+  {
+    nombre: 'g_state (Google Identity Services)',
+    tipo: 'Cookie de funcionalidad',
+    para: 'Recordar si cerraste el aviso de inicio de sesión con un toque de Google, para no insistir',
+    dura: 'La fija Google',
+    pide: 'SOLO se escribe si aceptas. Google no se carga en esa pantalla (ni recibe tu IP ni los datos de tu navegador) si no has aceptado el banner de cookies, y rechazar no cambia nada: el botón normal de Google sigue funcionando. Solo se carga en /login y /en/login. Puedes retirar el consentimiento cuando quieras, desde esta página',
+  },
+  {
+    nombre: '_ga y compañía (Google Analytics)',
+    tipo: 'Cookies de medición',
+    para: 'Ver qué se usa y qué estorba en la web pública. Ni publicidad, ni perfiles, ni venta de datos',
+    dura: 'Hasta 2 años (las fija Google)',
+    pide: 'SOLO se escriben si aceptas. Por defecto están denegadas, y rechazar no cambia nada de lo que puedes hacer',
+  },
+] as const;
+---
+
+<Marketing
+  cookieChoice
+  title="Cookies · Aerset"
+  description="Qué cookies usa Aerset, cuáles piden permiso y cómo cambiar tu decisión."
+>
+  <section class="container pt-32 pb-16 md:pt-40">
+    <p class="text-meta text-muted-foreground">// Legal · 03</p>
+    <h1 class="font-display mt-4 text-5xl leading-[0.95] tracking-tight md:text-7xl">Cookies</h1>
+    <p class="text-meta text-muted-foreground mt-3">Actualizada el {LEGAL_ACTUALIZADO}</p>
+    <NotaBorrador />
+
+    <div class="mt-10 max-w-3xl space-y-10">
+      <div>
+        <h2 class="font-display text-xl tracking-tight">En una línea</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          Una cookie de sesión para que tu cuenta funcione, dos preferencias locales, la
+          comprobación antibots de Google solo al enviar la lista de espera o el contacto, y, <strong class="text-foreground">solo si dices que sí</strong>, las de Google Analytics y el aviso de inicio de sesión de Google en la pantalla de entrar. Nada de
+          publicidad, nada de perfiles, y decir que no deja la plataforma funcionando exactamente
+          igual.
+        </p>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">La lista entera</h2>
+        <div class="border-border mt-4 overflow-x-auto rounded-lg border">
+          <table class="w-full text-left text-sm">
+            <thead>
+              <tr class="border-border text-meta text-muted-foreground border-b">
+                <th class="px-4 py-3 font-medium">Qué</th>
+                <th class="px-4 py-3 font-medium">Para qué</th>
+                <th class="px-4 py-3 font-medium">Cuánto dura</th>
+                <th class="px-4 py-3 font-medium">Consentimiento</th>
+              </tr>
+            </thead>
+            <tbody>
+              {
+                COOKIES.map((c) => (
+                  <tr class="border-border border-b last:border-0 align-top">
+                    <td class="px-4 py-3 whitespace-nowrap">
+                      <span class="text-foreground font-medium">{c.nombre}</span>
+                      <span class="text-muted-foreground block text-xs">{c.tipo}</span>
+                    </td>
+                    <td class="text-muted-foreground px-4 py-3">{c.para}</td>
+                    <td class="text-muted-foreground px-4 py-3">{c.dura}</td>
+                    <td class="text-muted-foreground px-4 py-3">{c.pide}</td>
+                  </tr>
+                ))
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Cambiar tu decisión</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          Retirar el consentimiento es tan fácil como darlo:
+          {/* `<button>` and not an `<a href="#">`, like the twin hook in the
+              footer (`Public.astro`). This navigates nowhere: it opens the
+              banner from JavaScript. With an anchor, the day the script does
+              not run the click jumps to the top of the page and nothing else
+              happens — a control that looks like it works and does nothing, in
+              the one sentence that promises withdrawing consent is easy. */}
+          <button
+            type="button"
+            data-abrir-cookies
+            class="cursor-pointer text-foreground underline underline-offset-4"
+            >vuelve a abrir el banner</button
+          > y contesta lo que quieras — la nueva respuesta sustituye a la anterior desde ese
+          momento. También puedes borrar las cookies desde tu navegador, que es siempre tuyo.
+        </p>
+      </div>
+    </div>
+  </section>
+</Marketing>

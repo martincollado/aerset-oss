@@ -1,0 +1,93 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import NotaBorrador from '@/components/legal/NotaBorrador.astro';
+import Marketing from '@/layouts/Marketing.astro';
+import { LEGAL_ACTUALIZADO, OWNER_LINE, TITULAR } from '@/lib/legal';
+
+/**
+ * The legal notice: who answers for this site (art. 10 LSSI-CE).
+ *
+ * The identity comes from `lib/legal.ts` and from nowhere else — see its
+ * header. Issue #210.
+ */
+---
+
+<Marketing
+  title="Aviso legal · Aerset"
+  description="Quién es el titular de aerset.com y en qué condiciones se usa este sitio."
+>
+  <section class="container pt-32 pb-16 md:pt-40">
+    <p class="text-meta text-muted-foreground">// Legal · 01</p>
+    <h1 class="font-display mt-4 text-5xl leading-[0.95] tracking-tight md:text-7xl">
+      Aviso legal
+    </h1>
+    <p class="text-meta text-muted-foreground mt-3">Actualizado el {LEGAL_ACTUALIZADO}</p>
+    <NotaBorrador />
+
+    <div class="mt-10 max-w-2xl space-y-10">
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Titular</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          El titular de <strong class="text-foreground">{TITULAR.web}</strong> y del servicio
+          Aerset es {OWNER_LINE}. Puedes escribirle a
+          <a href={`mailto:${TITULAR.email}`} class="text-foreground underline underline-offset-4"
+            >{TITULAR.email}</a
+          >, que es la vía de contacto para cualquier cosa de esta página.
+        </p>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          Aerset se llamaba <strong class="text-foreground">LOWLEVEL</strong> hasta septiembre de
+          2026. Es el mismo servicio y el mismo titular: lowlevel.studio redirige a aerset.com, y
+          un correo o una factura con el nombre anterior es nuestro.
+        </p>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Qué es este sitio</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          Aerset es una plataforma para creadores audiovisuales que trabajan con drones en
+          España: planificación de rodajes, papeleo regulatorio y portafolio. El acceso al
+          producto requiere cuenta y, según el plan, una suscripción de pago — las condiciones de
+          esa relación están en las
+          <a href="/legal/condiciones" class="text-foreground underline underline-offset-4"
+            >condiciones del servicio</a
+          >, y el tratamiento de datos en la
+          <a href="/legal/privacidad" class="text-foreground underline underline-offset-4"
+            >política de privacidad</a
+          >.
+        </p>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Propiedad intelectual</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          La marca Aerset, el diseño del sitio y el software que lo sirve son del titular o
+          están licenciados a su favor. Lo que publican los estudios en sus portafolios y lo que
+          aporta la comunidad (spots, fotos, reseñas) es de sus autores: publicarlo aquí no
+          transfiere su titularidad, solo nos autoriza a mostrarlo dentro del servicio.
+        </p>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Responsabilidad</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          El sitio se ofrece tal cual, con el esfuerzo razonable de que esté disponible y sea
+          correcto, y sin garantizar la ausencia de interrupciones. Los enlaces a sitios de
+          terceros se ofrecen como referencia; su contenido es de quien los publica. Y la parte
+          que más nos importa dejar clara está en las condiciones:
+          <strong class="text-foreground">Aerset documenta requisitos regulatorios, no presta
+          asesoramiento jurídico</strong> — cada regla del catálogo lleva su fuente y su fecha de
+          revisión precisamente para que puedas contrastarla.
+        </p>
+      </div>
+
+      <div>
+        <h2 class="font-display text-xl tracking-tight">Ley aplicable</h2>
+        <p class="text-muted-foreground mt-3 text-sm leading-relaxed">
+          Este sitio se rige por la legislación española. Para lo que no pueda resolverse
+          hablando — que es como preferimos resolverlo todo — la jurisdicción es la de los
+          juzgados y tribunales que correspondan conforme a la normativa de consumidores.
+        </p>
+      </div>
+    </div>
+  </section>
+</Marketing>

@@ -1,0 +1,63 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ProductPage from '@/components/marketing/ProductPage.astro';
+import Marketing from '@/layouts/Marketing.astro';
+import { localizedPath } from '@/lib/i18n';
+import { copyFor } from '@/lib/i18n/messages';
+import { marketingGraph } from '@/lib/page-graph';
+
+/**
+ * `/en/producto` — the product page in English.
+ *
+ * ## The address keeps the Spanish segment, and that is the rule
+ *
+ * `/en/producto` and not `/en/product`: `localizedPath` prefixes and does
+ * nothing else, so the two addresses are provably the same document and the
+ * `hreflang` pair can say so. Translating the segment would need a slug map per
+ * language, and one address would stop being derivable from the other — the
+ * property that makes the third language cheap, and what lets
+ * `test_i18n_routing_boundaries.py` enumerate a locale folder by reading the
+ * tree. Same decision as `/en/precios`.
+ *
+ * ## One answer on this page is in Spanish, on purpose
+ *
+ * The assistant section quotes a normative passage, and a passage is quoted in
+ * the language its authority published it in (issue #218) — translating it would
+ * produce a readable sentence no regulator ever wrote, under a heading that says
+ * «citing source and vintage». The quotation lives in `lib/quotations.ts`, and
+ * `product.assistant.assistantAsPublished` is the English line that says so.
+ */
+const t = copyFor('en', 'product');
+const here = '/producto';
+
+/**
+ * The structured data of this page (wave 83). Composed by `lib/page-graph.ts` so
+ * the Spanish and the English route cannot publish two different graphs for the
+ * same document — every translated page in this tree is two files.
+ */
+const nodes = marketingGraph({
+  origin: Astro.url.origin,
+  locale: 'en',
+  url: new URL(localizedPath('en', here), Astro.url.origin).href,
+  trail: [
+    { name: 'Aerset', url: `${Astro.url.origin}/` },
+    { name: 'Product', url: new URL(localizedPath('en', here), Astro.url.origin).href },
+  ],
+});
+---
+
+<Marketing
+  title={t.title}
+  description={t.description}
+  alternates={[
+    {
+      locale: 'es',
+      href: new URL(localizedPath('es', here), Astro.site ?? Astro.url).href,
+      isDefault: true,
+    },
+    { locale: 'en', href: new URL(localizedPath('en', here), Astro.site ?? Astro.url).href },
+  ]}
+  jsonLd={nodes}
+>
+  <ProductPage locale="en" />
+</Marketing>

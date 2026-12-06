@@ -1,0 +1,63 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * THE DRONE OF A WAIT — the brand's loading mark (issue #297).
+ *
+ * The same quadcopter the assistant draws while a turn runs
+ * (`agent/Activity.tsx::Rotor`): seen from above, four rotors of two crossed
+ * blades, at slightly different speeds, the opposite diagonals turning opposite
+ * ways — four identical spins read as a wheel, and a real drone does not have
+ * its motors in phase. Drawn as an `.astro` and not by mounting that React
+ * component, because it is painted by the layout on every screen and inside
+ * server-rendered placeholders, where hydrating React for a picture is the
+ * «React where HTML works» anti-pattern. The geometry is the Rotor's, and
+ * `test_loading_motion.py` checks the two drawings still agree.
+ *
+ * The motion lives in `global.css` (`.ll-drone-rotor`), once, with its
+ * reduced-motion switch next to it. `still` renders it without turning: for a
+ * mark that decorates a finished state, never for a wait.
+ *
+ * Decorative by construction (`aria-hidden`): what a wait says, it says in
+ * words, next to it.
+ */
+interface Props {
+  class?: string;
+  still?: boolean;
+}
+
+const { class: className = '', still = false } = Astro.props;
+
+// Order: the two diagonals, so the opposite senses end up crossed.
+const ARMS = [
+  { cx: 4.5, cy: 4.5, secs: 0.55, reverse: false },
+  { cx: 13.5, cy: 13.5, secs: 0.62, reverse: false },
+  { cx: 13.5, cy: 4.5, secs: 0.5, reverse: true },
+  { cx: 4.5, cy: 13.5, secs: 0.68, reverse: true },
+] as const;
+---
+
+<svg
+  viewBox="0 0 18 18"
+  class:list={['size-[1.05em] shrink-0', className]}
+  aria-hidden="true"
+  focusable="false"
+  data-drone-mark
+>
+  <g stroke="currentColor" stroke-width="1.1" stroke-linecap="round" opacity="0.55">
+    <line x1="6.4" y1="6.4" x2="11.6" y2="11.6"></line>
+    <line x1="11.6" y1="6.4" x2="6.4" y2="11.6"></line>
+  </g>
+  <circle cx="9" cy="9" r="1.7" fill="currentColor" opacity="0.75"></circle>
+  {
+    ARMS.map((arm) => (
+      <g
+        class={still ? undefined : 'll-drone-rotor'}
+        style={`--ll-rotor-s:${arm.secs}s`}
+        data-reverse={arm.reverse ? '' : undefined}
+      >
+        <ellipse cx={arm.cx} cy={arm.cy} rx="3.1" ry="0.8" fill="currentColor" opacity="0.9" />
+        <ellipse cx={arm.cx} cy={arm.cy} rx="0.8" ry="3.1" fill="currentColor" opacity="0.5" />
+      </g>
+    ))
+  }
+</svg>

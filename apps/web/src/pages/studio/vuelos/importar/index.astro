@@ -1,0 +1,81 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import FlightLogImporter from '@/components/flights/FlightLogImporter';
+import { toRow } from '@/components/flights/rows';
+import PageHeader from '@/components/PageHeader.astro';
+import Studio from '@/layouts/Studio.astro';
+import { api, type Equipment, type Flight, type Shoot, type Tenant } from '@/lib/api';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * `/studio/vuelos/importar` — the flight record, DJI's included (issue #242).
+ *
+ * ## Why the DJI import has an address of its own
+ *
+ * The logbook keeps its CSV aside exactly as it was: one POST, one proposal, no
+ * JavaScript. A DJI record is another shape of work — an upload, a job polled
+ * while the keychain is asked of DJI, a proposal and only then a flight — and
+ * hanging four states off a sidebar would have turned the screen where somebody
+ * writes down their hours into the screen where something is loading. The
+ * upload asks for nothing before it: ADR-026's amendment 3 retired the consent
+ * on 2026-09-09, and the notice lives in `/legal/privacidad`.
+ *
+ * ## What is resolved here and not in the island
+ *
+ * The aircraft, the shoots, the default pilot and the first list of flights.
+ * They come from the API with the session's token, on the server, and travel
+ * down as properties — including the words, which is the rule for every island
+ * of the studio (see `messages.ts`: an island that imports the catalogue ships
+ * both languages to the browser).
+ */
+const { token, locale } = Astro.locals.session;
+const copy = copyFor(locale, 'flightImport');
+
+const [flights, equipment, shoots, tenant] = await Promise.all([
+  api.get<Flight[]>('/v1/flights', token),
+  api.get<Equipment[]>('/v1/equipment', token),
+  api.get<Shoot[]>('/v1/shoots', token),
+  api.get<Tenant>('/v1/tenant', token).catch(() => null),
+]);
+
+const drones = equipment
+  .filter((e) => e.category === 'DRONE_FPV' || e.category === 'DRONE_STAB')
+  .map((e) => ({
+    id: e.id,
+    label: `${e.brand ?? ''} ${e.model}`.trim(),
+    serial: e.serial,
+  }));
+
+// The default pilot from settings, so the field arrives filled in for the
+// common single-operator case — same reason as the logbook's own form.
+const defaultPilot = [tenant?.operator?.pil_first_name, tenant?.operator?.pil_first_surname]
+  .filter(Boolean)
+  .join(' ');
+---
+
+<Studio title={copy.title} section="vuelos" tenant={tenant}>
+  <PageHeader
+    n="01"
+    kicker={copy.kicker}
+    title={copy.heading}
+    section="vuelos"
+    trail={[{ label: copy.heading }]}
+  >
+    <p class="mt-4 max-w-[60ch] text-sm text-muted-foreground">{copy.lead}</p>
+  </PageHeader>
+
+  <div class="mt-10 max-w-[46rem]">
+    {/* `client:load`: the file picker is the first thing on the screen and the
+        whole flow is this island — nothing here is worth painting inert. */}
+    <FlightLogImporter
+      client:load
+      copy={copy}
+      drones={drones}
+      shoots={shoots.map((s) => ({ id: s.id, label: `${s.scheduled_date} · ${s.location_name}` }))}
+      flights={flights.map(toRow)}
+      defaultPilot={defaultPilot}
+      locale={locale}
+      resumeJobIds={Astro.url.searchParams.getAll('job')}
+    />
+  </div>
+</Studio>

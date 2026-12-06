@@ -1,0 +1,178 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Breadcrumb from '@/components/Breadcrumb.astro';
+import Flash from '@/components/Flash.astro';
+import Kicker from '@/components/Kicker.astro';
+import Studio from '@/layouts/Studio.astro';
+import { ApiError, api } from '@/lib/api';
+import { formatDate } from '@/lib/dates';
+import { errorMessage } from '@/lib/forms';
+import { copyFor, supportVocabulary } from '@/lib/i18n/messages';
+
+/**
+ * A ticket's thread: what you told us, what we answered you, and whatever else
+ * you want to add.
+ *
+ * ## It can be written to even when it is resolved
+ *
+ * «Sigue pasando» is the most useful answer anyone can give us, and forcing a
+ * new ticket to say it splits the same conversation in two. Writing does NOT
+ * reopen it — the state is moved by whoever answers, and the database stops
+ * anybody else from moving it (migration 0054).
+ *
+ * ## Who is speaking shows in the side and the border, not just in a label
+ *
+ * A thread where you have to read «Soporte:» to know whose each message is
+ * reads badly. Ours carry the marked border and sit left-aligned with their
+ * signature; yours, on the muted surface.
+ */
+const token = Astro.locals.session.token;
+/**
+ * The account's language and this screen's words in it (issue #226, phase 3).
+ *
+ * The THREAD is not in here and never will be: every message is text somebody
+ * typed into a `<textarea>`, ours as much as theirs, and a translated support
+ * answer would be a sentence nobody wrote.
+ */
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioSupportThread');
+const vocabulary = supportVocabulary(locale);
+const { id } = Astro.params;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  try {
+    await api.post(
+      `/v1/support/tickets/${id}/messages`,
+      { body: String(fd.get('body') ?? '') },
+      token,
+    );
+    return Astro.redirect(`/studio/soporte/${id}?ok=message`);
+  } catch (e) {
+    const msg = errorMessage(e, locale, copy.sendError);
+    return Astro.redirect(`/studio/soporte/${id}?error=${encodeURIComponent(msg)}`);
+  }
+}
+
+interface Message {
+  id: string;
+  sender: string;
+  body: string;
+  created_at: string;
+}
+interface Ticket {
+  id: string;
+  subject: string;
+  kind: string;
+  status: string;
+  plan: string | null;
+  path: string | null;
+  created_at: string;
+  last_activity: string;
+  messages: number;
+  answered: boolean;
+  thread: Message[];
+}
+
+let ticket: Ticket;
+try {
+  ticket = await api.get<Ticket>(`/v1/support/tickets/${id}`, token);
+} catch (e) {
+  // Somebody else's thread and one that does not exist answer the same from the
+  // API, and here they are painted the same: telling them apart would turn this
+  // page into a way of learning which identifiers exist.
+  if (e instanceof ApiError && e.status === 404) return Astro.redirect('/studio/soporte');
+  throw e;
+}
+
+const error = Astro.url.searchParams.get('error');
+
+// The maps stay, the words come from `shared.support`. The LIST screen builds
+// the same two out of the same entry, so a ticket cannot be «En curso» in one
+// place and something else in the other.
+const STATE: Record<string, string> = {
+  new: vocabulary.states.new,
+  in_progress: vocabulary.states.inProgress,
+  resolved: vocabulary.states.resolved,
+};
+const TYPE: Record<string, string> = {
+  problema: vocabulary.kinds.problem,
+  mejora: vocabulary.kinds.missing,
+  pregunta: vocabulary.kinds.question,
+};
+
+const when = (iso: string) => formatDate(iso, 'dayMonthTimePadded', locale);
+---
+
+<Studio title={ticket.subject} section="soporte">
+  <Breadcrumb
+    section="soporte"
+    trail={[
+      { label: copy.backLabel, href: '/studio/soporte' },
+      { label: ticket.subject },
+    ]}
+  />
+  <Kicker class="mt-6" label={`${TYPE[ticket.kind] ?? ticket.kind} · ${STATE[ticket.status] ?? ticket.status}`} />
+  <h1 class="mt-3 text-2xl tracking-tight md:text-3xl">{ticket.subject}</h1>
+  <Flash locale={locale} />
+
+  {
+    error && (
+      <p class="mt-4 max-w-[60ch] rounded-md border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
+        {error}
+      </p>
+    )
+  }
+
+  {/* The context that was attached, in plain sight. It was collected without
+      asking, so the least it can do is be readable — and along the way it
+      explains why there is no need to tell us which plan one is on. */}
+  <p class="text-meta mt-4 text-muted-foreground">
+    {copy.openedOnBefore}{when(ticket.created_at)}
+    {ticket.plan && `${copy.planBefore}${ticket.plan}`}
+    {ticket.path && `${copy.fromBefore}${ticket.path}`}
+  </p>
+
+  <div class="mt-10 max-w-[70ch] space-y-4">
+    {
+      ticket.thread.map((m) => (
+        <article
+          class={`rounded-lg border p-5 ${
+            m.sender === 'staff' ? 'border-foreground/40 bg-card' : 'border-border bg-muted/40'
+          }`}
+        >
+          <p class="text-meta text-muted-foreground">
+            {m.sender === 'staff' ? 'Aerset' : copy.you} · {when(m.created_at)}
+          </p>
+          {/* `whitespace-pre-line` and not a Markdown renderer: this is text
+              somebody wrote in a `<textarea>`, and the only thing that has to
+              be respected are its paragraphs. Astro escapes the content, so
+              there is no way for a message to inject markup. */}
+          <p class="mt-2 whitespace-pre-line text-sm">{m.body}</p>
+        </article>
+      ))
+    }
+  </div>
+
+  <form method="POST" class="mt-8 max-w-[70ch] space-y-4 border border-border p-5">
+    <div>
+      <label for="body">{copy.addLabel}</label>
+      <textarea
+        id="body"
+        name="body"
+        rows="5"
+        required
+        maxlength="4000"
+        placeholder={
+          ticket.status === 'resolved' ? copy.placeholderResolved : copy.placeholderOpen
+        }
+      />
+    </div>
+    <button type="submit" class="btn-primary">{copy.send}</button>
+    {
+      ticket.status === 'resolved' && (
+        <p class="text-meta text-muted-foreground">{copy.resolvedNote}</p>
+      )
+    }
+  </form>
+</Studio>

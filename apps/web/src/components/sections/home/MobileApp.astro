@@ -1,0 +1,167 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import shotHoy from '@/assets/derived/app-hoy.webp?url';
+import shotSpot from '@/assets/derived/app-spot.webp?url';
+import shotVolarAqui from '@/assets/derived/app-volar-aqui.webp?url';
+import MeridianAction from '@/components/MeridianAction.astro';
+import { mobileAppState } from '@/lib/apps';
+import { type Locale, pathIn } from '@/lib/i18n';
+import type { MobileAppMessages } from '@/lib/i18n/messages';
+
+/**
+ * «Aerset en el teléfono y en el iPad» — la app, recomendada desde la web.
+ *
+ * ## Vive en `sections/home/` y la pintan DOS páginas
+ *
+ * Igual que `CtaFinal.astro`, que también es de esta carpeta y también la monta
+ * `/producto`. Y por eso su copia está en `shared` y no en `home`: una segunda
+ * copia castellana en una de las dos páginas es exactamente la segunda verdad
+ * que el catálogo existe para quitar — el día que las insignias sustituyan a la
+ * línea de la beta, tienen que sustituirla en las dos a la vez.
+ *
+ * ## El estado lo decide `lib/apps.ts` y NUNCA esta plantilla
+ *
+ * Hoy la app no está publicada, así que `mobileAppState` contesta `beta` y aquí
+ * **no se pinta ninguna insignia**: lo que se pinta es que la puerta está
+ * cerrada y qué hacer mientras tanto (`DESIGN.md`: «un CTA a una puerta cerrada
+ * es peor que decir que la puerta está cerrada»). El día que ese módulo tenga
+ * las direcciones, esta sección cambia de mitad sola, en las dos páginas y en
+ * los dos idiomas, sin tocar una palabra.
+ *
+ * ## Las tres capturas son CAPTURAS
+ *
+ * Son las mismas que publica `docs/MOBILE.md`, copiadas a `public/app/` y solo
+ * escaladas. No hay ni un mockup: un teléfono dibujado a mano enseñando una
+ * pantalla que no existe es la clase de adorno que obliga a escribir un `alt`
+ * que describe una ficción. Llevan `width`/`height` —la caja real del fichero,
+ * 572×1244— para que la rejilla no salte al cargarlas, y `loading="lazy"`
+ * porque la sección está por debajo del pliegue en las dos páginas.
+ */
+interface Props {
+  locale: Locale;
+  copy: MobileAppMessages;
+}
+
+const { copy, locale } = Astro.props;
+
+const app = mobileAppState(locale);
+
+/**
+ * Las tres capturas, emparejadas con las tres frases POR POSICIÓN.
+ *
+ * El fichero no es copia y por eso no está en el catálogo; el `alt` sí lo es y
+ * por eso viaja con la frase. Emparejarlas aquí es lo que impide que una
+ * traducción reordene las frases y deje cada texto debajo de otra pantalla.
+ */
+/**
+ * Las tres capturas, PRE-DERIVADAS y fuera de `public/`.
+ *
+ * Eran tres PNG de 572x1244 servidos desde `public/` — 423 KB entre las tres,
+ * y su canal alfa era un 255 constante en todos sus píxeles (medido). Ahora son
+ * WebP a q=90 y entran por `?url`, así que Vite les pone su huella y viajan bajo
+ * `/_astro/`.
+ *
+ * **Eso último es la mitad que no se ve en el peso.** Medido contra producción
+ * el 2026-09-14: todo lo de `public/` sale con `cache-control: public,
+ * max-age=0`, así que Cloud CDN no lo guarda y estos 423 KB se volvían a pedir
+ * al pod en CADA visita. Bajo `/_astro/` salen `immutable` y se quedan en el
+ * borde. Los PNG originales siguen en el árbol, en `src/assets/app/`, y no los
+ * sirve nadie: son la fuente de `scripts/optimize_images.mjs`.
+ */
+const SHOTS = [shotHoy, shotVolarAqui, shotSpot] as const;
+const SHOT_WIDTH = 572;
+const SHOT_HEIGHT = 1244;
+---
+
+<section id="app" class="border-border border-t">
+  <div class="container section-padding">
+    <p class="text-meta text-muted-foreground">{copy.kicker}</p>
+    <h2
+      class="font-display mt-4 max-w-3xl text-4xl leading-[0.95] tracking-tight text-balance md:text-6xl"
+    >
+      {copy.heading}
+    </h2>
+    <p class="text-muted-foreground mt-6 max-w-2xl text-base leading-relaxed md:text-lg">
+      {copy.lead}
+    </p>
+
+    {/* `gap-6` con cada tarjeta con su propio borde, y NO `gap-px` sobre el
+        fondo: son tres piezas fijas hoy, pero el antipatrón de `DESIGN.md` se
+        paga el día que sean cuatro y la última fila se pinte de gris. */}
+    <div class="mt-12 grid gap-6 md:grid-cols-3">
+      {
+        copy.claims.map((claim, i) => (
+          <article class="border-border bg-card flex flex-col rounded-lg border p-6">
+            <img
+              src={SHOTS[i]}
+              alt={claim.imageAlt}
+              width={SHOT_WIDTH}
+              height={SHOT_HEIGHT}
+              loading="lazy"
+              decoding="async"
+              class="border-border mx-auto w-full max-w-[220px] rounded-lg border"
+            />
+            <h3 class="font-display mt-6 text-xl tracking-tight md:text-2xl">{claim.title}</h3>
+            <p class="text-muted-foreground mt-3 text-sm leading-relaxed">{claim.text}</p>
+          </article>
+        ))
+      }
+    </div>
+
+    {
+      app.state === 'beta' ? (
+        <div class="border-border mt-10 rounded-lg border p-6 md:p-8">
+          <p class="text-meta text-muted-foreground">{copy.betaTitle}</p>
+          <p class="mt-3 max-w-[70ch] text-base leading-relaxed">{copy.betaBody}</p>
+          <p class="text-muted-foreground mt-4 max-w-[70ch] text-sm leading-relaxed">
+            {copy.linkedBefore}{' '}
+            <a href={pathIn(locale, '/login')} class="text-foreground underline underline-offset-4">
+              {copy.linkedLinkLabel}
+            </a>{' '}
+            {copy.linkedMiddle}{' '}
+            {/* La flecha es MARCA GRÁFICA y queda fuera del árbol de
+                accesibilidad: dentro del rótulo, un lector de pantalla la
+                deletrea (`DESIGN.md`). */}
+            <span class="text-foreground font-mono">
+              {copy.settingsSection}
+              <span aria-hidden="true"> → </span>
+              {copy.settingsItem}
+            </span>
+            {copy.linkedAfter}
+          </p>
+          <div class="mt-6 flex flex-wrap items-center gap-3">
+            {app.testFlight && (
+              <MeridianAction href={app.testFlight}>{copy.testFlightCta}</MeridianAction>
+            )}
+            <MeridianAction href={pathIn(locale, '/lista-de-espera')} variant="secondary">
+              {copy.waitlistCta}
+            </MeridianAction>
+          </div>
+        </div>
+      ) : (
+        <div class="mt-10">
+          <p class="text-meta text-muted-foreground">{copy.storesTitle}</p>
+          <p class="mt-3 max-w-[70ch] text-base leading-relaxed">{copy.storesBody}</p>
+          {/* Las insignias se pintan A SU TAMAÑO y sin una sola clase de color:
+              son obra de Apple y de Google, no se recolorean ni se redibujan, y
+              su suelo —40 px de alto la de Apple, 60 px de ancho la de Google—
+              es el `width`/`height` que declara `lib/apps.ts`. */}
+          <div class="mt-6 flex flex-wrap items-center gap-4">
+            {app.badges.map((badge) => (
+              <a href={badge.href} class="inline-flex">
+                <img
+                  src={badge.src}
+                  alt={badge.alt}
+                  width={badge.width}
+                  height={badge.height}
+                  loading="lazy"
+                  decoding="async"
+                />
+              </a>
+            ))}
+          </div>
+        </div>
+      )
+    }
+  </div>
+</section>

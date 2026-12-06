@@ -1,0 +1,1694 @@
+[
+ {
+  "reason": "live.traffic.approaching",
+  "facts": {
+   "distance_km": 3.0,
+   "sector": "n",
+   "altitude_ft": 1480,
+   "altitude_kind": "pressure",
+   "closing": true,
+   "category": "A1",
+   "count": 1
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "critical",
+  "phrase": "Atención, tráfico. Hay una avioneta a 3 kilómetros al norte, a 1.500 pies, acercándose."
+ },
+ {
+  "reason": "live.traffic.approaching",
+  "facts": {
+   "distance_km": 3.0,
+   "sector": "n",
+   "altitude_ft": 1480,
+   "altitude_kind": "pressure",
+   "closing": true,
+   "category": "A1",
+   "count": 1
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "critical",
+  "phrase": "Tráfico, tráfico. Norte, tres kilómetros, uno mil quinientos pies, convergente."
+ },
+ {
+  "reason": "live.traffic.approaching",
+  "facts": {
+   "distance_km": 3.0,
+   "sector": "n",
+   "altitude_ft": 1480,
+   "altitude_kind": "pressure",
+   "closing": true,
+   "category": "A1",
+   "count": 1
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "critical",
+  "phrase": "Traffic alert. There is a light aircraft 3 kilometres to the north, at 1,500 feet, closing."
+ },
+ {
+  "reason": "live.traffic.approaching",
+  "facts": {
+   "distance_km": 3.0,
+   "sector": "n",
+   "altitude_ft": 1480,
+   "altitude_kind": "pressure",
+   "closing": true,
+   "category": "A1",
+   "count": 1
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "critical",
+  "phrase": "Traffic, traffic. North, three kilometres, one thousand five hundred feet, converging."
+ },
+ {
+  "reason": "live.traffic.approaching",
+  "facts": {
+   "distance_km": 1.85,
+   "bearing_deg": 137,
+   "altitude_ft": 11500,
+   "closing": true,
+   "category": "A7",
+   "count": 2
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "critical",
+  "phrase": "Atención, tráfico. Hay un helicóptero a 1,9 kilómetros al sureste, a 11.500 pies, acercándose. Hay 2 en total."
+ },
+ {
+  "reason": "live.traffic.approaching",
+  "facts": {
+   "distance_km": 1.85,
+   "bearing_deg": 137,
+   "altitude_ft": 11500,
+   "closing": true,
+   "category": "A7",
+   "count": 2
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "critical",
+  "phrase": "Tráfico, tráfico. Sureste, uno decimal nueve kilómetros, uno uno mil quinientos pies, convergente. Contactos, dos."
+ },
+ {
+  "reason": "live.traffic.approaching",
+  "facts": {
+   "distance_km": 1.85,
+   "bearing_deg": 137,
+   "altitude_ft": 11500,
+   "closing": true,
+   "category": "A7",
+   "count": 2
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "critical",
+  "phrase": "Traffic alert. There is a helicopter 1.9 kilometres to the south-east, at 11,500 feet, closing. 2 in total."
+ },
+ {
+  "reason": "live.traffic.approaching",
+  "facts": {
+   "distance_km": 1.85,
+   "bearing_deg": 137,
+   "altitude_ft": 11500,
+   "closing": true,
+   "category": "A7",
+   "count": 2
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "critical",
+  "phrase": "Traffic, traffic. South-east, one decimal niner kilometres, one one thousand five hundred feet, converging. Contacts, two."
+ },
+ {
+  "reason": "live.traffic.track_unknown",
+  "facts": {
+   "distance_km": 2.5,
+   "bearing_deg": 200,
+   "altitude_ft": null,
+   "closing": null,
+   "count": 3
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "critical",
+  "phrase": "Atención, tráfico. Hay una aeronave a 2,5 kilómetros al sur, altitud desconocida, rumbo desconocido. Hay 3 en total."
+ },
+ {
+  "reason": "live.traffic.track_unknown",
+  "facts": {
+   "distance_km": 2.5,
+   "bearing_deg": 200,
+   "altitude_ft": null,
+   "closing": null,
+   "count": 3
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "critical",
+  "phrase": "Tráfico, tráfico. Sur, dos decimal cinco kilómetros, altitud desconocida, rumbo desconocido. Contactos, tres."
+ },
+ {
+  "reason": "live.traffic.track_unknown",
+  "facts": {
+   "distance_km": 2.5,
+   "bearing_deg": 200,
+   "altitude_ft": null,
+   "closing": null,
+   "count": 3
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "critical",
+  "phrase": "Traffic alert. There is an aircraft 2.5 kilometres to the south, altitude unknown, track unknown. 3 in total."
+ },
+ {
+  "reason": "live.traffic.track_unknown",
+  "facts": {
+   "distance_km": 2.5,
+   "bearing_deg": 200,
+   "altitude_ft": null,
+   "closing": null,
+   "count": 3
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "critical",
+  "phrase": "Traffic, traffic. South, two decimal five kilometres, altitude unknown, track unknown. Contacts, three."
+ },
+ {
+  "reason": "live.traffic.approaching",
+  "facts": {
+   "distance_km": 4.0,
+   "sector": "nw",
+   "category": "B1"
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "critical",
+  "phrase": "Atención, tráfico. Hay un planeador a 4 kilómetros al noroeste, altitud desconocida, rumbo desconocido."
+ },
+ {
+  "reason": "live.traffic.approaching",
+  "facts": {
+   "distance_km": 4.0,
+   "sector": "nw",
+   "category": "B1"
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "critical",
+  "phrase": "Tráfico, tráfico. Noroeste, cuatro kilómetros, altitud desconocida, rumbo desconocido."
+ },
+ {
+  "reason": "live.traffic.approaching",
+  "facts": {
+   "distance_km": 4.0,
+   "sector": "nw",
+   "category": "B1"
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "critical",
+  "phrase": "Traffic alert. There is a glider 4 kilometres to the north-west, altitude unknown, track unknown."
+ },
+ {
+  "reason": "live.traffic.approaching",
+  "facts": {
+   "distance_km": 4.0,
+   "sector": "nw",
+   "category": "B1"
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "critical",
+  "phrase": "Traffic, traffic. North-west, four kilometres, altitude unknown, track unknown."
+ },
+ {
+  "reason": "live.wind.now",
+  "facts": {
+   "factor": "GUSTS",
+   "measured_ms": 12.4,
+   "limit_ms": 10,
+   "own_limit": true
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "critical",
+  "phrase": "Atención, viento. Viento previsto ahora: rachas de 12,4 metros por segundo, por encima del límite de 10 de tu aeronave."
+ },
+ {
+  "reason": "live.wind.now",
+  "facts": {
+   "factor": "GUSTS",
+   "measured_ms": 12.4,
+   "limit_ms": 10,
+   "own_limit": true
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "critical",
+  "phrase": "Viento, viento. Viento previsto, rachas uno dos decimal cuatro metros por segundo, límite propio uno cero."
+ },
+ {
+  "reason": "live.wind.now",
+  "facts": {
+   "factor": "GUSTS",
+   "measured_ms": 12.4,
+   "limit_ms": 10,
+   "own_limit": true
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "critical",
+  "phrase": "Wind alert. Forecast wind now: gusts of 12.4 metres per second, above your aircraft's limit of 10."
+ },
+ {
+  "reason": "live.wind.now",
+  "facts": {
+   "factor": "GUSTS",
+   "measured_ms": 12.4,
+   "limit_ms": 10,
+   "own_limit": true
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "critical",
+  "phrase": "Wind, wind. Forecast wind, gusts one two decimal four metres per second, own limit one zero."
+ },
+ {
+  "reason": "live.wind.now",
+  "facts": {
+   "factor": "WIND",
+   "measured_ms": 9.05,
+   "limit_ms": 8.5,
+   "own_limit": false
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "critical",
+  "phrase": "Atención, viento. Viento previsto ahora: viento de 9,1 metros por segundo, por encima del límite orientativo de 8,5."
+ },
+ {
+  "reason": "live.wind.now",
+  "facts": {
+   "factor": "WIND",
+   "measured_ms": 9.05,
+   "limit_ms": 8.5,
+   "own_limit": false
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "critical",
+  "phrase": "Viento, viento. Viento previsto, medio nueve decimal uno metros por segundo, límite orientativo ocho decimal cinco."
+ },
+ {
+  "reason": "live.wind.now",
+  "facts": {
+   "factor": "WIND",
+   "measured_ms": 9.05,
+   "limit_ms": 8.5,
+   "own_limit": false
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "critical",
+  "phrase": "Wind alert. Forecast wind now: wind of 9.1 metres per second, above the reference limit of 8.5."
+ },
+ {
+  "reason": "live.wind.now",
+  "facts": {
+   "factor": "WIND",
+   "measured_ms": 9.05,
+   "limit_ms": 8.5,
+   "own_limit": false
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "critical",
+  "phrase": "Wind, wind. Forecast wind, mean niner decimal one metres per second, reference limit eight decimal five."
+ },
+ {
+  "reason": "live.wind.next_hour",
+  "facts": {
+   "factor": "WIND_ALOFT",
+   "measured_ms": 15,
+   "limit_ms": 12,
+   "hour": "15:00",
+   "height_m": 120,
+   "aircraft": "Mi dron de casa"
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Precaución. Viento previsto a las 15:00: a 120 metros de altura, viento de 15 metros por segundo, por encima del límite orientativo de 12."
+ },
+ {
+  "reason": "live.wind.next_hour",
+  "facts": {
+   "factor": "WIND_ALOFT",
+   "measured_ms": 15,
+   "limit_ms": 12,
+   "hour": "15:00",
+   "height_m": 120,
+   "aircraft": "Mi dron de casa"
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Precaución. Viento previsto a las uno cinco cero cero, en altura uno cinco metros por segundo, límite orientativo uno dos."
+ },
+ {
+  "reason": "live.wind.next_hour",
+  "facts": {
+   "factor": "WIND_ALOFT",
+   "measured_ms": 15,
+   "limit_ms": 12,
+   "hour": "15:00",
+   "height_m": 120,
+   "aircraft": "Mi dron de casa"
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Caution. Forecast wind at 15:00: at 120 metres, wind of 15 metres per second, above the reference limit of 12."
+ },
+ {
+  "reason": "live.wind.next_hour",
+  "facts": {
+   "factor": "WIND_ALOFT",
+   "measured_ms": 15,
+   "limit_ms": 12,
+   "hour": "15:00",
+   "height_m": 120,
+   "aircraft": "Mi dron de casa"
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Caution. Forecast wind at one five zero zero, aloft one five metres per second, reference limit one two."
+ },
+ {
+  "reason": "live.notam.active",
+  "facts": {
+   "notam_id": "E1234/26",
+   "floor_text": "120M AGL",
+   "schedule_known": false
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Precaución. Nótam E uno dos tres cuatro barra dos seis activo en el punto desde 120 metros sobre el terreno. Consulta su texto. No se pudo leer su horario: se trata como activo."
+ },
+ {
+  "reason": "live.notam.active",
+  "facts": {
+   "notam_id": "E1234/26",
+   "floor_text": "120M AGL",
+   "schedule_known": false
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Precaución. Nótam, Eco uno dos tres cuatro barra dos seis, activo en el punto, desde uno dos cero metros sobre el terreno, horario no legible, activo."
+ },
+ {
+  "reason": "live.notam.active",
+  "facts": {
+   "notam_id": "E1234/26",
+   "floor_text": "120M AGL",
+   "schedule_known": false
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Caution. NO-tam E one two three four stroke two six active at the point from 120 metres above ground. Read its text. Its schedule could not be read: treated as active."
+ },
+ {
+  "reason": "live.notam.active",
+  "facts": {
+   "notam_id": "E1234/26",
+   "floor_text": "120M AGL",
+   "schedule_known": false
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Caution. NO-tam, Echo one two three four stroke two six, active at the point, from one two zero metres above ground, schedule unreadable, active."
+ },
+ {
+  "reason": "live.notam.active",
+  "facts": {
+   "notam_id": "A1/26",
+   "schedule_known": true
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Precaución. Nótam A uno barra dos seis activo en el punto. Consulta su texto."
+ },
+ {
+  "reason": "live.notam.active",
+  "facts": {
+   "notam_id": "A1/26",
+   "schedule_known": true
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Precaución. Nótam, Alfa uno barra dos seis, activo en el punto."
+ },
+ {
+  "reason": "live.notam.active",
+  "facts": {
+   "notam_id": "A1/26",
+   "schedule_known": true
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Caution. NO-tam A one stroke two six active at the point. Read its text."
+ },
+ {
+  "reason": "live.notam.active",
+  "facts": {
+   "notam_id": "A1/26",
+   "schedule_known": true
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Caution. NO-tam, Alfa one stroke two six, active at the point."
+ },
+ {
+  "reason": "live.notam.soon",
+  "facts": {
+   "notam_id": "A0421/26",
+   "minutes": 20,
+   "clock": "16:30",
+   "floor_text": "SFC"
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Precaución. El nótam A cero cuatro dos uno barra dos seis se activa en 20 minutos, a las 16:30 desde la superficie. Consulta su texto."
+ },
+ {
+  "reason": "live.notam.soon",
+  "facts": {
+   "notam_id": "A0421/26",
+   "minutes": 20,
+   "clock": "16:30",
+   "floor_text": "SFC"
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Precaución. Nótam, Alfa cero cuatro dos uno barra dos seis, activo en dos cero minutos, desde superficie."
+ },
+ {
+  "reason": "live.notam.soon",
+  "facts": {
+   "notam_id": "A0421/26",
+   "minutes": 20,
+   "clock": "16:30",
+   "floor_text": "SFC"
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Caution. NO-tam A zero four two one stroke two six becomes active in 20 minutes, at 16:30 from the surface. Read its text."
+ },
+ {
+  "reason": "live.notam.soon",
+  "facts": {
+   "notam_id": "A0421/26",
+   "minutes": 20,
+   "clock": "16:30",
+   "floor_text": "SFC"
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Caution. NO-tam, Alfa zero four two one stroke two six, active in two zero minutes, from surface."
+ },
+ {
+  "reason": "live.notam.soon",
+  "facts": {
+   "notam_id": "B12/26",
+   "minutes": 5,
+   "clock": "09:05",
+   "floor_text": "FL095"
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Precaución. El nótam B uno dos barra dos seis se activa en 5 minutos, a las 09:05 desde nivel de vuelo cero nueve cinco. Consulta su texto."
+ },
+ {
+  "reason": "live.notam.soon",
+  "facts": {
+   "notam_id": "B12/26",
+   "minutes": 5,
+   "clock": "09:05",
+   "floor_text": "FL095"
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Precaución. Nótam, Bravo uno dos barra dos seis, activo en cinco minutos, desde nivel de vuelo cero nueve cinco."
+ },
+ {
+  "reason": "live.notam.soon",
+  "facts": {
+   "notam_id": "B12/26",
+   "minutes": 5,
+   "clock": "09:05",
+   "floor_text": "FL095"
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Caution. NO-tam B one two stroke two six becomes active in 5 minutes, at 09:05 from flight level zero niner five. Read its text."
+ },
+ {
+  "reason": "live.notam.soon",
+  "facts": {
+   "notam_id": "B12/26",
+   "minutes": 5,
+   "clock": "09:05",
+   "floor_text": "FL095"
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Caution. NO-tam, Bravo one two stroke two six, active in five minutes, from flight level zero niner five."
+ },
+ {
+  "reason": "live.notam.active",
+  "facts": {
+   "notam_id": "C77/26",
+   "floor_text": "1000FT AMSL"
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Precaución. Nótam C siete siete barra dos seis activo en el punto desde 1.000 pies sobre el nivel del mar. Consulta su texto."
+ },
+ {
+  "reason": "live.notam.active",
+  "facts": {
+   "notam_id": "C77/26",
+   "floor_text": "1000FT AMSL"
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Precaución. Nótam, Charlie siete siete barra dos seis, activo en el punto, desde uno cero cero cero pies sobre el nivel del mar."
+ },
+ {
+  "reason": "live.notam.active",
+  "facts": {
+   "notam_id": "C77/26",
+   "floor_text": "1000FT AMSL"
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Caution. NO-tam C seven seven stroke two six active at the point from 1,000 feet above mean sea level. Read its text."
+ },
+ {
+  "reason": "live.notam.active",
+  "facts": {
+   "notam_id": "C77/26",
+   "floor_text": "1000FT AMSL"
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Caution. NO-tam, Charlie seven seven stroke two six, active at the point, from one zero zero zero feet above mean sea level."
+ },
+ {
+  "reason": "live.light.sunset",
+  "facts": {
+   "minutes": 30,
+   "clock": "19:52"
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "info",
+  "phrase": "Información. Puesta de sol en 30 minutos, a las 19:52."
+ },
+ {
+  "reason": "live.light.sunset",
+  "facts": {
+   "minutes": 30,
+   "clock": "19:52"
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "info",
+  "phrase": "Información. Puesta de sol en tres cero minutos."
+ },
+ {
+  "reason": "live.light.sunset",
+  "facts": {
+   "minutes": 30,
+   "clock": "19:52"
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "info",
+  "phrase": "Advisory. Sunset in 30 minutes, at 19:52."
+ },
+ {
+  "reason": "live.light.sunset",
+  "facts": {
+   "minutes": 30,
+   "clock": "19:52"
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "info",
+  "phrase": "Advisory. Sunset in three zero minutes."
+ },
+ {
+  "reason": "live.light.sunset",
+  "facts": {
+   "minutes": 9,
+   "threshold_min": 10,
+   "clock": "19:52"
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Precaución. Puesta de sol en 9 minutos, a las 19:52."
+ },
+ {
+  "reason": "live.light.sunset",
+  "facts": {
+   "minutes": 9,
+   "threshold_min": 10,
+   "clock": "19:52"
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Precaución. Puesta de sol en nueve minutos."
+ },
+ {
+  "reason": "live.light.sunset",
+  "facts": {
+   "minutes": 9,
+   "threshold_min": 10,
+   "clock": "19:52"
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Caution. Sunset in 9 minutes, at 19:52."
+ },
+ {
+  "reason": "live.light.sunset",
+  "facts": {
+   "minutes": 9,
+   "threshold_min": 10,
+   "clock": "19:52"
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Caution. Sunset in niner minutes."
+ },
+ {
+  "reason": "live.light.civil_dusk",
+  "facts": {
+   "minutes": 10,
+   "clock": "20:20"
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Precaución. Fin del crepúsculo civil en 10 minutos, a las 20:20."
+ },
+ {
+  "reason": "live.light.civil_dusk",
+  "facts": {
+   "minutes": 10,
+   "clock": "20:20"
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Precaución. Fin del crepúsculo civil en uno cero minutos."
+ },
+ {
+  "reason": "live.light.civil_dusk",
+  "facts": {
+   "minutes": 10,
+   "clock": "20:20"
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Caution. End of civil twilight in 10 minutes, at 20:20."
+ },
+ {
+  "reason": "live.light.civil_dusk",
+  "facts": {
+   "minutes": 10,
+   "clock": "20:20"
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Caution. End of civil twilight in one zero minutes."
+ },
+ {
+  "reason": "live.light.civil_dusk",
+  "facts": {
+   "minutes": 28,
+   "threshold_min": 30,
+   "clock": "20:20"
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "info",
+  "phrase": "Información. Fin del crepúsculo civil en 28 minutos, a las 20:20."
+ },
+ {
+  "reason": "live.light.civil_dusk",
+  "facts": {
+   "minutes": 28,
+   "threshold_min": 30,
+   "clock": "20:20"
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "info",
+  "phrase": "Información. Fin del crepúsculo civil en dos ocho minutos."
+ },
+ {
+  "reason": "live.light.civil_dusk",
+  "facts": {
+   "minutes": 28,
+   "threshold_min": 30,
+   "clock": "20:20"
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "info",
+  "phrase": "Advisory. End of civil twilight in 28 minutes, at 20:20."
+ },
+ {
+  "reason": "live.light.civil_dusk",
+  "facts": {
+   "minutes": 28,
+   "threshold_min": 30,
+   "clock": "20:20"
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "info",
+  "phrase": "Advisory. End of civil twilight in two eight minutes."
+ },
+ {
+  "reason": "live.kp.storm",
+  "facts": {
+   "kp": 6.33,
+   "scale": "G2"
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Precaución. Tormenta geomagnética G2, índice ka pe 6,3. Puede degradar el ge ene ese ese."
+ },
+ {
+  "reason": "live.kp.storm",
+  "facts": {
+   "kp": 6.33,
+   "scale": "G2"
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Precaución. Actividad geomagnética, Golf dos, ka pe seis decimal tres."
+ },
+ {
+  "reason": "live.kp.storm",
+  "facts": {
+   "kp": 6.33,
+   "scale": "G2"
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Caution. Geomagnetic storm G2, K-P index 6.3. It may degrade GNSS."
+ },
+ {
+  "reason": "live.kp.storm",
+  "facts": {
+   "kp": 6.33,
+   "scale": "G2"
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Caution. Geomagnetic activity, Golf two, K-P six decimal three."
+ },
+ {
+  "reason": "live.data.stale",
+  "facts": {
+   "source": "weather",
+   "age_s": 1500
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "info",
+  "phrase": "Información. Los datos de meteorología tienen 25 minutos."
+ },
+ {
+  "reason": "live.data.stale",
+  "facts": {
+   "source": "weather",
+   "age_s": 1500
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "info",
+  "phrase": "Información. Datos, meteorología, antigüedad dos cinco minutos."
+ },
+ {
+  "reason": "live.data.stale",
+  "facts": {
+   "source": "weather",
+   "age_s": 1500
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "info",
+  "phrase": "Advisory. The weather data is 25 minutes old."
+ },
+ {
+  "reason": "live.data.stale",
+  "facts": {
+   "source": "weather",
+   "age_s": 1500
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "info",
+  "phrase": "Advisory. Data, weather, age two five minutes."
+ },
+ {
+  "reason": "live.data.stale",
+  "facts": {
+   "source": "traffic",
+   "age_s": 75
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "info",
+  "phrase": "Información. Los datos de tráfico tienen 75 segundos."
+ },
+ {
+  "reason": "live.data.stale",
+  "facts": {
+   "source": "traffic",
+   "age_s": 75
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "info",
+  "phrase": "Información. Datos, tráfico, antigüedad siete cinco segundos."
+ },
+ {
+  "reason": "live.data.stale",
+  "facts": {
+   "source": "traffic",
+   "age_s": 75
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "info",
+  "phrase": "Advisory. The traffic data is 75 seconds old."
+ },
+ {
+  "reason": "live.data.stale",
+  "facts": {
+   "source": "traffic",
+   "age_s": 75
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "info",
+  "phrase": "Advisory. Data, traffic, age seven five seconds."
+ },
+ {
+  "reason": "live.data.stale",
+  "facts": {
+   "source": "kp",
+   "age_s": 21600
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "info",
+  "phrase": "Información. Los datos de actividad geomagnética tienen 6 horas."
+ },
+ {
+  "reason": "live.data.stale",
+  "facts": {
+   "source": "kp",
+   "age_s": 21600
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "info",
+  "phrase": "Información. Datos, actividad geomagnética, antigüedad seis horas."
+ },
+ {
+  "reason": "live.data.stale",
+  "facts": {
+   "source": "kp",
+   "age_s": 21600
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "info",
+  "phrase": "Advisory. The geomagnetic data is 6 hours old."
+ },
+ {
+  "reason": "live.data.stale",
+  "facts": {
+   "source": "kp",
+   "age_s": 21600
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "info",
+  "phrase": "Advisory. Data, geomagnetic, age six hours."
+ },
+ {
+  "reason": "live.data.unavailable",
+  "facts": {
+   "source": "notam"
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "data",
+  "phrase": "Aviso del sistema. Sin datos de nótam."
+ },
+ {
+  "reason": "live.data.unavailable",
+  "facts": {
+   "source": "notam"
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "data",
+  "phrase": "Sistema. Datos, nótam, no disponibles."
+ },
+ {
+  "reason": "live.data.unavailable",
+  "facts": {
+   "source": "notam"
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "data",
+  "phrase": "System alert. No NO-tam data."
+ },
+ {
+  "reason": "live.data.unavailable",
+  "facts": {
+   "source": "notam"
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "data",
+  "phrase": "System. Data, NO-tam, unavailable."
+ },
+ {
+  "reason": "live.data.connection_lost",
+  "facts": {},
+  "locale": "es",
+  "style": "natural",
+  "intent": "data",
+  "phrase": "Aviso del sistema. Sin conexión con Aerset. Los avisos pueden no estar al día."
+ },
+ {
+  "reason": "live.data.connection_lost",
+  "facts": {},
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "data",
+  "phrase": "Sistema. Enlace con Aerset perdido."
+ },
+ {
+  "reason": "live.data.connection_lost",
+  "facts": {},
+  "locale": "en",
+  "style": "natural",
+  "intent": "data",
+  "phrase": "System alert. No connection to Aerset. The alerts may not be current."
+ },
+ {
+  "reason": "live.data.connection_lost",
+  "facts": {},
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "data",
+  "phrase": "System. Link with Aerset lost."
+ },
+ {
+  "reason": "live.report.periodic",
+  "facts": {
+   "light_event": "sunset",
+   "light_minutes": 109,
+   "wind_ms": 6,
+   "gusts_ms": 9.2,
+   "limit_ms": 10,
+   "traffic_count": 0,
+   "frequency_mhz": 118.705
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "report",
+  "phrase": "Parte. Quedan 1 hora y 49 minutos hasta la puesta de sol. Viento previsto 6 metros por segundo, rachas 9,2, límite 10. No vemos tráfico que emita su posición; no todo el tráfico la emite. Frecuencia más cercana: 118,705."
+ },
+ {
+  "reason": "live.report.periodic",
+  "facts": {
+   "light_event": "sunset",
+   "light_minutes": 109,
+   "wind_ms": 6,
+   "gusts_ms": 9.2,
+   "limit_ms": 10,
+   "traffic_count": 0,
+   "frequency_mhz": 118.705
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "report",
+  "phrase": "Parte. Luz, uno cero nueve minutos. Viento seis, rachas nueve decimal dos, límite uno cero. Tráfico que emita posición, ninguno; no todo el tráfico la emite. Frecuencia, uno uno ocho decimal siete cero cinco."
+ },
+ {
+  "reason": "live.report.periodic",
+  "facts": {
+   "light_event": "sunset",
+   "light_minutes": 109,
+   "wind_ms": 6,
+   "gusts_ms": 9.2,
+   "limit_ms": 10,
+   "traffic_count": 0,
+   "frequency_mhz": 118.705
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "report",
+  "phrase": "Report. 1 hour and 49 minutes left until sunset. Forecast wind 6 metres per second, gusts 9.2, limit 10. We see no traffic broadcasting its position; not all traffic broadcasts it. Nearest frequency: 118.705."
+ },
+ {
+  "reason": "live.report.periodic",
+  "facts": {
+   "light_event": "sunset",
+   "light_minutes": 109,
+   "wind_ms": 6,
+   "gusts_ms": 9.2,
+   "limit_ms": 10,
+   "traffic_count": 0,
+   "frequency_mhz": 118.705
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "report",
+  "phrase": "Report. Light, one zero niner minutes. Wind six, gusts niner decimal two, limit one zero. Traffic broadcasting its position, none; not all traffic broadcasts it. Frequency, one one eight decimal seven zero five."
+ },
+ {
+  "reason": "live.report.periodic",
+  "facts": {
+   "clock": "17:45",
+   "light_event": "civil_dusk",
+   "light_minutes": 12,
+   "wind_ms": 3.5,
+   "traffic_count": 2,
+   "nearest_km": 4.6,
+   "sector": "ne",
+   "altitude_ft": 2790
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "report",
+  "phrase": "Parte de las 17:45. Quedan 12 minutos hasta el fin del crepúsculo civil. Viento previsto 3,5 metros por segundo. Tráfico visible: 2 aeronaves; la más cercana, a 4,6 kilómetros al noreste, a 2.800 pies."
+ },
+ {
+  "reason": "live.report.periodic",
+  "facts": {
+   "clock": "17:45",
+   "light_event": "civil_dusk",
+   "light_minutes": 12,
+   "wind_ms": 3.5,
+   "traffic_count": 2,
+   "nearest_km": 4.6,
+   "sector": "ne",
+   "altitude_ft": 2790
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "report",
+  "phrase": "Parte, uno siete cuatro cinco. Luz, uno dos minutos. Viento tres decimal cinco. Tráfico, dos, el más próximo cuatro decimal seis kilómetros, noreste, dos mil ochocientos pies."
+ },
+ {
+  "reason": "live.report.periodic",
+  "facts": {
+   "clock": "17:45",
+   "light_event": "civil_dusk",
+   "light_minutes": 12,
+   "wind_ms": 3.5,
+   "traffic_count": 2,
+   "nearest_km": 4.6,
+   "sector": "ne",
+   "altitude_ft": 2790
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "report",
+  "phrase": "Report, 17:45. 12 minutes left until the end of civil twilight. Forecast wind 3.5 metres per second. Visible traffic: 2 aircraft; the nearest, 4.6 kilometres to the north-east, at 2,800 feet."
+ },
+ {
+  "reason": "live.report.periodic",
+  "facts": {
+   "clock": "17:45",
+   "light_event": "civil_dusk",
+   "light_minutes": 12,
+   "wind_ms": 3.5,
+   "traffic_count": 2,
+   "nearest_km": 4.6,
+   "sector": "ne",
+   "altitude_ft": 2790
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "report",
+  "phrase": "Report, one seven four five. Light, one two minutes. Wind three decimal five. Traffic, two, nearest four decimal six kilometres, north-east, two thousand eight hundred feet."
+ },
+ {
+  "reason": "live.report.periodic",
+  "facts": {
+   "light_event": "dark",
+   "traffic_count": 1,
+   "nearest_km": 4.0,
+   "category": "B4"
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "report",
+  "phrase": "Parte. Ya ha terminado el crepúsculo civil. Tráfico visible: un ultraligero a 4 kilómetros."
+ },
+ {
+  "reason": "live.report.periodic",
+  "facts": {
+   "light_event": "dark",
+   "traffic_count": 1,
+   "nearest_km": 4.0,
+   "category": "B4"
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "report",
+  "phrase": "Parte. Ya ha terminado el crepúsculo civil. Tráfico, uno, el más próximo cuatro kilómetros."
+ },
+ {
+  "reason": "live.report.periodic",
+  "facts": {
+   "light_event": "dark",
+   "traffic_count": 1,
+   "nearest_km": 4.0,
+   "category": "B4"
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "report",
+  "phrase": "Report. Civil twilight has already ended. Visible traffic: an ultralight at 4 kilometres."
+ },
+ {
+  "reason": "live.report.periodic",
+  "facts": {
+   "light_event": "dark",
+   "traffic_count": 1,
+   "nearest_km": 4.0,
+   "category": "B4"
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "report",
+  "phrase": "Report. Civil twilight has already ended. Traffic, one, nearest four kilometres."
+ },
+ {
+  "reason": "live.report.periodic",
+  "facts": {
+   "traffic_count": null
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "report",
+  "phrase": "Parte. Sin datos de tráfico."
+ },
+ {
+  "reason": "live.report.periodic",
+  "facts": {
+   "traffic_count": null
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "report",
+  "phrase": "Parte. Tráfico, sin datos."
+ },
+ {
+  "reason": "live.report.periodic",
+  "facts": {
+   "traffic_count": null
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "report",
+  "phrase": "Report. No traffic data."
+ },
+ {
+  "reason": "live.report.periodic",
+  "facts": {
+   "traffic_count": null
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "report",
+  "phrase": "Report. Traffic, no data."
+ },
+ {
+  "reason": "crew.stop",
+  "facts": {
+   "crew_role": "observer"
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "critical",
+  "phrase": "Aviso de la tripulación. El observador pide parar."
+ },
+ {
+  "reason": "crew.stop",
+  "facts": {
+   "crew_role": "observer"
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "critical",
+  "phrase": "Tripulación. Observador: alto."
+ },
+ {
+  "reason": "crew.stop",
+  "facts": {
+   "crew_role": "observer"
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "critical",
+  "phrase": "Crew call. The observer asks to stop."
+ },
+ {
+  "reason": "crew.stop",
+  "facts": {
+   "crew_role": "observer"
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "critical",
+  "phrase": "Crew. Observer: stop."
+ },
+ {
+  "reason": "crew.land",
+  "facts": {
+   "crew_role": "pilot"
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "critical",
+  "phrase": "Aviso de la tripulación. El piloto pide aterrizar ya."
+ },
+ {
+  "reason": "crew.land",
+  "facts": {
+   "crew_role": "pilot"
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "critical",
+  "phrase": "Tripulación. Piloto: aterrice ya."
+ },
+ {
+  "reason": "crew.land",
+  "facts": {
+   "crew_role": "pilot"
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "critical",
+  "phrase": "Crew call. The pilot asks to land now."
+ },
+ {
+  "reason": "crew.land",
+  "facts": {
+   "crew_role": "pilot"
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "critical",
+  "phrase": "Crew. Pilot: land now."
+ },
+ {
+  "reason": "crew.hold",
+  "facts": {
+   "crew_role": "crew"
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Aviso de la tripulación. Alguien de la tripulación pide esperar."
+ },
+ {
+  "reason": "crew.hold",
+  "facts": {
+   "crew_role": "crew"
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Tripulación. Tripulación: mantenga."
+ },
+ {
+  "reason": "crew.hold",
+  "facts": {
+   "crew_role": "crew"
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Crew call. Someone in the crew asks to hold."
+ },
+ {
+  "reason": "crew.hold",
+  "facts": {
+   "crew_role": "crew"
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Crew. Crew: hold."
+ },
+ {
+  "reason": "crew.traffic",
+  "facts": {
+   "crew_role": "observer",
+   "sector": "ne"
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "critical",
+  "phrase": "Aviso de la tripulación. El observador avisa de tráfico al noreste."
+ },
+ {
+  "reason": "crew.traffic",
+  "facts": {
+   "crew_role": "observer",
+   "sector": "ne"
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "critical",
+  "phrase": "Tripulación. Observador: tráfico, noreste."
+ },
+ {
+  "reason": "crew.traffic",
+  "facts": {
+   "crew_role": "observer",
+   "sector": "ne"
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "critical",
+  "phrase": "Crew call. The observer reports traffic to the north-east."
+ },
+ {
+  "reason": "crew.traffic",
+  "facts": {
+   "crew_role": "observer",
+   "sector": "ne"
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "critical",
+  "phrase": "Crew. Observer: traffic, north-east."
+ },
+ {
+  "reason": "crew.traffic",
+  "facts": {
+   "crew_role": "pilot"
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "critical",
+  "phrase": "Aviso de la tripulación. El piloto avisa de tráfico."
+ },
+ {
+  "reason": "crew.traffic",
+  "facts": {
+   "crew_role": "pilot"
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "critical",
+  "phrase": "Tripulación. Piloto: tráfico."
+ },
+ {
+  "reason": "crew.traffic",
+  "facts": {
+   "crew_role": "pilot"
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "critical",
+  "phrase": "Crew call. The pilot reports traffic."
+ },
+ {
+  "reason": "crew.traffic",
+  "facts": {
+   "crew_role": "pilot"
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "critical",
+  "phrase": "Crew. Pilot: traffic."
+ },
+ {
+  "reason": "crew.people",
+  "facts": {
+   "crew_role": "observer"
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "critical",
+  "phrase": "Aviso de la tripulación. El observador avisa de personas entrando en la zona."
+ },
+ {
+  "reason": "crew.people",
+  "facts": {
+   "crew_role": "observer"
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "critical",
+  "phrase": "Tripulación. Observador: personas en la zona."
+ },
+ {
+  "reason": "crew.people",
+  "facts": {
+   "crew_role": "observer"
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "critical",
+  "phrase": "Crew call. The observer reports people entering the area."
+ },
+ {
+  "reason": "crew.people",
+  "facts": {
+   "crew_role": "observer"
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "critical",
+  "phrase": "Crew. Observer: people in the area."
+ },
+ {
+  "reason": "crew.battery",
+  "facts": {
+   "crew_role": "pilot"
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Aviso de la tripulación. El piloto avisa de batería baja."
+ },
+ {
+  "reason": "crew.battery",
+  "facts": {
+   "crew_role": "pilot"
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Tripulación. Piloto: batería baja."
+ },
+ {
+  "reason": "crew.battery",
+  "facts": {
+   "crew_role": "pilot"
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Crew call. The pilot reports a low battery."
+ },
+ {
+  "reason": "crew.battery",
+  "facts": {
+   "crew_role": "pilot"
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Crew. Pilot: low battery."
+ },
+ {
+  "reason": "crew.stop",
+  "facts": {},
+  "locale": "es",
+  "style": "natural",
+  "intent": "critical",
+  "phrase": "Aviso de la tripulación. Alguien de la tripulación pide parar."
+ },
+ {
+  "reason": "crew.stop",
+  "facts": {},
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "critical",
+  "phrase": "Tripulación. Tripulación: alto."
+ },
+ {
+  "reason": "crew.stop",
+  "facts": {},
+  "locale": "en",
+  "style": "natural",
+  "intent": "critical",
+  "phrase": "Crew call. Someone in the crew asks to stop."
+ },
+ {
+  "reason": "crew.stop",
+  "facts": {},
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "critical",
+  "phrase": "Crew. Crew: stop."
+ },
+ {
+  "reason": "crew.custom",
+  "facts": {
+   "crew_role": "observer",
+   "text": "Cable  bajo\nal SE, NOTAM"
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Aviso de la tripulación. El observador dice: Cable bajo al SE, nótam"
+ },
+ {
+  "reason": "crew.custom",
+  "facts": {
+   "crew_role": "observer",
+   "text": "Cable  bajo\nal SE, NOTAM"
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Tripulación. Observador: Cable bajo al SE, nótam"
+ },
+ {
+  "reason": "crew.custom",
+  "facts": {
+   "crew_role": "observer",
+   "text": "Cable  bajo\nal SE, NOTAM"
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Crew call. The observer says: Cable bajo al SE, NO-tam"
+ },
+ {
+  "reason": "crew.custom",
+  "facts": {
+   "crew_role": "observer",
+   "text": "Cable  bajo\nal SE, NOTAM"
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Crew. Observer: Cable bajo al SE, NO-tam"
+ },
+ {
+  "reason": "crew.custom",
+  "facts": {
+   "crew_role": "nobody",
+   "text": "Corta en dos minutos"
+  },
+  "locale": "es",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Aviso de la tripulación. Alguien de la tripulación dice: Corta en dos minutos"
+ },
+ {
+  "reason": "crew.custom",
+  "facts": {
+   "crew_role": "nobody",
+   "text": "Corta en dos minutos"
+  },
+  "locale": "es",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Tripulación. Tripulación: Corta en dos minutos"
+ },
+ {
+  "reason": "crew.custom",
+  "facts": {
+   "crew_role": "nobody",
+   "text": "Corta en dos minutos"
+  },
+  "locale": "en",
+  "style": "natural",
+  "intent": "caution",
+  "phrase": "Crew call. Someone in the crew says: Corta en dos minutos"
+ },
+ {
+  "reason": "crew.custom",
+  "facts": {
+   "crew_role": "nobody",
+   "text": "Corta en dos minutos"
+  },
+  "locale": "en",
+  "style": "aeronautical",
+  "intent": "caution",
+  "phrase": "Crew. Crew: Corta en dos minutos"
+ }
+]

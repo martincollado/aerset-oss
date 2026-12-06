@@ -1,0 +1,721 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import EmptyState from '@/components/EmptyState.astro';
+import Flash from '@/components/Flash.astro';
+import Kicker from '@/components/Kicker.astro';
+import Notice from '@/components/Notice.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import Tag from '@/components/Tag.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import {
+  ApiError,
+  api,
+  type JobApplication,
+  type JobBoardNotice,
+  type JobPosting,
+  type Location,
+  type Shoot,
+  type Tenant,
+} from '@/lib/api';
+import { formatDate } from '@/lib/dates';
+import {
+  bool,
+  errorMessage,
+  labelIn,
+  num,
+  optionsIn,
+  optStr,
+  SPAIN_REGIONS,
+  str,
+} from '@/lib/forms';
+import { copyFor, jobBoardVocabulary } from '@/lib/i18n/messages';
+import {
+  applicationStateLabel,
+  applicationStateTone,
+  postingStateLabel,
+  postingStateTone,
+  REQUESTABLE_SLOTS,
+  slotLabel,
+} from '@/lib/job-board';
+
+/**
+ * ONE ADVERT AND ITS APPLICATIONS (issue #231, F2), the offering studio's side.
+ *
+ * ## The two acts that cannot be taken back, and how each one is asked
+ *
+ * PUBLISHING freezes the advert: from then on it is not edited, it is closed and
+ * another one is posted, because whoever applied did so against what it said.
+ * ACCEPTING hands over the point, the place, the exact window and both sides'
+ * contact details, and what the other person has already read cannot be
+ * withdrawn. Both are confirmed IN THE ROW, with the confirming button where the
+ * pressed one was NOT — a `confirm()` is walked through with Enter without
+ * reading it, and a button under the cursor gets the second hurried click.
+ *
+ * **The sentence above the accept form is SERVED** (`/aviso-de-aceptacion`) and
+ * never written here: the copy is the domain's, so what the screen says before
+ * and what the decision means afterwards cannot drift apart.
+ *
+ * ## Reading does NOT mark anything as seen
+ *
+ * «Visto» is an act the offerer performs, so it is a `POST` with its own button.
+ * A `GET` that wrote would let a link scanner tell a candidate their application
+ * had been read.
+ *
+ * ## What accepting does NOT do
+ *
+ * It does not assign anybody to the shoot, does not create a `crew_members` row
+ * and does not touch `shoot_crew`. Putting a third party's personal data into
+ * this tenant is an act a person performs with the data in front of them, never
+ * a side effect of a button. The next button, yes; automatic, no.
+ */
+
+const { id } = Astro.params;
+const token = Astro.locals.session.token;
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioJobPosting');
+const board = jobBoardVocabulary(locale);
+let error: string | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const intent = str(fd, 'intent');
+  try {
+    if (intent === 'editar') {
+      await api.patch(
+        `/v1/bolsa/anuncios/${id}`,
+        {
+          source_shoot_id: optStr(fd, 'source_shoot_id'),
+          flight_date: str(fd, 'flight_date'),
+          work_hours: num(fd, 'work_hours', {
+            label: board.facts.workBefore,
+            integer: true,
+            min: 1,
+            locale,
+          }),
+          at_night: bool(fd, 'at_night'),
+          operation_type: optStr(fd, 'operation_type'),
+          max_height_m: num(fd, 'max_height_m', {
+            label: board.facts.height,
+            integer: true,
+            min: 1,
+            locale,
+          }),
+          region: str(fd, 'region'),
+          environment: optStr(fd, 'environment'),
+          required_slots: fd.getAll('required_slots').map(String),
+          operated_by: str(fd, 'operated_by'),
+          description: optStr(fd, 'description'),
+          expires_on: optStr(fd, 'expires_on'),
+        },
+        token,
+      );
+      return Astro.redirect(`/studio/bolsa/anuncios/${id}?ok=saved`);
+    }
+    if (intent === 'publicar') {
+      await api.post(`/v1/bolsa/anuncios/${id}/publicacion`, {}, token);
+      return Astro.redirect(`/studio/bolsa/anuncios/${id}?ok=published`);
+    }
+    if (intent === 'cerrar') {
+      await api.post(`/v1/bolsa/anuncios/${id}/cierre`, {}, token);
+      return Astro.redirect(`/studio/bolsa/anuncios/${id}?ok=updated`);
+    }
+    if (intent === 'vista' || intent === 'rechazo') {
+      await api.post(
+        `/v1/bolsa/postulaciones/${str(fd, 'application')}/${intent === 'vista' ? 'vista' : 'rechazo'}`,
+        {},
+        token,
+      );
+      return Astro.redirect(`/studio/bolsa/anuncios/${id}?ok=updated`);
+    }
+    if (intent === 'aceptar') {
+      // Composed HERE and shown whole before the button: the product does not
+      // decide what is revealed, the offerer does. What the database adds on its
+      // own, inside the definer, is the candidate's own address — which is what
+      // makes it an exchange and not a disclosure.
+      await api.post(
+        `/v1/bolsa/postulaciones/${str(fd, 'application')}/aceptacion`,
+        {
+          lat: num(fd, 'lat', { label: copy.acceptLat, min: -90, max: 90 }),
+          lon: num(fd, 'lon', { label: copy.acceptLon, min: -180, max: 180 }),
+          place_name: optStr(fd, 'place_name'),
+          access_notes: optStr(fd, 'access_notes'),
+          start_time: optStr(fd, 'start_time'),
+          end_time: optStr(fd, 'end_time'),
+          contact_name: optStr(fd, 'contact_name'),
+          contact_email: optStr(fd, 'contact_email'),
+          contact_phone: optStr(fd, 'contact_phone'),
+          note: optStr(fd, 'note'),
+        },
+        token,
+      );
+      return Astro.redirect(`/studio/bolsa/anuncios/${id}?ok=updated`);
+    }
+  } catch (e) {
+    error = errorMessage(e, locale, copy.unexpectedError);
+  }
+}
+
+// From the OWN list, which is the only endpoint that says whether this advert is
+// this studio's AND carries its application count. Not found is a 404 and it is
+// the same answer as «no existe», which is the criterion of #60 and #156.
+const own = await api.get<JobPosting[]>('/v1/bolsa/anuncios', token);
+const posting = own.find((p) => p.id === id);
+if (!posting) return new Response('Not found', { status: 404 });
+
+const showWithdrawn = Astro.url.searchParams.get('retiradas') === '1';
+const [applications, notice, tenant] = await Promise.all([
+  api
+    .get<JobApplication[]>(
+      `/v1/bolsa/anuncios/${id}/postulaciones${showWithdrawn ? '?withdrawn=true' : ''}`,
+      token,
+    )
+    .catch(() => [] as JobApplication[]),
+  api.get<JobBoardNotice>('/v1/bolsa/aviso-de-aceptacion', token).catch(() => null),
+  api.get<Tenant>('/v1/tenant', token),
+]);
+
+/** The shoot this advert was copied from, for prefilling what gets revealed. */
+let source: Shoot | null = null;
+let sourceLocation: Location | null = null;
+const draft = posting.status === 'draft';
+const accepting = Astro.url.searchParams.get('aceptar');
+if ((accepting || draft) && posting.source_shoot_id) {
+  const shoots = await api.get<Shoot[]>('/v1/shoots', token).catch(() => [] as Shoot[]);
+  // The advert keeps only a TRACE of the shoot (`source_shoot_id` has no foreign
+  // key: the advert outlives the shoot on purpose), so a shoot that is gone is a
+  // prefill that does not happen and never an error.
+  source = shoots.find((s) => s.id === posting.source_shoot_id) ?? null;
+  if (source) {
+    sourceLocation = await api
+      .get<Location>(`/v1/locations/${source.location_id}`, token)
+      .catch(() => null);
+  }
+}
+
+const operationTypes = optionsIn('operationTypes', locale);
+const environments = optionsIn('environments', locale);
+const dateOf = (iso: string) => formatDate(iso, 'dayMonthYear', locale);
+const asking = Astro.url.searchParams.get('confirmar');
+const rejecting = Astro.url.searchParams.get('rechazar');
+---
+
+<Studio title={copy.title} section="jobBoard">
+  <PageHeader
+    n="01"
+    kicker={copy.kicker}
+    title={dateOf(posting.flight_date)}
+    section="jobBoard"
+    trail={[
+      { label: copy.back, href: '/studio/bolsa/anuncios' },
+      { label: dateOf(posting.flight_date) },
+    ]}
+    tight
+  >
+    <div slot="acciones" class="flex flex-wrap items-center gap-3">
+      <Tag tone={postingStateTone(posting.status)} label={postingStateLabel(posting.status, locale)} />
+    </div>
+  </PageHeader>
+
+  <Flash locale={locale} />
+
+  {error && <p class="border-destructive text-destructive mt-6 border p-3 font-mono text-sm">{error}</p>}
+
+  <section class="mt-10">
+    <Kicker n="02" label={copy.factsKicker} />
+    <dl class="mt-4 grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div>
+        <dt class="text-meta text-muted-foreground">{board.facts.date}</dt>
+        <dd class="mt-1 font-mono">{dateOf(posting.flight_date)}</dd>
+      </div>
+      <div>
+        <dt class="text-meta text-muted-foreground">{board.facts.region}</dt>
+        <dd class="mt-1">{posting.region}</dd>
+      </div>
+      <div>
+        <dt class="text-meta text-muted-foreground">{board.facts.workBefore.trim()}</dt>
+        <dd class="mt-1 font-mono">
+          {posting.work_hours ? `${posting.work_hours}${board.facts.workAfter}` : '—'}
+        </dd>
+      </div>
+      <div>
+        <dt class="text-meta text-muted-foreground">{board.facts.expires}</dt>
+        <dd class="mt-1 font-mono">{posting.expires_on ? dateOf(posting.expires_on) : '—'}</dd>
+      </div>
+    </dl>
+    {
+      posting.required_slots.length > 0 && (
+        <p class="text-meta-xs text-muted-foreground mt-4">
+          {board.requires}: {posting.required_slots.map((s) => slotLabel(s, locale)).join(' · ')}
+        </p>
+      )
+    }
+  </section>
+
+  {/* Publishing and closing. Both confirmed in the row, and the confirming
+      button never lands where the one just pressed was. */}
+  <section class="mt-10 flex flex-wrap items-center gap-3">
+    {
+      draft &&
+        (asking === 'publicar' ? (
+          <form method="POST" class="flex flex-wrap items-center gap-3">
+            <span class="text-muted-foreground text-sm">{copy.publishAsk}</span>
+            <input type="hidden" name="intent" value="publicar" />
+            <a href={`/studio/bolsa/anuncios/${posting.id}`} class="btn-row">
+              {copy.publishCancel}
+            </a>
+            <button type="submit" class="btn-primary">{copy.publishConfirm}</button>
+          </form>
+        ) : (
+          <a href={`/studio/bolsa/anuncios/${posting.id}?confirmar=publicar`} class="btn-primary">
+            {copy.publish}
+          </a>
+        ))
+    }
+    {
+      (posting.status === 'draft' || posting.status === 'published') &&
+        (asking === 'cerrar' ? (
+          <form method="POST" class="flex flex-wrap items-center gap-3">
+            <span class="text-muted-foreground text-sm">{copy.closeAsk}</span>
+            <input type="hidden" name="intent" value="cerrar" />
+            <a href={`/studio/bolsa/anuncios/${posting.id}`} class="btn-row">
+              {copy.closeCancel}
+            </a>
+            <button type="submit" class="btn-danger">{copy.closeConfirm}</button>
+          </form>
+        ) : (
+          <a
+            href={`/studio/bolsa/anuncios/${posting.id}?confirmar=cerrar`}
+            class="btn-row btn-row-danger"
+          >
+            {copy.close}
+          </a>
+        ))
+    }
+  </section>
+
+  {
+    draft ? (
+      /* Correcting the draft. It exists because without it an advert with a typo
+         was a dead end: the only way out was closing it and starting again — the
+         alley of #211, which is also where the policy for this already was. */
+      <section class="border-border bg-card mt-10 max-w-3xl rounded-lg border p-6">
+        <Kicker n="03" label={copy.editKicker} />
+        <p class="text-muted-foreground mt-3 text-sm">{copy.editLead}</p>
+        <form method="POST" class="mt-5 space-y-5">
+          <input type="hidden" name="intent" value="editar" />
+          {/* The TRACE as stored, not the shoot the list found: the list is
+              asked with `.catch(() => [])` and the shoot may be gone on purpose
+              (the advert outlives it), and either way `source?.id` was empty
+              and correcting a typo wiped the trace (2026-10-02 sweep). */}
+          <input type="hidden" name="source_shoot_id" value={posting.source_shoot_id ?? ''} />
+          {/* No `min` on the two dates of an EDIT: a draft whose date has passed
+              could not be saved at all, and the browser said nothing (DESIGN.md:
+              native validation blocks the whole form). The API answers instead. */}
+          <div class="grid gap-5 md:grid-cols-2">
+            <div>
+              <label for="flight_date">{board.facts.date}</label>
+              <input
+                id="flight_date"
+                name="flight_date"
+                type="date"
+                value={posting.flight_date}
+              />
+            </div>
+            <div>
+              <label for="work_hours">{board.facts.workBefore.trim()}</label>
+              <input
+                id="work_hours"
+                name="work_hours"
+                type="text"
+                inputmode="numeric"
+                value={posting.work_hours ?? ''}
+              />
+            </div>
+          </div>
+          <div class="grid gap-5 md:grid-cols-2">
+            <div>
+              <label for="region">{board.facts.region}</label>
+              <select id="region" name="region">
+                {SPAIN_REGIONS.map((r) => (
+                  <option value={r} selected={r === posting.region}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label for="environment">{board.facts.environment}</label>
+              <select id="environment" name="environment">
+                <option value="">—</option>
+                {environments.map(([value, text]) => (
+                  <option value={value} selected={value === posting.environment}>
+                    {text}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div class="grid gap-5 md:grid-cols-2">
+            <div>
+              <label for="operation_type">{board.facts.operationType}</label>
+              <select id="operation_type" name="operation_type">
+                <option value="">—</option>
+                {operationTypes.map(([value, text]) => (
+                  <option value={value} selected={value === posting.operation_type}>
+                    {text}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label for="max_height_m">{board.facts.height}</label>
+              <input
+                id="max_height_m"
+                name="max_height_m"
+                type="text"
+                inputmode="numeric"
+                value={posting.max_height_m ?? ''}
+              />
+            </div>
+          </div>
+          <label class="check items-start text-sm whitespace-normal">
+            <input type="checkbox" name="at_night" class="mt-0.5" checked={posting.at_night} />
+            <span>{board.facts.night}</span>
+          </label>
+          <fieldset>
+            <legend class="text-meta text-muted-foreground">{board.requires}</legend>
+            <div class="mt-3 grid gap-2 sm:grid-cols-2">
+              {REQUESTABLE_SLOTS.map((slot) => (
+                <label class="check items-start text-sm whitespace-normal">
+                  <input
+                    type="checkbox"
+                    name="required_slots"
+                    value={slot}
+                    class="mt-0.5"
+                    checked={posting.required_slots.includes(slot)}
+                  />
+                  <span>{slotLabel(slot, locale)}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div>
+            <label for="operated_by">{board.facts.operatedBy}</label>
+            <select id="operated_by" name="operated_by">
+              <option value="PRODUCTORA" selected={posting.operated_by === 'PRODUCTORA'}>
+                {board.facts.operatedByCompany}
+              </option>
+              <option value="PILOTO" selected={posting.operated_by === 'PILOTO'}>
+                {board.facts.operatedByPilot}
+              </option>
+            </select>
+          </div>
+          <div>
+            <label for="description">{copy.factsKicker}</label>
+            <textarea id="description" name="description" rows="4" maxlength="4000">
+              {posting.description ?? ''}
+            </textarea>
+          </div>
+          <div>
+            <label for="expires_on">{board.facts.expires}</label>
+            <input
+              id="expires_on"
+              name="expires_on"
+              type="date"
+              value={posting.expires_on ?? ''}
+            />
+          </div>
+          <button type="submit" class="btn-line w-full">{copy.save}</button>
+        </form>
+      </section>
+    ) : (
+      <p class="text-muted-foreground border-border mt-10 max-w-3xl border-l-2 py-1 pl-3 text-sm">
+        {copy.publishedNote}
+      </p>
+    )
+  }
+
+  <section class="mt-12">
+    <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+      <Kicker n="04" label={copy.applicationsKicker} />
+      <a
+        href={`/studio/bolsa/anuncios/${posting.id}${showWithdrawn ? '' : '?retiradas=1'}`}
+        class={studioButtonVariants({ variant: 'row' })}
+      >
+        {showWithdrawn ? copy.hideWithdrawn : copy.showWithdrawn}
+      </a>
+    </div>
+
+    {
+      applications.length === 0 ? (
+        <EmptyState
+          class="mt-6"
+          title={copy.applicationsEmptyTitle}
+          description={copy.applicationsEmptyBody}
+        />
+      ) : (
+        <ul class="mt-6 space-y-4">
+          {applications.map((a) => {
+            const shared = a.profile ?? {};
+            const credentials = shared.credentials ?? [];
+            const reveal = a.revealed ?? {};
+            const revealed = Object.values(reveal).some((v) => v !== null && v !== undefined);
+            return (
+              <li class="border-border bg-card rounded-lg border p-6">
+                <div class="flex flex-wrap items-start justify-between gap-4">
+                  <div class="min-w-0">
+                    <p class="font-display text-lg tracking-tight">
+                      {shared.display_name || (
+                        <span class="text-muted-foreground">{copy.candidateNameMissing}</span>
+                      )}
+                    </p>
+                    <p class="text-muted-foreground mt-1 font-mono text-sm">
+                      {copy.sentOn} {dateOf(a.created_at)}
+                    </p>
+                  </div>
+                  <Tag
+                    tone={applicationStateTone(a.state)}
+                    label={applicationStateLabel(a.state, locale)}
+                  />
+                </div>
+
+                {a.message && (
+                  <p class="text-muted-foreground mt-4 whitespace-pre-line text-sm">{a.message}</p>
+                )}
+
+                {/* What they shared. Each line is the sentence the API composed:
+                    it describes an ARCHIVE and never judges it — «tiene
+                    archivado…», never «cumple» (#223). */}
+                <div class="mt-4">
+                  <p class="text-meta text-muted-foreground">{copy.candidateShares}</p>
+                  {credentials.length === 0 && !shared.declared_hours ? (
+                    <p class="text-muted-foreground mt-1 text-sm">{copy.candidateSharesNothing}</p>
+                  ) : (
+                    <div class="mt-2 space-y-1.5 text-sm">
+                      {credentials.map((c) => (
+                        <p class="text-muted-foreground">{c.sentence}.</p>
+                      ))}
+                      {shared.declared_hours && (
+                        <p class="text-muted-foreground">{shared.declared_hours}</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {a.state === 'accepted' && (
+                  <div class="border-border mt-6 border-t pt-6">
+                    <Kicker label={board.reveal.kicker} />
+                    <p class="text-muted-foreground mt-2 text-sm">{board.reveal.lead}</p>
+                    {a.reveal_purged ? (
+                      <p class="text-muted-foreground mt-3 text-sm">{board.reveal.purged}</p>
+                    ) : !revealed ? (
+                      <p class="text-muted-foreground mt-3 text-sm">{board.reveal.nothing}</p>
+                    ) : (
+                      <dl class="mt-3 space-y-2 text-sm">
+                        {reveal.candidate_email && (
+                          <div>
+                            <dt class="text-meta text-muted-foreground">
+                              {board.reveal.candidateEmail}
+                            </dt>
+                            <dd class="mt-1 font-mono">{reveal.candidate_email}</dd>
+                          </div>
+                        )}
+                        {reveal.lat != null && reveal.lon != null && (
+                          <div>
+                            <dt class="text-meta text-muted-foreground">{board.reveal.point}</dt>
+                            <dd class="mt-1 font-mono">
+                              {reveal.lat}, {reveal.lon}
+                            </dd>
+                          </div>
+                        )}
+                        {reveal.place_name && (
+                          <div>
+                            <dt class="text-meta text-muted-foreground">{board.reveal.place}</dt>
+                            <dd class="mt-1">{reveal.place_name}</dd>
+                          </div>
+                        )}
+                        {(reveal.start_time || reveal.end_time) && (
+                          <div>
+                            <dt class="text-meta text-muted-foreground">{board.reveal.window}</dt>
+                            <dd class="mt-1 font-mono">
+                              {reveal.start_time ?? '—'} – {reveal.end_time ?? '—'}
+                            </dd>
+                          </div>
+                        )}
+                      </dl>
+                    )}
+                  </div>
+                )}
+
+                {/* The three acts. None of them is a `GET`: marking as seen with
+                    one would let a link scanner tell somebody they had been read,
+                    and the other two are irreversible. */}
+                {a.state !== 'withdrawn' && a.state !== 'rejected' && a.state !== 'accepted' && (
+                  <div class="mt-5 flex flex-wrap items-center gap-3">
+                    {a.state === 'sent' && (
+                      <form method="POST">
+                        <input type="hidden" name="intent" value="vista" />
+                        <input type="hidden" name="application" value={a.id} />
+                        <button type="submit" class="btn-row">
+                          {copy.markSeen}
+                        </button>
+                      </form>
+                    )}
+
+                    {rejecting === String(a.id) ? (
+                      <form method="POST" class="flex flex-wrap items-center gap-3">
+                        <span class="text-muted-foreground text-sm">{copy.rejectAsk}</span>
+                        <input type="hidden" name="intent" value="rechazo" />
+                        <input type="hidden" name="application" value={a.id} />
+                        <a href={`/studio/bolsa/anuncios/${posting.id}`} class="btn-row">
+                          {copy.rejectCancel}
+                        </a>
+                        <button type="submit" class="btn-danger">
+                          {copy.rejectConfirm}
+                        </button>
+                      </form>
+                    ) : (
+                      <a
+                        href={`/studio/bolsa/anuncios/${posting.id}?rechazar=${a.id}`}
+                        class="btn-row btn-row-danger"
+                      >
+                        {copy.reject}
+                      </a>
+                    )}
+
+                    {accepting !== String(a.id) && (
+                      <a
+                        href={`/studio/bolsa/anuncios/${posting.id}?aceptar=${a.id}`}
+                        class="btn-primary"
+                      >
+                        {copy.acceptOpen}
+                      </a>
+                    )}
+                  </div>
+                )}
+
+                {accepting === String(a.id) && a.state !== 'accepted' && (
+                  /* ACCEPTING. The whole of what is handed over, shown before the
+                     button, with the domain's own warning above it — served, so
+                     the screen and the decision say the same words. */
+                  <div class="border-border mt-6 border-t pt-6">
+                    <Kicker label={copy.acceptKicker} />
+                    {notice && (
+                      <Notice class="mt-3" tone="warn" title={notice.notice} />
+                    )}
+                    <p class="text-meta-xs text-muted-foreground mt-3">{copy.acceptPrefilled}</p>
+                    <form method="POST" class="mt-4 space-y-4">
+                      <input type="hidden" name="intent" value="aceptar" />
+                      <input type="hidden" name="application" value={a.id} />
+                      <div class="grid gap-4 md:grid-cols-2">
+                        <div>
+                          <label for={`lat-${a.id}`}>{copy.acceptLat}</label>
+                          {/* Coordinates keep the POINT and not the comma: they
+                              are not a quantity to read, they are a code that
+                              gets transcribed. */}
+                          <input
+                            id={`lat-${a.id}`}
+                            name="lat"
+                            type="text"
+                            inputmode="decimal"
+                            class="font-mono"
+                            value={sourceLocation?.lat ?? ''}
+                          />
+                        </div>
+                        <div>
+                          <label for={`lon-${a.id}`}>{copy.acceptLon}</label>
+                          <input
+                            id={`lon-${a.id}`}
+                            name="lon"
+                            type="text"
+                            inputmode="decimal"
+                            class="font-mono"
+                            value={sourceLocation?.lon ?? ''}
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label for={`place-${a.id}`}>{copy.acceptPlace}</label>
+                        <input
+                          id={`place-${a.id}`}
+                          name="place_name"
+                          maxlength="200"
+                          value={sourceLocation?.name ?? source?.location_name ?? ''}
+                        />
+                      </div>
+                      <div class="grid gap-4 md:grid-cols-2">
+                        <div>
+                          <label for={`start-${a.id}`}>{copy.acceptStart}</label>
+                          <input
+                            id={`start-${a.id}`}
+                            name="start_time"
+                            maxlength="8"
+                            value={source?.start_time ?? ''}
+                          />
+                        </div>
+                        <div>
+                          <label for={`end-${a.id}`}>{copy.acceptEnd}</label>
+                          <input
+                            id={`end-${a.id}`}
+                            name="end_time"
+                            maxlength="8"
+                            value={source?.end_time ?? ''}
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label for={`access-${a.id}`}>{copy.acceptAccess}</label>
+                        <textarea
+                          id={`access-${a.id}`}
+                          name="access_notes"
+                          rows="2"
+                          maxlength="2000">{sourceLocation?.notes ?? ''}</textarea>
+                      </div>
+                      <div class="grid gap-4 md:grid-cols-3">
+                        <div>
+                          <label for={`cname-${a.id}`}>{copy.acceptContactName}</label>
+                          <input id={`cname-${a.id}`} name="contact_name" maxlength="200" value={tenant.name} />
+                        </div>
+                        <div>
+                          <label for={`cmail-${a.id}`}>{copy.acceptEmail}</label>
+                          <input
+                            id={`cmail-${a.id}`}
+                            name="contact_email"
+                            maxlength="320"
+                            inputmode="email"
+                            value={tenant.contact_email ?? ''}
+                          />
+                        </div>
+                        <div>
+                          <label for={`cphone-${a.id}`}>{copy.acceptPhone}</label>
+                          <input
+                            id={`cphone-${a.id}`}
+                            name="contact_phone"
+                            maxlength="40"
+                            inputmode="tel"
+                            value={tenant.operator.op_phone ?? ''}
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label for={`note-${a.id}`}>{copy.acceptNote}</label>
+                        <textarea id={`note-${a.id}`} name="note" rows="2" maxlength="2000"></textarea>
+                      </div>
+                      <div class="flex flex-wrap gap-3">
+                        <a href={`/studio/bolsa/anuncios/${posting.id}`} class="btn-row">
+                          {copy.acceptCancel}
+                        </a>
+                        <button type="submit" class="btn-primary">{copy.acceptSubmit}</button>
+                      </div>
+                    </form>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )
+    }
+  </section>
+</Studio>

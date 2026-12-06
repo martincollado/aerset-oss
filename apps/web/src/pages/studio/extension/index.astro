@@ -1,0 +1,36 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * `/studio/extension` — the URL that is already published.
+ *
+ * The screen moved to `/studio/mir`, where it lives next to the data the
+ * extension fills in. This route CANNOT be deleted: it is the one the extension
+ * published on the Chrome Web Store opens (`chrome.tabs.create` in its
+ * `background.js` points at `https://app.aerset.com/studio/extension?conectar=1`
+ * since v1.6.0, and at `https://lowlevel.studio/…` up to v1.5.2), and also the
+ * one that may sit in bookmarks and in links we have already sent.
+ *
+ * **The host is part of the contract.** The page this lands on hands the token
+ * over with `chrome.runtime.sendMessage`, which only reaches the extension from
+ * an origin its manifest lists in `externally_connectable` — and its service
+ * worker then refuses any origin other than its own base URL. So a redirect
+ * from here to ANOTHER host breaks connecting in silence (the fallback «copy
+ * the code» appears). Up to v1.5.2 that is exactly what happened:
+ * `lowlevel.studio` answers every page with a 301 to `aerset.com`. This redirect
+ * stays on the same host on purpose — a relative path.
+ *
+ * **The query travels whole.** Without it `?conectar=1` is lost and the «la
+ * extensión está esperando» notice does not appear — the same silent failure
+ * that already cost a version of the extension, when the middleware sent `next`
+ * with no query and the `redirect_uri` was lost.
+ *
+ * **And with `#extension`.** The MIR data moved to the top on 2026-08-07, which
+ * is right for whoever comes in to fill it in — but it leaves the authorise
+ * button below the fold, and whoever arrives THIS way comes from the extension
+ * and does not come to fill in anything. The anchor puts it where it was.
+ *
+ * 302 and not 301: a permanent redirect already cached in browsers would be
+ * impossible to withdraw if the screen moves again.
+ */
+return Astro.redirect(`/studio/mir${Astro.url.search}#extension`, 302);
+---

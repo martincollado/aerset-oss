@@ -1,0 +1,143 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import MeridianAction from '@/components/MeridianAction.astro';
+import { EXTENSION_URL } from '@/lib/config';
+import { CONTACT_EMAIL } from '@/lib/constants';
+import { isDraftLocale, type Locale } from '@/lib/i18n';
+import { CATALOGUE, copyFor } from '@/lib/i18n/messages';
+
+/**
+ * `/extension`, with its copy taken from the catalogue instead of written in.
+ *
+ * ## What this component is FOR (issue #226)
+ *
+ * It is the destination shape of a migrated page: markup and layout decisions
+ * here, not one sentence. Serving another language is then a new route of four
+ * lines that renders this with another `locale`, and the day a heading moves,
+ * it moves in every language at once — which is the property that a duplicated
+ * `pages/en/…` tree cannot have and is the argument against that option.
+ *
+ * ## The Spanish page is NOT ported yet, and that is deliberate
+ *
+ * `pages/extension/index.astro` still carries its copy inline. Its port is a
+ * delete-and-point, and it is left out because this wave shares a working tree
+ * with four other agents: rewriting a live page to prove a mechanism is a risk
+ * with no reader on the other side. What replaces the proof is a check —
+ * `test_i18n_skeleton.py` crosses every Spanish string of the catalogue against
+ * that page and fails if one of them is not the copy on screen, so the
+ * catalogue cannot become a second truth while the port waits.
+ *
+ * ## The numeral is identity and does not translate
+ *
+ * `// 01` is written here and not in the catalogue. `DESIGN.md` treats the
+ * numeral as part of the system's handwriting, and a translator who receives
+ * it as a string will eventually renumber it.
+ */
+interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+const t = copyFor(locale, 'extension');
+const draftNotice = isDraftLocale(locale) ? CATALOGUE[locale].draftNotice : '';
+
+/**
+ * Two states, and the switch is `EXTENSION_URL` — unchanged from the Spanish
+ * page. A button leading to a 404 would say «this is broken» rather than «this
+ * cannot be installed right now».
+ */
+const published = Boolean(EXTENSION_URL);
+---
+
+<section class="container pt-32 pb-16 md:pt-40">
+  {
+    draftNotice && (
+      /* The banner is INSIDE the flow and above the headline, not a corner
+         ribbon: what it modifies is everything below it. `--warn` is the token
+         for «this applies and does not block» (issue #212). */
+      <p class="border-warn/40 bg-warn/5 text-warn mb-10 rounded-lg border px-4 py-3 text-sm">
+        {draftNotice}
+      </p>
+    )
+  }
+  <p class="text-meta text-muted-foreground">// 01 · {t.kicker}</p>
+  <h1
+    class="font-display mt-4 max-w-[16ch] text-5xl leading-[0.95] tracking-tight text-balance md:text-7xl"
+  >
+    {t.headingLead} <span class="text-chrome">{t.headingAccent}</span>
+  </h1>
+
+  <p class="text-muted-foreground mt-6 max-w-2xl text-base leading-relaxed md:text-lg">
+    {t.lead}
+  </p>
+
+  {/* New tab: the Chrome Web Store is ANOTHER site, and taking the current tab
+      there wipes the navigation of somebody still reading what the extension
+      does. The arrow and the supporting line announce it. */}
+  <div class="mt-10">
+    {
+      published ? (
+        <>
+          <MeridianAction
+            href={EXTENSION_URL}
+            size="lg"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {t.installCta} <span aria-hidden="true">↗</span>
+            <span class="sr-only">{t.newTabNote}</span>
+          </MeridianAction>
+          <p class="text-meta-xs text-muted-foreground mt-3">{t.storeNote}</p>
+        </>
+      ) : (
+        <div class="border-border bg-card max-w-2xl rounded-lg border p-6">
+          <p class="text-meta text-muted-foreground">{t.unavailableTitle}</p>
+          <p class="text-muted-foreground mt-3 max-w-2xl text-sm leading-relaxed">
+            {t.unavailableBody}
+          </p>
+          <MeridianAction
+            href={`mailto:${CONTACT_EMAIL}?subject=${t.mailSubject}`}
+            variant="secondary"
+            class="mt-5"
+          >
+            {t.unavailableCta}
+          </MeridianAction>
+        </div>
+      )
+    }
+  </div>
+
+  <div class="border-border mt-16 grid gap-10 border-t pt-10 md:grid-cols-2">
+    <div>
+      <h2 class="text-meta text-muted-foreground">{t.fillsTitle}</h2>
+      <ul class="text-muted-foreground mt-4 space-y-2 text-sm">
+        {t.fills.map((item) => <li>— {item}</li>)}
+      </ul>
+    </div>
+    <div>
+      <h2 class="text-meta text-muted-foreground">{t.notTitle}</h2>
+      <ul class="text-muted-foreground mt-4 space-y-2 text-sm">
+        {t.not.map((item) => <li>— {item}</li>)}
+      </ul>
+    </div>
+  </div>
+
+  <div class="border-border mt-10 border-t pt-10">
+    <h2 class="text-meta text-muted-foreground">{t.connectTitle}</h2>
+    <p class="text-muted-foreground mt-4 max-w-2xl text-sm leading-relaxed">
+      {t.connectBefore}{' '}
+      <a href="/studio/mir" class="text-foreground underline underline-offset-4"
+        >{t.connectLinkLabel}</a
+      >{' '}{t.connectAfter}
+    </p>
+    <p class="text-muted-foreground mt-4 text-sm">
+      <a href="/extension/privacidad" class="text-foreground underline underline-offset-4"
+        >{t.privacyLink}</a
+      >
+    </p>
+  </div>
+
+  <p class="text-meta-xs text-muted-foreground mt-12 max-w-2xl normal-case">
+    {t.disclaimer}
+  </p>
+</section>

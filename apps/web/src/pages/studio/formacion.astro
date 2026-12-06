@@ -1,0 +1,320 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import EmptyState from '@/components/EmptyState.astro';
+import Kicker from '@/components/Kicker.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import { api, type FlightPilotHours, getPilotHours } from '@/lib/api';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * Formación: third-party courses and qualifications, marked as sponsored.
+ *
+ * ## Why this section exists and is not glued to the verdict
+ *
+ * The permit engine tells you that you need an A2. The natural reaction is
+ * «¿dónde lo saco?», and that question is answered by a third party that pays
+ * us. But putting it NEXT TO the verdict would make it impossible to tell the
+ * advice from the advert, and what the subscription pays for is precisely that
+ * the verdict has no owner. So it lives here, in its own section, reached from
+ * the studio's row of sections, which is the only door it has.
+ *
+ * `SPONSORED_SURFACES` in the domain decides which surfaces admit this;
+ * `formacion` is in and `permisos` is not, with a test that keeps them apart.
+ *
+ * ## This said «y desde el veredicto se enlaza», and that link does not exist (#211)
+ *
+ * It was on no screen. **The sentence is withdrawn rather than papered over**,
+ * which is the discipline of #157 and #195: a note that asserts a mechanism that
+ * does not exist is worse than no note, because it invites leaning on it while
+ * writing the next thing.
+ *
+ * And the link is not built in one go because what was missing was not an
+ * `href`: **no studio screen names a qualification yet when it gives the
+ * verdict**. What Operaciones enumerates are procedures, and the only personal
+ * gap that gets painted —«sin certificado de competencia»— sits in its crew
+ * block. So offering a paid course there is deciding at which point, under which
+ * condition and with which label, and that is a decision with an owner.
+ *
+ * The door stays open with its shape already written in `partners.py`: «se puede
+ * enlazar "ver formación A2" desde un veredicto, pero como zona aparte y
+ * etiquetada, nunca mezclado con el resultado». What cannot stay is a screen
+ * claiming that door has already been crossed.
+ *
+ * ## It is said to be advertising, at the top and on every card
+ *
+ * Not in small print at the foot. Whoever comes in has to know in the first
+ * second what they are looking at; if it has to be hunted for, the label exists
+ * to cover us and not to inform.
+ */
+const session = Astro.locals.session;
+/**
+ * The account's language and this screen's words in it (issue #226, phase 3).
+ *
+ * From the SESSION, resolved once. Never from the address: `/studio` carries no
+ * locale prefix and must not (`test_i18n_routing_boundaries.py`).
+ */
+const copy = copyFor(session.locale, 'studioTraining');
+/**
+ * The logbook's two units, borrowed rather than copied (issue #245).
+ *
+ * «h» and «min» are that screen's vocabulary and they are already in its block, so
+ * a second pair here would be two spellings of the same abbreviation with nothing
+ * keeping them together. Same borrowing `/studio/vuelos` does of `flightImport`,
+ * and for the same reason: a sentence written twice is a sentence corrected once.
+ */
+const units = copyFor(session.locale, 'studioFlights');
+
+interface Placement {
+  id: string;
+  title: string;
+  body: string | null;
+  cta: string;
+  url: string;
+  partner: string;
+  sponsored: boolean;
+}
+
+/**
+ * The sponsored listing. A sponsorship that is down cannot bring down a screen
+ * of the product — but it must not be able to LIE either (wave 66).
+ *
+ * `null` is «we could not read it» and `[]` is «there is nothing here»: two
+ * different facts, so two different sentences. With the array starting empty
+ * and the `catch` swallowing, a placements endpoint that was down told whoever
+ * looked «todavía no hay centros en esta sección», which is a screen inventing
+ * something about the world — and on the one section of the studio that is
+ * commercial, where «there are none» is also a claim about our partners. It is
+ * the treatment `byPilot` already had two blocks below.
+ */
+let offers: Placement[] | null = null;
+try {
+  offers = await api.get<Placement[]>('/v1/partners/placements/formacion', session.token);
+} catch {
+  /* the section says so; the page stands */
+}
+
+/**
+ * HORAS REALES — how much each person has actually flown (issue **#245**, phase 4).
+ *
+ * ## Why it is on this screen
+ *
+ * Currency is the question this section answers: whoever comes looking for a
+ * course is usually looking because somebody has not flown in a while. And it is
+ * NOT in Tripulación, which is the register of who exists and which papers they
+ * hold: minutes next to a declaration would invite the two to be read as one.
+ *
+ * ## Where the figures come from, and the sentence that has to stay honest
+ *
+ * `GET /v1/flights/stats` (`by_pilot`), which adds up the LOGBOOK — so a flight
+ * somebody typed by hand counts exactly as much as one an imported record wrote,
+ * because both are rows of `flights` and both are hours that already move an
+ * aircraft's next service. `sourceNote` says that out loud. **If that endpoint
+ * ever narrows to imported rows only, that one sentence is what changes**, and it
+ * is one key of the catalogue precisely so it can.
+ *
+ * ## It COUNTS and it does not JUDGE
+ *
+ * Three windows, a count and a date. No level, no signature, no green tick and no
+ * verdict about whether anybody is current: how much recent practice a given
+ * operation asks for is a rule about that operation (issue #223, and the reason
+ * `countedNotJudged` is printed under the table and not in a footnote).
+ *
+ * ## A failure here is a SECTION and never a screen
+ *
+ * Same treatment as the sponsored listing above: this is a reading, the rest of
+ * the page stands without it, and a count that is down cannot take a section of
+ * the product with it. `null` is «we could not read it» and an empty array is
+ * «there is nothing to count» — two different sentences, because they are two
+ * different facts.
+ */
+let byPilot: FlightPilotHours[] | null = null;
+try {
+  byPilot = await getPilotHours(session.token);
+} catch {
+  /* the section says so; the page stands */
+}
+
+/** Minutes as hours and minutes, the way the logbook already writes them. Written
+ *  here and not in the wire: an hour with a remainder is a rounding decision and
+ *  it belongs to whoever paints it. */
+const asHours = (minutes: number) =>
+  `${Math.floor(minutes / 60)} ${units.hourUnit} ${String(minutes % 60).padStart(2, '0')} ${units.minuteUnit}`;
+---
+
+<Studio title={copy.title} section="formacion">
+  <Kicker n="01" label={copy.kicker} />
+  <h1 class="mt-4 text-3xl tracking-tight md:text-4xl">{copy.heading}</h1>
+
+  <p class="mt-4 max-w-[65ch] text-sm text-muted-foreground">
+    {/* The spaces live INSIDE the interpolation and never between it and the
+        tag: a translator receives a fragment that joins the way its language
+        joins, and the served text keeps the single space it had. */}
+    {copy.leadBefore}<span class="text-foreground">{copy.leadSponsored}</span>{copy.leadAfter}
+  </p>
+
+  {
+    offers === null ? (
+      /* Could not be read. A sentence and not the empty state: there is no gap
+         to describe — we did not get an answer — and the empty state's copy
+         would be a fact we do not hold. */
+      <p class="mt-10 max-w-[65ch] border-l-2 border-border pl-4 text-sm text-muted-foreground">
+        {copy.unavailable}
+      </p>
+    ) : offers.length === 0 ? (
+      <div class="mt-10 border border-border p-6">
+        <p class="text-muted-foreground">{copy.empty}</p>
+      </div>
+    ) : (
+      <div class="mt-10 grid gap-4 md:grid-cols-2">
+        {offers.map((o) => (
+          <article class="flex flex-col border border-border p-6">
+            {/* On every card and not only in the header: somebody may land
+                here from a direct link, or come back later having forgotten
+                what they read above. */}
+            <p class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+              {copy.sponsored} · {o.partner}
+            </p>
+            <h2 class="mt-3 font-display text-xl tracking-tight">{o.title}</h2>
+            {o.body && <p class="mt-2 flex-1 text-sm text-muted-foreground">{o.body}</p>}
+            <p class="mt-5">
+              {/* `rel="sponsored nofollow"` is the declaration Google asks
+                  for on a paid link, and omitting it is what turns a commercial
+                  agreement into a ranking problem for both parties. `noopener`
+                  because it opens in another tab. */}
+              <a
+                href={o.url}
+                target="_blank"
+                rel="sponsored nofollow noopener"
+                class="btn-line"
+                data-placement={o.id}
+              >
+                {o.cta}
+              </a>
+            </p>
+          </article>
+        ))}
+      </div>
+    )
+  }
+
+  <p class="mt-10 max-w-[65ch] text-sm text-muted-foreground">{copy.disclaimer}</p>
+
+  {/* // 02 · Horas reales (#245). A reading off the logbook, under the section
+      that answers «¿dónde saco el título?» — and deliberately not a verdict about
+      anybody's currency. See the frontmatter. */}
+  <section class="mt-16">
+    <Kicker n="02" label={copy.realHours.kicker} />
+    <h2 class="mt-4 font-display text-2xl tracking-tight">{copy.realHours.heading}</h2>
+    <p class="mt-4 max-w-[65ch] text-sm text-muted-foreground">{copy.realHours.lead}</p>
+    <p class="mt-2 max-w-[65ch] text-xs text-muted-foreground">{copy.realHours.sourceNote}</p>
+
+    {
+      byPilot === null ? (
+        /* The count could not be read. A sentence and not an empty state: there
+           is no gap to describe — something exists and we did not get it — and
+           telling somebody «todavía no hay horas» when the request failed would
+           be the screen inventing a fact about their logbook. */
+        <p class="mt-6 max-w-[65ch] border-l-2 border-border pl-4 text-sm text-muted-foreground">
+          {copy.realHours.unavailable}
+        </p>
+      ) : byPilot.length === 0 ? (
+        <EmptyState
+          class="mt-6"
+          title={copy.realHours.emptyTitle}
+          description={copy.realHours.empty}
+        />
+      ) : (
+        <div class="overflow-x-auto mt-6">
+          {/* ADR-058: a table wider than the column scrolls inside this box, never the page. */}
+        <table class="table-stack">
+          <thead>
+            <tr>
+              <th>{copy.realHours.columns.pilot}</th>
+              <th>{copy.realHours.columns.days30}</th>
+              <th>{copy.realHours.columns.days90}</th>
+              <th>{copy.realHours.columns.days365}</th>
+              <th>{copy.realHours.columns.flights}</th>
+              <th>{copy.realHours.columns.lastFlight}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {byPilot.map((person) => (
+              <tr>
+                <td data-label={copy.realHours.columns.pilot}>
+                  {person.pilot_name}
+                  {/* The way to the record when the name matched one, and the
+                      statement of fact when it did not. Never a warning: a pilot
+                      who is not on the crew register is not a mistake — a
+                      freelance who flew one afternoon has no reason to be there. */}
+                  {person.crew_member_id ? (
+                    <a
+                      href={`/studio/tripulacion/${person.crew_member_id}`}
+                      class={`mt-1 ${studioButtonVariants({ variant: 'row' })}`}
+                    >
+                      {copy.realHours.crewLinkLabel}
+                      <span aria-hidden="true">→</span>
+                    </a>
+                  ) : (
+                    <span class="text-meta mt-1 block text-muted-foreground">
+                      {copy.realHours.noCrewRecord}
+                    </span>
+                  )}
+                </td>
+                {/* Zero minutes is «no ha volado en esa ventana» and it is SAID.
+                    A `0 h 00 min` reads as a measurement of nothing and a dash
+                    reads as «not measured»; both are wrong about the same fact. */}
+                <td data-label={copy.realHours.columns.days30} class="whitespace-nowrap font-mono">
+                  {person.minutes_30 > 0 ? asHours(person.minutes_30) : copy.realHours.never}
+                </td>
+                <td data-label={copy.realHours.columns.days90} class="whitespace-nowrap font-mono">
+                  {person.minutes_90 > 0 ? asHours(person.minutes_90) : copy.realHours.never}
+                </td>
+                <td data-label={copy.realHours.columns.days365} class="whitespace-nowrap font-mono">
+                  {person.minutes_365 > 0 ? asHours(person.minutes_365) : copy.realHours.never}
+                </td>
+                <td data-label={copy.realHours.columns.flights} class="font-mono">
+                  {person.flights_365}
+                </td>
+                <td
+                  data-label={copy.realHours.columns.lastFlight}
+                  class="whitespace-nowrap font-mono"
+                >
+                  {/* the wire carries windows, not a last date (58b): a dash, never a guessed day */ '—'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        </div>
+      )
+    }
+
+    <p class="mt-6 max-w-[65ch] text-xs text-muted-foreground">{copy.realHours.matchNote}</p>
+    {/* It is not a verdict. Under the table and not in a footnote, because that is
+        where somebody has just read a number and is about to decide with it. */}
+    <p class="mt-2 max-w-[65ch] text-xs text-muted-foreground">{copy.realHours.countedNotJudged}</p>
+  </section>
+</Studio>
+
+<script>
+  /**
+   * Counts the click without getting in the way of the navigation.
+   *
+   * `sendBeacon` and not `fetch`: the browser is already leaving for another tab,
+   * and a normal `fetch` is cancelled halfway. Same pattern as the map loads.
+   *
+   * If it fails nothing happens: a metric is lost, not a click. The link points
+   * at the real target and never through us — see the endpoint, it does NOT redirect.
+   */
+  function countClicks() {
+    for (const enlace of document.querySelectorAll<HTMLAnchorElement>('[data-placement]')) {
+      enlace.addEventListener('click', () => {
+        const id = enlace.dataset.placement;
+        if (id) navigator.sendBeacon(`/api/formacion/${id}/clic`);
+      });
+    }
+  }
+  countClicks();
+  document.addEventListener('astro:page-load', countClicks);
+</script>

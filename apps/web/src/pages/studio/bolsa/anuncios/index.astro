@@ -1,0 +1,349 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import EmptyState from '@/components/EmptyState.astro';
+import Flash from '@/components/Flash.astro';
+import FormPanel from '@/components/FormPanel.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import PlanNotice from '@/components/PlanNotice.astro';
+import SectionHeader from '@/components/SectionHeader.astro';
+import Tag from '@/components/Tag.astro';
+import Studio from '@/layouts/Studio.astro';
+import { ApiError, api, type JobPosting, type Location, type Shoot, type Tenant } from '@/lib/api';
+import { cerrada } from '@/lib/capacidades';
+import { formatDate } from '@/lib/dates';
+import { bool, errorMessage, num, optionsIn, optStr, SPAIN_REGIONS, str } from '@/lib/forms';
+import { copyFor, jobBoardVocabulary } from '@/lib/i18n/messages';
+import { postingStateLabel, postingStateTone, REQUESTABLE_SLOTS, slotLabel } from '@/lib/job-board';
+
+/**
+ * THE OFFERING STUDIO'S OWN ADVERTS, and creating one (issue #231, F2).
+ *
+ * ## Publishing is a PLAN capability and it is said before it is enforced
+ *
+ * `job_postings` opens on Estudio and Productora (owner decision 3). The notice
+ * is painted here as well as enforced at the endpoint, which is #65's rule and
+ * not belt and braces: painting a whole publishing form to somebody who will
+ * collect a 402 at the end of it is exactly the failure `/studio/normativa` had.
+ * What is closed is POSTING; applying is free on all four plans, and the notice
+ * says so because a marked navigation row is all a Gratis will read about this.
+ *
+ * ## Copying from a shoot is a GET, and it writes nothing
+ *
+ * Choosing the shoot reloads this page with `?rodaje=<id>` and the form comes
+ * back with its facts already written, for review. It is the dossier's «copiar
+ * un rodaje a un anuncio es una pantalla con decisiones, no un botón» done with
+ * no JavaScript: a link scanner following it costs nothing, and what gets
+ * created is what is on the form and not what a hidden copier decided.
+ *
+ * **Four things are never prefilled and never can be**: the point, the name of
+ * the place, the access notes and the exact window. They are not filtered out
+ * here — the snapshot has no columns for them (owner decisions 1 and 2).
+ */
+
+const token = Astro.locals.session.token;
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioJobPostings');
+const board = jobBoardVocabulary(locale);
+let error: string | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  try {
+    const created = await api.post<JobPosting>(
+      '/v1/bolsa/anuncios',
+      {
+        source_shoot_id: optStr(fd, 'source_shoot_id'),
+        flight_date: str(fd, 'flight_date'),
+        work_hours: num(fd, 'work_hours', {
+          label: copy.form.hours,
+          integer: true,
+          min: 1,
+          locale,
+        }),
+        at_night: bool(fd, 'at_night'),
+        operation_type: optStr(fd, 'operation_type'),
+        max_height_m: num(fd, 'max_height_m', {
+          label: copy.form.height,
+          integer: true,
+          min: 1,
+          locale,
+        }),
+        region: str(fd, 'region'),
+        environment: optStr(fd, 'environment'),
+        required_slots: fd.getAll('required_slots').map(String),
+        operated_by: str(fd, 'operated_by'),
+        description: optStr(fd, 'description'),
+        expires_on: optStr(fd, 'expires_on'),
+      },
+      token,
+    );
+    // Straight to the draft: creating one is half the job and reviewing it
+    // before publishing is the other half, so landing back on the list would
+    // hide the only screen where it can still be corrected.
+    return Astro.redirect(`/studio/bolsa/anuncios/${created.id}?ok=created`);
+  } catch (e) {
+    error = errorMessage(e, locale, copy.unexpectedError);
+  }
+}
+
+const [postings, tenant, shoots] = await Promise.all([
+  api.get<JobPosting[]>('/v1/bolsa/anuncios', token),
+  api.get<Tenant>('/v1/tenant', token),
+  api.get<Shoot[]>('/v1/shoots', token).catch(() => [] as Shoot[]),
+]);
+
+// `cerrada` answers `false` when the plan could not be read: what is not known
+// is not alleged, which is the rule `capacidades.ts` writes down.
+const cannotPublish = cerrada(tenant.plan, 'job_postings');
+
+/** The shoot being copied from, if any, and its location for the zone. */
+const askedShoot = Astro.url.searchParams.get('rodaje') ?? '';
+const source = shoots.find((s) => s.id === askedShoot) ?? null;
+let sourceLocation: Location | null = null;
+if (source) {
+  sourceLocation = await api
+    .get<Location>(`/v1/locations/${source.location_id}`, token)
+    .catch(() => null);
+}
+
+const operationTypes = optionsIn('operationTypes', locale);
+const environments = optionsIn('environments', locale);
+const dateOf = (iso: string) => formatDate(iso, 'dayMonthYear', locale);
+const today = new Date().toISOString().slice(0, 10);
+---
+
+<Studio title={copy.title} section="jobBoard" tenant={tenant}>
+  <PageHeader
+    n="01"
+    kicker={copy.kicker}
+    title={copy.title}
+    section="jobBoard"
+    trail={[{ label: copy.title }]}
+  >
+    <div slot="acciones">
+    </div>
+  </PageHeader>
+
+  <p class="text-muted-foreground mt-6 max-w-3xl text-sm">{copy.lead}</p>
+
+  <PlanNotice class="mt-6" capacidad="job_postings" plan={tenant.plan} locale={locale} />
+
+  <Flash locale={locale} />
+
+  {error && <p class="border-destructive text-destructive mt-6 border p-3 font-mono text-sm">{error}</p>}
+
+  <section class="mt-10">
+    <SectionHeader n="02" label={copy.listKicker} />
+    {
+      postings.length === 0 ? (
+        <EmptyState class="mt-6" title={copy.emptyTitle} description={copy.emptyBody} />
+      ) : (
+        <ul class="mt-6 space-y-4">
+          {postings.map((p) => (
+            <li class="border-border bg-card flex flex-wrap items-start justify-between gap-4 rounded-lg border p-5">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <Tag
+                    tone={postingStateTone(p.status)}
+                    label={postingStateLabel(p.status, locale)}
+                  />
+                  <Tag tone="mute" label={p.region} />
+                </div>
+                <p class="font-display mt-3 text-lg tracking-tight">{dateOf(p.flight_date)}</p>
+                <p class="text-muted-foreground mt-1 font-mono text-sm">
+                  {p.applications === 1
+                    ? copy.applicationsOne
+                    : p.applications
+                      ? `${copy.applicationsBefore}${p.applications}${copy.applicationsAfter}`
+                      : copy.applicationsNone}
+                </p>
+                {p.required_slots.length > 0 && (
+                  <p class="text-meta-xs text-muted-foreground mt-2">
+                    {board.requires}: {p.required_slots.map((s) => slotLabel(s, locale)).join(' · ')}
+                  </p>
+                )}
+              </div>
+              <a href={`/studio/bolsa/anuncios/${p.id}`} class="btn-row">
+                {copy.open}
+              </a>
+            </li>
+          ))}
+        </ul>
+      )
+    }
+  </section>
+
+  {/* Choosing the shoot. Its own `<form method="GET">`, OUTSIDE the create form:
+      a form inside a form is invalid HTML that no browser complains about and
+      whose Enter submits the OUTER one — which here would be «publicar a medio
+      rellenar» (the trap of #211). */}
+  <section class="mt-12 max-w-3xl">
+    <SectionHeader n="03" label={copy.pickKicker} />
+    <p class="text-muted-foreground mt-3 text-sm">{copy.pickLead}</p>
+    {
+      shoots.length === 0 ? (
+        <p class="text-muted-foreground mt-4 text-sm">{copy.pickNoShoots}</p>
+      ) : (
+        /* `data-astro-reload`: without it `ClientRouter` intercepts the submit
+           and REWRITES the address, dropping the query — measured here, the
+           picker came back with no `?rodaje=` and no prefill, silently. It is
+           the same trap #101 wrote down for the PRG of the slug. */
+        <form method="GET" data-astro-reload class="mt-4 flex flex-wrap items-end gap-4">
+          <div class="min-w-[260px] flex-1">
+            <label for="rodaje">{copy.pickLabel}</label>
+            <select id="rodaje" name="rodaje">
+              <option value="">{copy.pickNone}</option>
+              {shoots.map((s) => (
+                <option value={s.id} selected={s.id === askedShoot}>
+                  {dateOf(s.scheduled_date)} · {s.project_title}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button type="submit" class="btn-line">{copy.pickSubmit}</button>
+        </form>
+      )
+    }
+  </section>
+
+  <FormPanel
+    n="04"
+    class="mt-10"
+    label={copy.form.label}
+    empty={postings.length === 0}
+    hasError={error != null}
+    forceOpen={source != null}
+  >
+    {
+      source && (
+        <p class="text-muted-foreground mb-5 text-sm">
+          <span class="text-meta text-muted-foreground">{copy.form.copiedFrom}:</span>{' '}
+          {source.project_title} · {dateOf(source.scheduled_date)}
+          <span class="mt-2 block">{copy.form.copiedNote}</span>
+        </p>
+      )
+    }
+    <form method="POST" class="space-y-5">
+      <input type="hidden" name="source_shoot_id" value={source?.id ?? ''} />
+      <div class="grid gap-5 md:grid-cols-2">
+        <div>
+          <label for="flight_date">{copy.form.date}</label>
+          {/* `type="date"` and not `text`: it is a real date picker and it does
+              not carry the native constraint trap — what is prohibited by
+              `DESIGN.md` is `type="number"`, `pattern` and `required` on fields
+              whose refusal blocks the WHOLE form in silence. */}
+          <input
+            id="flight_date"
+            name="flight_date"
+            type="date"
+            value={source?.scheduled_date ?? ''}
+            min={today}
+          />
+        </div>
+        <div>
+          <label for="work_hours">{copy.form.hours}</label>
+          {/* `text` + `inputmode`, never `type="number"`: a comma sanitises to
+              the empty string and the datum disappears without an error (#178). */}
+          <input id="work_hours" name="work_hours" type="text" inputmode="numeric" />
+          <p class="text-meta-xs text-muted-foreground mt-1">{copy.form.hoursHelp}</p>
+        </div>
+      </div>
+
+      <div class="grid gap-5 md:grid-cols-2">
+        <div>
+          <label for="region">{copy.form.region}</label>
+          <select id="region" name="region">
+            {SPAIN_REGIONS.map((r) => (
+              <option value={r} selected={r === sourceLocation?.region}>
+                {r}
+              </option>
+            ))}
+          </select>
+          <p class="text-meta-xs text-muted-foreground mt-1">{copy.form.regionHelp}</p>
+        </div>
+        <div>
+          <label for="environment">{copy.form.environment}</label>
+          <select id="environment" name="environment">
+            <option value="">{copy.form.environmentNone}</option>
+            {environments.map(([value, text]) => (
+              <option value={value} selected={value === sourceLocation?.environment}>
+                {text}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div class="grid gap-5 md:grid-cols-2">
+        <div>
+          <label for="operation_type">{copy.form.type}</label>
+          <select id="operation_type" name="operation_type">
+            <option value="">{copy.form.typeNone}</option>
+            {operationTypes.map(([value, text]) => (
+              <option value={value} selected={value === source?.operation_type}>
+                {text}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label for="max_height_m">{copy.form.height}</label>
+          <input
+            id="max_height_m"
+            name="max_height_m"
+            type="text"
+            inputmode="numeric"
+            value={source?.max_height_m ?? ''}
+          />
+        </div>
+      </div>
+
+      <label class="check items-start text-sm whitespace-normal">
+        <input type="checkbox" name="at_night" class="mt-0.5" checked={source?.is_night} />
+        <span>{copy.form.night}</span>
+      </label>
+
+      <fieldset>
+        {/* A real `<legend>` and not a paragraph that looks like one: it is what
+            ties this group of checkboxes to its name for a screen reader. */}
+        <legend class="text-meta text-muted-foreground">{copy.form.requires}</legend>
+        <p class="text-meta-xs text-muted-foreground mt-1">{copy.form.requiresHelp}</p>
+        <div class="mt-3 grid gap-2 sm:grid-cols-2">
+          {REQUESTABLE_SLOTS.map((slot) => (
+            <label class="check items-start text-sm whitespace-normal">
+              <input type="checkbox" name="required_slots" value={slot} class="mt-0.5" />
+              <span>{slotLabel(slot, locale)}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <div>
+        <label for="operated_by">{copy.form.operatedBy}</label>
+        <select id="operated_by" name="operated_by">
+          {/* PLATFORM exists in the database's vocabulary and is NOT offerable,
+              and the server refuses it on its own with a sentence that says why
+              (#157's lesson: retiring the screen is not retiring the door). */}
+          <option value="PRODUCTORA">{board.facts.operatedByCompany}</option>
+          <option value="PILOTO">{board.facts.operatedByPilot}</option>
+        </select>
+      </div>
+
+      <div>
+        <label for="description">{copy.form.description}</label>
+        <textarea id="description" name="description" rows="4" maxlength="4000"></textarea>
+        <p class="text-meta-xs text-muted-foreground mt-1">{copy.form.descriptionHelp}</p>
+      </div>
+
+      <div>
+        <label for="expires_on">{copy.form.expires}</label>
+        <input id="expires_on" name="expires_on" type="date" min={today} />
+        <p class="text-meta-xs text-muted-foreground mt-1">{copy.form.expiresHelp}</p>
+      </div>
+
+      <button type="submit" class="btn-primary w-full" disabled={cannotPublish}>
+        {copy.form.submit}
+      </button>
+    </form>
+  </FormPanel>
+</Studio>

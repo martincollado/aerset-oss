@@ -1,0 +1,225 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import PageHeader from '@/components/PageHeader.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import { api, type Tenant } from '@/lib/api';
+import { formatDate } from '@/lib/dates';
+import { errorMessage, str } from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+
+/**
+ * `/studio/ajustes/ia` — the studio's own AI provider keys (issue #612, D5-D6).
+ *
+ * Everything about what a key is lives in the API (`aerset_domain/byok.py`,
+ * `routes/ai_keys.py`); this screen lists, saves and removes, server-side, with PRG.
+ *
+ * **The key is never rendered back.** The list carries the last four characters
+ * and nothing else, so there is no branch here that shows a plaintext (unlike the
+ * API keys screen, where the one-time reveal is the point). The pasted value is
+ * not echoed into the form after a failure either: a rejected key is typed again.
+ *
+ * **Administration only, and the API decides it** (`RequireAdmin`, #186): a member
+ * who opens this address gets the explanation, from the 403 and not from the role.
+ */
+interface AiKeyRow {
+  provider: 'gemini' | 'openai';
+  has_key: boolean;
+  masked: string | null;
+  status: 'valid' | 'invalid' | 'unchecked' | null;
+  checked_at: string | null;
+  models: string[];
+}
+interface AiKeysPage {
+  items: AiKeyRow[];
+  configured: boolean;
+}
+
+const token = Astro.locals.session.token;
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioAi');
+
+let error: string | null = null;
+const notice = Astro.url.searchParams.get('hecho');
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const intent = str(fd, 'intent');
+  const provider = str(fd, 'provider');
+  if (provider === 'gemini' || provider === 'openai') {
+    try {
+      if (intent === 'guardar') {
+        await api.put(`/v1/ai/keys/${provider}`, { key: str(fd, 'key') }, token);
+        return Astro.redirect('/studio/ajustes/ia?hecho=guardada', 303);
+      }
+      if (intent === 'quitar') {
+        await api.del(`/v1/ai/keys/${provider}`, token);
+        return Astro.redirect('/studio/ajustes/ia?hecho=quitada', 303);
+      }
+    } catch (e) {
+      error = errorMessage(e, locale, intent === 'guardar' ? copy.errorSave : copy.errorRemove);
+    }
+  }
+}
+
+let page: AiKeysPage | null = null;
+let forbidden = false;
+let loadFailed = false;
+const [tenant] = await Promise.all([
+  api.get<Tenant>('/v1/tenant', token).catch(() => null),
+  api
+    .get<AiKeysPage>('/v1/ai/keys', token)
+    .then((p) => {
+      page = p;
+    })
+    .catch((e: unknown) => {
+      if (e && typeof e === 'object' && 'status' in e && (e as { status: number }).status === 403) {
+        forbidden = true;
+      } else {
+        loadFailed = true;
+      }
+    }),
+]);
+
+const items: AiKeyRow[] = (page as AiKeysPage | null)?.items ?? [];
+const configured = (page as AiKeysPage | null)?.configured ?? true;
+const label = (p: string) => (p === 'gemini' ? copy.providerGemini : copy.providerOpenai);
+const serves = (p: string) => (p === 'gemini' ? copy.servesGemini : copy.servesOpenai);
+const placeholder = (p: string) =>
+  p === 'gemini' ? copy.keyPlaceholderGemini : copy.keyPlaceholderOpenai;
+const statusLabel = (s: AiKeyRow['status']) =>
+  s === 'valid' ? copy.statusValid : s === 'invalid' ? copy.statusInvalid : copy.statusUnchecked;
+const fmt = (iso: string) => formatDate(iso, 'stamp', locale, 'Europe/Madrid');
+---
+
+<Studio title={copy.title} section="ajustes" tenant={tenant}>
+  <PageHeader
+    n="01"
+    kicker={copy.kicker}
+    title={copy.title}
+    section="ajustes"
+    trail={[{ label: copy.title }]}
+  />
+  <p class="mt-3 max-w-[70ch] text-sm text-muted-foreground">{copy.lead}</p>
+
+  {
+    error && (
+      <p
+        role="alert"
+        class="text-meta mt-6 max-w-[70ch] rounded-md border border-destructive/40 px-3 py-2 text-destructive"
+      >
+        {error}
+      </p>
+    )
+  }
+  {
+    notice && !error && (
+      <p role="status" class="mt-6 max-w-[70ch] rounded-md border border-border px-3 py-2 text-sm">
+        {notice === 'quitada' ? copy.removed : copy.saved}
+      </p>
+    )
+  }
+
+  {
+    forbidden ? (
+      <p class="mt-8 max-w-[70ch] rounded-lg border border-border bg-card p-6 text-muted-foreground">
+        {copy.adminOnly}
+      </p>
+    ) : loadFailed ? (
+      <p class="mt-8 max-w-[70ch] rounded-lg border border-destructive/40 p-6 text-destructive">
+        {copy.loadError}
+      </p>
+    ) : (
+      <div class="mt-8 flex max-w-[860px] flex-col gap-6">
+        <section class="rounded-lg border border-border bg-card p-6">
+          <h2 class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+            {copy.howTitle}
+          </h2>
+          <p class="mt-3 max-w-[70ch] text-sm leading-relaxed text-muted-foreground">
+            {copy.howBody}
+          </p>
+          {!configured && (
+            <p class="mt-3 text-sm text-destructive" role="alert">
+              {copy.notConfigured}
+            </p>
+          )}
+        </section>
+
+        {items.map((k) => (
+          <section class="rounded-lg border border-border bg-card p-6" data-provider={k.provider}>
+            <div class="flex flex-wrap items-center gap-3">
+              <h2 class="font-display text-base font-semibold">{label(k.provider)}</h2>
+              <span
+                class:list={[
+                  'inline-flex rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.12em]',
+                  k.has_key && k.status === 'valid'
+                    ? 'border-foreground text-foreground'
+                    : 'border-muted-foreground text-muted-foreground',
+                ]}
+              >
+                {k.has_key ? statusLabel(k.status) : copy.noKey}
+              </span>
+            </div>
+            {k.has_key && (
+              <p class="mt-3 font-mono text-xs text-foreground" data-masked>
+                {copy.masked} {k.masked}
+                {k.checked_at ? ` · ${copy.checkedAt} ${fmt(k.checked_at)}` : ''}
+              </p>
+            )}
+            <p class="mt-3 max-w-[70ch] text-sm text-muted-foreground">{serves(k.provider)}</p>
+
+            <form method="POST" class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+              <input type="hidden" name="intent" value="guardar" />
+              <input type="hidden" name="provider" value={k.provider} />
+              <label class="flex min-w-0 flex-1 flex-col gap-1.5">
+                <span class="font-mono text-[11px] uppercase tracking-[0.1em] text-muted-foreground">
+                  {copy.keyLabel}
+                </span>
+                <input
+                  name="key"
+                  type="password"
+                  required
+                  autocomplete="off"
+                  spellcheck="false"
+                  maxlength="512"
+                  placeholder={placeholder(k.provider)}
+                  class="rounded-md border border-input bg-background px-3 py-2 font-mono text-base text-foreground"
+                />
+              </label>
+              <button type="submit" class={studioButtonVariants()} disabled={!configured}>
+                {k.has_key ? copy.replace : copy.save}
+              </button>
+            </form>
+
+            {k.has_key && (
+              <details class="mt-4 inline-block text-left">
+                <summary
+                  class:list={[
+                    studioButtonVariants({ variant: 'rowDanger' }),
+                    'list-none cursor-pointer',
+                  ]}
+                >
+                  {copy.remove}
+                </summary>
+                <form method="POST" class="mt-2">
+                  <input type="hidden" name="intent" value="quitar" />
+                  <input type="hidden" name="provider" value={k.provider} />
+                  <button type="submit" class={studioButtonVariants({ variant: 'danger' })}>
+                    {copy.removeConfirm}
+                  </button>
+                </form>
+              </details>
+            )}
+          </section>
+        ))}
+
+        <section class="rounded-lg border border-border bg-card p-6">
+          <h2 class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+            {copy.modelsTitle}
+          </h2>
+          <p class="mt-3 max-w-[70ch] text-sm text-muted-foreground">{copy.modelsBody}</p>
+        </section>
+      </div>
+    )
+  }
+</Studio>

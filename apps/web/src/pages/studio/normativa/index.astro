@@ -1,0 +1,829 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import ActionButton from '@/components/ActionButton.astro';
+import ActionPanel from '@/components/ActionPanel.astro';
+import Flash from '@/components/Flash.astro';
+import Kicker from '@/components/Kicker.astro';
+import PageHeader from '@/components/PageHeader.astro';
+import PlanNotice from '@/components/PlanNotice.astro';
+import RowDelete from '@/components/RowDelete.astro';
+import Tag from '@/components/Tag.astro';
+import { studioButtonVariants } from '@/components/ui/button-studio';
+import Studio from '@/layouts/Studio.astro';
+import {
+  api,
+  type ChecklistKind,
+  type ChecklistTemplate,
+  type PermitRule,
+  type Tenant,
+} from '@/lib/api';
+import { incluida } from '@/lib/capacidades';
+import { boldSegments } from '@/lib/emphasis';
+import {
+  errorMessage,
+  fieldChecked,
+  fieldValue,
+  labelIn,
+  num,
+  optionsIn,
+  optStr,
+  type Submitted,
+  str,
+  submittedValues,
+  type VocabularyName,
+} from '@/lib/forms';
+import { copyFor } from '@/lib/i18n/messages';
+
+const token = Astro.locals.session.token;
+/** In what convention this person writes numbers (issue #226, migration 0096).
+ *  From the SESSION, and it travels to `num()` on the way in — the same locale
+ *  the value would have to be painted back with. See the header of
+ *  `equipo/index.astro`. */
+const locale = Astro.locals.session.locale;
+/**
+ * This screen's words, in that same language (issue #226, phase 2).
+ *
+ * The catalogue key is `studioLawCatalogue` and not `studioRegulations`, for the
+ * reason phase 1 wrote beside `StudioSectionKey`: the frontier guard refuses a
+ * key whose segments name a normative surface, and it is mechanical. What the
+ * screen shows OF each entry — its title, its authority, its detail, its note
+ * about the deadline, its source — arrives from the API and is printed as it
+ * arrives. The interface around it is what translates.
+ */
+const copy = copyFor(locale, 'studioLawCatalogue');
+let error: string | null = null;
+/**
+ * WHICH of the two forms failed, so that only its panel comes back open (issue
+ * #255). The screen has one `error` for four intents, and without this a
+ * mistyped rule would reopen the checklist form as well — two panels open at
+ * once over the list, which is exactly what the panel exists to stop.
+ */
+let failedIntent: string | null = null;
+/** What was TYPED in the form that failed (issue #255, wave 63). ONE variable
+ *  for the two panels: `failedIntent` already says which of them it belongs to,
+ *  so each field reads it through the two constants below and the message and
+ *  the repopulated form cannot end up disagreeing. */
+let submitted: Submitted | null = null;
+
+const CHECKLIST_KINDS: Record<ChecklistKind, string> = copy.checklists.kinds;
+
+/**
+ * What every condition the engine knows is CALLED in front of a person.
+ *
+ * The EIGHT keys of `permits/engine.py::KNOWN_CONDITION_KEYS` — seven since wave
+ * 66, when `unmarked_drone_over_250g` was missing and the global class-marking
+ * rule printed its raw key on the one screen that explains to a customer what
+ * applies to them — «Entorno: URBAN · unmarked_drone_over_250g», an English
+ * identifier beside a bare enum value — and `subcategory` since wave 92, the day
+ * the insurance rule stopped firing on everybody. `test_condition_labels_web.py`
+ * crosses this table with the engine's set so a ninth key cannot arrive unnamed.
+ */
+const CONDITION_LABELS: Record<string, string> = {
+  environment: copy.conditions.environment,
+  in_ctr: copy.conditions.inCtr,
+  near_aerodrome: copy.conditions.nearAerodrome,
+  in_protected_area: copy.conditions.inProtectedArea,
+  is_night: copy.conditions.isNight,
+  min_weight_g: copy.conditions.minWeight,
+  unmarked_drone_over_250g: copy.conditions.unmarkedOver250g,
+  subcategory: copy.conditions.subcategory,
+};
+
+/**
+ * The subcategory VALUES in words (wave 92). `A1`/`A2`/`A3` are what the
+ * regulation calls them and travel as they are; `SPECIFIC` and `CERTIFIED` are
+ * the engine's words for «the open category does not reach this operation» and
+ * would otherwise print as English identifiers — the wave-66 failure again.
+ */
+const SUBCATEGORY_WORDS: Record<string, string> = {
+  SPECIFIC: copy.conditions.subcategorySpecific,
+  CERTIFIED: copy.conditions.subcategoryCertified,
+};
+
+/**
+ * And what a condition's VALUES are called.
+ *
+ * Only `environment` carries a list today, and its values are the stored enum
+ * (`URBAN`, `RURAL`…), which is a value and not a word — the same vocabulary the
+ * form's own dropdown paints two hundred lines below through `optionsIn`. It was
+ * printed raw, so a rule that applies in town said `URBAN`. `labelIn` keeps the
+ * raw value as its last resort, which is louder than a blank: it is what
+ * somebody transcribes when they come to ask about it.
+ */
+const CONDITION_VOCABULARY: Record<string, VocabularyName> = {
+  environment: 'environments',
+};
+
+function describe(conditions: Record<string, unknown>): string {
+  const entries = Object.entries(conditions);
+  if (entries.length === 0) return copy.conditions.always;
+  return entries
+    .map(([k, v]) => {
+      const label = CONDITION_LABELS[k] ?? k;
+      if (Array.isArray(v)) {
+        const vocabulary = CONDITION_VOCABULARY[k];
+        const values = v.map((x) => {
+          if (vocabulary) return labelIn(vocabulary, String(x), locale);
+          if (k === 'subcategory') return SUBCATEGORY_WORDS[String(x)] ?? String(x);
+          return String(x);
+        });
+        return `${label}: ${values.join(', ')}`;
+      }
+      if (typeof v === 'boolean') return label;
+      return `${label} ≥ ${v}`;
+    })
+    .join(' · ');
+}
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const intent = str(fd, 'intent');
+  try {
+    if (intent === 'toggle') {
+      await api.put(
+        `/v1/permit-rules/${str(fd, 'code')}/toggle`,
+        { disabled: str(fd, 'disabled') === 'true' },
+        token,
+      );
+    } else if (intent === 'delete') {
+      await api.del(`/v1/permit-rules/${str(fd, 'id')}`, token);
+    } else if (intent === 'toggle_item') {
+      // A point of a house checklist, switched off for this studio. It goes by
+      // the point's KEY and never by a row id, just as a rule's switch goes by its
+      // code: that way rewriting a point's wording does not switch it back on by
+      // itself for whoever had switched it off.
+      await api.put(
+        `/v1/checklist-templates/items/${encodeURIComponent(str(fd, 'item_key'))}/toggle`,
+        { disabled: str(fd, 'disabled') === 'true' },
+        token,
+      );
+    } else if (intent === 'delete_checklist') {
+      await api.del(`/v1/checklist-templates/${str(fd, 'template_id')}`, token);
+    } else if (intent === 'checklist') {
+      // One point per line, "Bloque | punto". A line with no bar stays in the
+      // previous block, so a list can be pasted without repeating it.
+      let section = 'General';
+      const items = str(fd, 'items')
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line, sort) => {
+          const bar = line.indexOf('|');
+          if (bar > 0) {
+            section = line.slice(0, bar).trim().slice(0, 60);
+            return {
+              section,
+              label: line
+                .slice(bar + 1)
+                .trim()
+                .slice(0, 300),
+              sort,
+            };
+          }
+          return { section, label: line.slice(0, 300), sort };
+        })
+        .filter((item) => item.label);
+      // Neither `key` nor `backing` travels in the body: the server sets them,
+      // which is what stops a studio from declaring itself backed by a source
+      // and what stops it from forging the key of a house point.
+      await api.post(
+        '/v1/checklist-templates',
+        {
+          kind: str(fd, 'kind'),
+          title: str(fd, 'title'),
+          description: optStr(fd, 'description'),
+          items,
+        },
+        token,
+      );
+    } else {
+      const conditions: Record<string, unknown> = {};
+      const env = str(fd, 'cond_environment');
+      if (env) conditions.environment = [env];
+      for (const flag of ['in_ctr', 'near_aerodrome', 'in_protected_area', 'is_night']) {
+        if (fd.get(`cond_${flag}`)) conditions[flag] = true;
+      }
+      const weight = num(fd, 'cond_min_weight_g', {
+        label: copy.create.minWeight,
+        integer: true,
+        min: 0,
+        locale,
+      });
+      if (weight !== null) conditions.min_weight_g = weight;
+
+      await api.post(
+        '/v1/permit-rules',
+        {
+          code: str(fd, 'code').toUpperCase().replace(/\s+/g, '_'),
+          title: str(fd, 'title'),
+          authority: str(fd, 'authority'),
+          description_md: optStr(fd, 'description_md'),
+          lead_time_days: num(fd, 'lead_time_days', {
+            label: copy.create.daysAhead,
+            integer: true,
+            min: 0,
+            locale,
+          }),
+          conditions,
+          checklist_label: str(fd, 'checklist_label') || str(fd, 'title'),
+          active: true,
+        },
+        token,
+      );
+    }
+    /*
+     * The flash key is the one of the INTENT and not a single «created» for the
+     * four (`borrado-dossier.md` §6.1). This line said `ok=created` for every
+     * one of them, so deleting a rule of your own —or a checklist of your own—
+     * answered «Creado» over a list with one row fewer: the data was right and
+     * the sentence was its opposite. The two switches say «Cambios guardados»,
+     * which is what a switch does; only the two POSTs that write a new row say
+     * «Creado».
+     */
+    const DONE: Record<string, string> = {
+      delete: 'deleted',
+      delete_checklist: 'deleted',
+      toggle: 'updated',
+      toggle_item: 'updated',
+    };
+    return Astro.redirect(`/studio/normativa?ok=${DONE[intent] ?? 'created'}`);
+  } catch (e) {
+    error = errorMessage(e, locale);
+    failedIntent = intent;
+    submitted = submittedValues(fd);
+  }
+}
+
+const [rules, tenant, checklistTemplates] = await Promise.all([
+  api.get<PermitRule[]>('/v1/permit-rules', token),
+  api.get<Tenant>('/v1/tenant', token),
+  api.get<ChecklistTemplate[]>('/v1/checklist-templates', token),
+]);
+
+const globalRules = rules.filter((r) => r.is_global);
+const ownRules = rules.filter((r) => !r.is_global);
+const ownChecklists = checklistTemplates.filter((t) => !t.is_global);
+/**
+ * Can this studio write rules of its own?
+ *
+ * **This compared the plan with a literal —the one right at the bottom— and it
+ * was false.** `custom_permit_rules` does not enter Basic either
+ * (`entitlements.py`), so a Basic was painted the whole «nueva regla propia»
+ * form and was answered with a 402 on save — after writing the code, the title,
+ * the authority and the conditions. Exactly the failure of issue #65, and in its
+ * costliest shape: it was not a table that had drifted apart, it was a copy that
+ * was born wrong.
+ *
+ * The comparison is not rewritten here, not even in a comment: the signal that
+ * chases it is TEXTUAL (`test_plan_capabilities_web.py`), and a screen that
+ * leaves that list has to stop naming it in its prose too. Same discipline as
+ * `test_money_authority.py` with the local catalogue.
+ *
+ * It is now answered by `capacidades.ts`, which reads it from `PLANES` and
+ * therefore from `entitlements.py`. Switching a GLOBAL rule on or off does not
+ * depend on the plan and must not: that is compliance, and it is free in all four.
+ */
+const canCustomize = incluida(tenant.plan, 'custom_permit_rules');
+
+/**
+ * The two panels this screen opens (issue #255).
+ *
+ * A failed POST reopens the one that failed AND ONLY THAT ONE — that is what
+ * `failedIntent` is for. The alternative was reopening both on any error, and
+ * two panels stacked over the list is exactly the shape #255 removes.
+ *
+ * The rule form is the `else` of the handler, so its intent is the empty
+ * string: the check is «it failed and it was not the checklist».
+ */
+const rulePanelOpen =
+  Astro.url.searchParams.has('regla') || (error != null && failedIntent !== 'checklist');
+const checklistPanelOpen =
+  Astro.url.searchParams.has('checklist') || (error != null && failedIntent === 'checklist');
+
+/**
+ * The two halves of the submission (issue #255).
+ *
+ * The rule form is the `else` of the handler, so its intent is the EMPTY string
+ * and the check is an equality and not a negation: the four row buttons of this
+ * screen —`toggle`, `delete`, `toggle_item`, `delete_checklist`— submit an `id`
+ * or a code and nothing else, and repopulating the rule form from one of those
+ * would be repopulating it from another form.
+ */
+const ruleSubmitted = failedIntent === '' ? submitted : null;
+const checklistSubmitted = failedIntent === 'checklist' ? submitted : null;
+---
+
+<Studio title={copy.title} section="normativa" tenant={tenant}>
+  {/* The header was written by hand —its own `<h1>` with the caps typed into
+      the source— and this screen has TWO things to add, so the row of actions
+      is what `PageHeader`'s slot is for. */}
+  <PageHeader n="01" kicker={copy.kicker} title={copy.title}>
+    <Fragment slot="acciones">
+      <div class="flex flex-wrap items-center justify-end gap-3">
+        <ActionButton panel="checklist" label={copy.checklists.newLabel} open={checklistPanelOpen} />
+        <ActionButton panel="regla" label={copy.create.label} primary open={rulePanelOpen} />
+      </div>
+    </Fragment>
+  </PageHeader>
+  <Flash locale={locale} />
+  <p class="mt-4 max-w-[72ch] text-sm text-muted-foreground">
+    {copy.introBefore}
+    <strong class="text-foreground">{copy.introStrong}</strong>{copy.introAfter}
+  </p>
+
+  <ActionPanel
+    id="regla"
+    n="02"
+    title={copy.create.label}
+    open={rulePanelOpen}
+    closeHref="/studio/normativa"
+  >
+      {/* The error goes INSIDE the panel it came from (issue #255), and which
+          one that is, `failedIntent` already decides — the same expression that
+          reopens it, so the message and the open panel cannot disagree. */}
+      {error && failedIntent !== 'checklist' && <p class="mb-6 border border-destructive p-3 font-mono text-sm text-destructive">{error}</p>}
+      {
+        !canCustomize ? (
+          /* The notice is the same component all over the studio: it names the
+             plan that opens it —not «los planes de pago», which here was besides
+             false for Basic— and comes from the same table that refuses. */
+          <PlanNotice
+            capacidad="custom_permit_rules"
+            plan={tenant.plan}
+            locale={locale}
+            class="mb-6"
+          >
+            <p class="text-muted-foreground mt-2 text-sm">{copy.create.noticeBody}</p>
+          </PlanNotice>
+        ) : (
+          <form method="POST">
+            <div>
+              <label for="code">{copy.create.code}</label>
+              <input
+                id="code"
+                name="code"
+                required
+                placeholder="SEGURO_CLIENTE"
+                value={fieldValue(ruleSubmitted, null, 'code')}
+              />
+            </div>
+            <div>
+              <label for="title">{copy.create.entryTitle}</label>
+              <input
+                id="title"
+                name="title"
+                required
+                value={fieldValue(ruleSubmitted, null, 'title')}
+              />
+            </div>
+            <div>
+              <label for="authority">{copy.create.authority}</label>
+              <input
+                id="authority"
+                name="authority"
+                value={fieldValue(ruleSubmitted, null, 'authority')}
+              />
+            </div>
+            <div>
+              <label for="lead_time_days">{copy.create.daysAhead}</label>
+              <input
+                id="lead_time_days"
+                name="lead_time_days"
+                type="text"
+                inputmode="numeric"
+                value={fieldValue(ruleSubmitted, null, 'lead_time_days')}
+              />
+            </div>
+            <fieldset class="col-span-full space-y-3">
+              <label>{copy.create.whenItApplies}</label>
+              <select name="cond_environment">
+                <option value="">{copy.create.anyEnvironment}</option>
+                {optionsIn('environments', locale).map(([v, l]) => (
+                  <option
+                    value={v}
+                    selected={fieldValue(ruleSubmitted, null, 'cond_environment') === v}
+                  >
+                    {l}
+                  </option>
+                ))}
+              </select>
+              {[
+                ['cond_in_ctr', copy.conditions.inCtr],
+                ['cond_near_aerodrome', copy.conditions.nearAerodrome],
+                ['cond_in_protected_area', copy.conditions.inProtectedArea],
+                ['cond_is_night', copy.conditions.isNight],
+              ].map(([name, label]) => (
+                <div class="flex items-center gap-3">
+                  <input
+                    id={name}
+                    name={name}
+                    type="checkbox"
+                    class="accent-[var(--ring)]"
+                    style="width:auto"
+                    checked={fieldChecked(ruleSubmitted, null, name)}
+                  />
+                  <span class="text-sm text-muted-foreground">{label}</span>
+                </div>
+              ))}
+              <div>
+                <label for="cond_min_weight_g">{copy.create.minWeight}</label>
+                <input
+                  id="cond_min_weight_g"
+                  name="cond_min_weight_g"
+                  type="text"
+                  inputmode="numeric"
+                  value={fieldValue(ruleSubmitted, null, 'cond_min_weight_g')}
+                />
+              </div>
+            </fieldset>
+            <div>
+              <label for="checklist_label">{copy.create.checklistLabel}</label>
+              <input
+                id="checklist_label"
+                name="checklist_label"
+                value={fieldValue(ruleSubmitted, null, 'checklist_label')}
+              />
+            </div>
+            <div class="col-span-full">
+              <label for="description_md">{copy.create.detail}</label>
+              <textarea id="description_md" name="description_md" rows="3"
+                >{fieldValue(ruleSubmitted, null, 'description_md')}</textarea
+              >
+            </div>
+            <div class="col-span-full">
+              <button type="submit" class="btn-primary">{copy.create.submit}</button>
+            </div>
+          </form>
+        )
+      }
+  </ActionPanel>
+
+  <ActionPanel
+    id="checklist"
+    n="03"
+    title={copy.checklists.newLabel}
+    open={checklistPanelOpen}
+    closeHref="/studio/normativa"
+  >
+    {error && failedIntent === 'checklist' && <p class="mb-6 border border-destructive p-3 font-mono text-sm text-destructive">{error}</p>}
+      {/*
+        No plan gate, in none of the four: charging for a safety list pushes
+        people to skip it. It is the header of `entitlements.py` applied, and
+        the absence is pinned down in `test_entitlements.py`.
+      */}
+      <p class="mb-6 text-sm text-muted-foreground">
+        {copy.checklists.newHelpBefore}
+        <span class="font-mono text-xs">{copy.checklists.newHelpFormat}</span>
+        {copy.checklists.newHelpAfter}
+      </p>
+      <form method="POST">
+        <input type="hidden" name="intent" value="checklist" />
+        <div>
+          <label for="cl_title">{copy.checklists.name}</label>
+          <input
+            id="cl_title"
+            name="title"
+            required
+            maxlength="200"
+            value={fieldValue(checklistSubmitted, null, 'title')}
+          />
+        </div>
+        <div>
+          <label for="cl_kind">{copy.checklists.moment}</label>
+          <select id="cl_kind" name="kind">
+            {
+              (['PRESHOOT', 'PREFLIGHT', 'POSTFLIGHT'] as const).map((k) => (
+                <option value={k} selected={fieldValue(checklistSubmitted, null, 'kind') === k}>
+                  {copy.checklists.kinds[k]}
+                </option>
+              ))
+            }
+          </select>
+        </div>
+        <div>
+          <label for="cl_description">{copy.checklists.description}</label>
+          <input
+            id="cl_description"
+            name="description"
+            value={fieldValue(checklistSubmitted, null, 'description')}
+          />
+        </div>
+        <div class="col-span-full">
+          <label for="cl_items">{copy.checklists.items}</label>
+          <textarea
+            id="cl_items"
+            name="items"
+            rows="8"
+            required
+            placeholder={copy.checklists.itemsPlaceholder}
+            >{fieldValue(checklistSubmitted, null, 'items')}</textarea
+          >
+        </div>
+        <div class="col-span-full">
+          <button type="submit" class="btn-primary">{copy.checklists.submit}</button>
+        </div>
+      </form>
+  </ActionPanel>
+
+  <section class="mt-12">
+    <Kicker n="04" label={copy.house.label} />
+    <div class="mt-4 space-y-px bg-border">
+      {
+        globalRules.map((rule) => (
+          <div class="bg-background p-5">
+            <div class="flex flex-wrap items-start justify-between gap-4">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                    {rule.code}
+                  </span>
+                  {rule.disabled_by_tenant && <Tag tone="mute" label={copy.house.disabledTag} />}
+                  {/*
+                    A lead time checked against the norm and one we put in by eye
+                    CANNOT be painted the same: that is the whole failure of #35.
+                    The accent is reserved for the verified one; the curated one
+                    goes muted with its warning beside it, and the reason is in DETALLE.
+                  */}
+                  {rule.lead_time_days !== null && (
+                    <Tag
+                      tone={rule.lead_time_verified ? 'accent' : 'mute'}
+                      label={`${rule.lead_time_days} ${copy.house.daysBefore}`}
+                    />
+                  )}
+                  {rule.lead_time_days !== null && !rule.lead_time_verified && (
+                    <Tag tone="warn" label={copy.house.unverifiedTag} />
+                  )}
+                  {/* And the third state, which had no tag at all (wave 66):
+                      a deadline verified as NON-EXISTENT. On the row it looked
+                      identical to the four rules nobody has checked, and the
+                      only thing telling them apart was a note inside a
+                      collapsed `<details>`. Verifying an absence is verifying,
+                      so it wears the same accent a verified figure does. */}
+                  {rule.lead_time_days === null && rule.lead_time_verified && (
+                    <Tag tone="accent" label={copy.house.noDeadlineTag} />
+                  )}
+                </div>
+                <h3 class="mt-2 text-lg">{rule.title}</h3>
+                <p class="mt-1 text-sm text-muted-foreground">{rule.authority}</p>
+                <p class="mt-2 font-mono text-sm text-muted-foreground">{describe(rule.conditions)}</p>
+              </div>
+              <div class="shrink-0 text-right">
+                <form method="POST">
+                  <input type="hidden" name="intent" value="toggle" />
+                  <input type="hidden" name="code" value={rule.code} />
+                  <input
+                    type="hidden"
+                    name="disabled"
+                    value={rule.disabled_by_tenant ? 'false' : 'true'}
+                  />
+                  <button type="submit" class={studioButtonVariants({ variant: 'row' })}>
+                    {rule.disabled_by_tenant ? copy.house.activate : copy.house.deactivate}
+                  </button>
+                </form>
+                {rule.reviewed_at && (
+                  <p class="mt-2 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                    {copy.house.reviewed} {rule.reviewed_at}
+                  </p>
+                )}
+              </div>
+            </div>
+            {rule.description_md && (
+              <details class="mt-4 border-t border-border pt-4">
+                <summary class="cursor-pointer font-mono text-sm uppercase text-muted-foreground">
+                  {copy.house.detail}
+                </summary>
+                {/* `description_md` says in its own name what it is, and this
+                    —its only reader— printed it as plain text: 68 raw asterisks
+                    across the ten global rules, in the one screen that explains
+                    to a customer which paperwork applies to them (wave 66).
+                    Bold is the whole vocabulary the catalogue actually writes;
+                    see `lib/emphasis.ts` for the measurement. Nodes and never
+                    `innerHTML`: part of what travels here is a rule a TENANT
+                    typed into their own catalogue. */}
+                <p class="mt-3 whitespace-pre-wrap text-sm text-muted-foreground">
+                  {boldSegments(rule.description_md).map((s) =>
+                    s.bold ? <strong class="font-medium text-foreground">{s.text}</strong> : s.text,
+                  )}
+                </p>
+                {rule.lead_time_note && (
+                  <p
+                    class={`mt-3 border-l-2 pl-3 text-sm ${
+                      rule.lead_time_verified
+                        ? 'border-border text-muted-foreground'
+                        : 'border-destructive text-destructive'
+                    }`}
+                  >
+                    {rule.lead_time_note}
+                  </p>
+                )}
+                {/* The source of a rule STANDS ALONE — it is not cited inside a
+                    sentence — so it is an action and it is framed, with the ↗
+                    that says it leaves the product. DESIGN.md, «Jerarquía de
+                    acciones» (b). It used to be grey mono text under grey mono
+                    text. */}
+                {rule.source_url && (
+                  <a
+                    href={rule.source_url}
+                    target="_blank"
+                    rel="noopener"
+                    class={`mt-3 ${studioButtonVariants({ variant: 'outline' })}`}
+                  >
+                    {copy.house.source}
+                    <span aria-hidden="true">↗</span>
+                  </a>
+                )}
+              </details>
+            )}
+          </div>
+        ))
+      }
+    </div>
+  </section>
+
+  <section class="mt-14">
+    <div>
+      <Kicker n="05" label={copy.own.label} />
+      {
+        ownRules.length === 0 ? (
+          <div class="mt-4 border border-border p-6">
+            <p class="text-muted-foreground">{copy.own.empty}</p>
+          </div>
+        ) : (
+          <div class="mt-4 space-y-px bg-border">
+            {ownRules.map((rule) => (
+              <div id={`regla-${rule.id}`} class="flex items-start justify-between gap-4 bg-background p-5">
+                <div>
+                  <span class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                    {rule.code}
+                  </span>
+                  <h3 class="mt-2 text-lg">{rule.title}</h3>
+                  <p class="mt-1 text-sm text-muted-foreground">{rule.authority}</p>
+                  <p class="mt-2 font-mono text-sm text-muted-foreground">
+                    {describe(rule.conditions)}
+                    {rule.lead_time_days !== null &&
+                      ` · ${rule.lead_time_days} ${copy.house.daysBefore}`}
+                  </p>
+                </div>
+                <RowDelete
+                  id={rule.id}
+                  fields={{ intent: 'delete', id: rule.id }}
+                  label={copy.own.remove}
+                  question={copy.own.removeConfirm}
+                  anchor={`regla-${rule.id}`}
+                  locale={locale}
+                />
+              </div>
+            ))}
+          </div>
+        )
+      }
+    </div>
+
+  </section>
+
+  {/*
+    The OPERATIONAL checklists go on this screen and not on one of their own, and
+    it is not to save room.
+
+    What was there before is what was wrong: the templates were created and
+    deleted from the sidebar of ONE shoot, when a template belongs to the
+    STUDIO — so editing it from a screen that names a shoot changed all the
+    others silently. What was needed was getting them out of there.
+
+    And this is the only screen in the studio whose whole shape already is «lo que
+    mantiene la casa · lo que tú desactivas · lo que tú añades»: it is exactly
+    the gesture above with another catalogue below, so it is learnt once. What is
+    NOT blurred by sharing an address is the frontier, because the frontier is
+    not held up by a URL: it is held up by `checklist_items.origin` in the
+    database, and it is said out loud right here — this is not regulation.
+  */}
+  <section class="mt-16 border-t border-border pt-14">
+    <Kicker n="06" label={copy.checklists.kicker} />
+    <h2 class="mt-4 text-2xl tracking-tight">{copy.checklists.heading}</h2>
+    <p class="mt-4 max-w-[72ch] text-sm text-muted-foreground">
+      {copy.checklists.bodyBefore}
+      <strong class="text-foreground">{copy.checklists.bodyStrong}</strong>{copy.checklists.bodyAfter}
+    </p>
+
+    <div class="mt-8 space-y-px bg-border">
+      {
+        checklistTemplates
+          .filter((t) => t.is_global)
+          .map((template) => {
+            const off = template.items.filter((i) => i.disabled_by_tenant).length;
+            return (
+              <details class="bg-background p-5">
+                <summary class="cursor-pointer">
+                  <span class="font-mono text-sm uppercase">{template.title}</span>
+                  <span class="ml-3 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                    {template.items.length} {copy.checklists.points}
+                    {off > 0 && ` · ${off} ${copy.checklists.disabledSuffix}`}
+                  </span>
+                  {template.description && (
+                    <p class="mt-2 text-sm text-muted-foreground">{template.description}</p>
+                  )}
+                </summary>
+                <ul class="mt-5 space-y-px bg-border">
+                  {template.items.map((item) => (
+                    <li class="flex items-start justify-between gap-4 bg-background px-4 py-3">
+                      <div class="min-w-0">
+                        <span class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                          {item.section}
+                        </span>
+                        <p
+                          class={`mt-1 text-sm ${
+                            item.disabled_by_tenant ? 'text-muted-foreground line-through' : ''
+                          }`}
+                        >
+                          {item.label}
+                        </p>
+                        {/* The accent is reserved for what cites a published
+                            text; the rest is criterion, and the paragraph above
+                            says it once instead of 38 tags saying it. */}
+                        {item.backing === 'SOURCED' && item.source_url && (
+                          <span class="mt-2 flex flex-wrap items-center gap-2">
+                            <Tag tone="accent" label={copy.checklists.sourcedTag} />
+                            {/* `.btn-row` and not `.btn-line`: this belongs to a
+                                ROW of a list of thirty-odd points, and thirty
+                                framed secondaries would be a wall. Framed all
+                                the same — DESIGN.md «Jerarquía de acciones» (b). */}
+                            <a
+                              href={item.source_url}
+                              target="_blank"
+                              rel="noopener"
+                              class={studioButtonVariants({ variant: 'row' })}
+                            >
+                              {copy.checklists.source}
+                              <span aria-hidden="true">↗</span>
+                            </a>
+                            {item.reviewed_at && (
+                              <span class="font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                                {copy.checklists.reviewed} {item.reviewed_at}
+                              </span>
+                            )}
+                          </span>
+                        )}
+                      </div>
+                      <form method="POST" class="shrink-0">
+                        <input type="hidden" name="intent" value="toggle_item" />
+                        <input type="hidden" name="item_key" value={item.key} />
+                        <input
+                          type="hidden"
+                          name="disabled"
+                          value={item.disabled_by_tenant ? 'false' : 'true'}
+                        />
+                        <button type="submit" class={studioButtonVariants({ variant: 'row' })}>
+                          {item.disabled_by_tenant ? copy.house.activate : copy.house.deactivate}
+                        </button>
+                      </form>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            );
+          })
+      }
+    </div>
+  </section>
+
+  <section class="mt-14">
+    <div>
+      <Kicker n="07" label={copy.checklists.ownLabel} />
+      {
+        ownChecklists.length === 0 ? (
+          <div class="mt-4 border border-border p-6">
+            <p class="text-muted-foreground">{copy.checklists.ownEmpty}</p>
+          </div>
+        ) : (
+          <div class="mt-4 space-y-px bg-border">
+            {ownChecklists.map((template) => (
+              <div id={`checklist-${template.id}`} class="flex items-start justify-between gap-4 bg-background p-5">
+                <div class="min-w-0">
+                  <p class="font-mono text-sm uppercase">{template.title}</p>
+                  <p class="mt-1 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                    {CHECKLIST_KINDS[template.kind]} · {template.items.length}{' '}
+                    {copy.checklists.points}
+                  </p>
+                  {template.description && (
+                    <p class="mt-2 text-sm text-muted-foreground">{template.description}</p>
+                  )}
+                </div>
+                <div class="shrink-0">
+                  <RowDelete
+                    id={template.id}
+                    fields={{ intent: 'delete_checklist', template_id: template.id }}
+                    label={copy.checklists.remove}
+                    question={copy.checklists.removeConfirm}
+                    anchor={`checklist-${template.id}`}
+                    locale={locale}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        )
+      }
+    </div>
+
+  </section>
+</Studio>

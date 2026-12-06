@@ -1,0 +1,129 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[project]
+name = "aerset"
+version = "0.1.0"
+description = "LOWLEVEL — aerial audiovisual agency platform (workspace root)"
+requires-python = ">=3.15"
+dependencies = [
+    "aerset-domain",
+    "aerset-api",
+    "aerset-worker",
+    "aerset-mcp",
+    "aerset-agent",
+]
+
+[tool.uv.workspace]
+members = [
+    "apps/api",
+    "apps/worker",
+    "apps/mcp",
+    # The assistant as its own service (ADR-057, wave 89).
+    "apps/agent",
+    "packages/shared-domain",
+]
+
+[tool.uv.sources]
+aerset-domain = { workspace = true }
+aerset-api = { workspace = true }
+aerset-worker = { workspace = true }
+aerset-mcp = { workspace = true }
+aerset-agent = { workspace = true }
+
+[dependency-groups]
+dev = [
+    # Ceilings here are the next major above what resolves today, same policy as
+    # every runtime dependency since issue #138 — see the note in
+    # `packages/shared-domain/pyproject.toml`. These four never reach an image,
+    # so the reason is narrower: a tool that changes its rules on its own turns
+    # a green pipeline red on a commit that touched nothing.
+    "pytest>=8.3,<10",
+    "pytest-asyncio>=0.25,<2",
+    # ruff is below 1.0, so a minor is its major, and it is the one that decides
+    # whether `ruff format --check` passes.
+    "ruff>=0.9,<0.17",
+    # Only needed to exercise SES from a laptop: an AWS profile that signs in
+    # through SSO uses the login credential provider, which raises
+    # "Missing Dependency" at CLIENT CONSTRUCTION without this. Deployments use
+    # static keys or a pod identity and never hit that path, so it stays a dev
+    # dependency rather than shipping in the images.
+    "botocore[crt]>=1.35,<2",
+    "pyright[nodejs]==1.1.414",
+    "ty==0.0.89",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+markers = [
+    # A test that really talks to a third party (ENAIRE, MITECO, GFZ). It is what
+    # stops a suite of substituted payloads from being a story about shapes we
+    # invented, and it SKIPS with a reason rather than passing when there is no
+    # network. `-m "not network"` is the switch for an offline run.
+    "network: goes out to a real external service; skipped without a network",
+    # A test that needs the real PostgreSQL. It SKIPS with a reason rather than
+    # passing when the database is unreachable — the same discipline as `network`,
+    # and it matters more here: what these assert are PRIVILEGES, and a privilege
+    # asserted against nothing is a privilege nobody checked.
+    "requires_database: needs a reachable PostgreSQL; skipped with a reason without one",
+]
+testpaths = [
+    "packages/shared-domain/tests",
+    "apps/api/tests",
+    "apps/worker/tests",
+    "apps/mcp/tests",
+    "apps/agent/tests",
+    "apps/agent-admin/tests",
+    # Cloud (ADR-065): its tests import `aerset_cloud` and `stripe`, so the core job leaves them out.
+    "packages/aerset-cloud/tests",
+]
+
+[tool.pyright]
+pythonVersion = "3.15"
+# Pinned: the baseline is computed on the Linux runner, not on whatever laptop.
+pythonPlatform = "Linux"
+venvPath = "."
+venv = ".venv"
+typeCheckingMode = "standard"
+include = ["apps", "packages", "scripts", "ee", "conftest.py"]
+exclude = [
+    "**/node_modules",
+    "**/.venv",
+    "**/__pycache__",
+    "apps/web",
+    "apps/mobile",
+    "apps/extension",
+    "scripts/graphify_rebuild.py",
+    "scripts/brand_assets.py",
+    "scripts/brand_rasters.py",
+    "apps/api/alembic/versions",
+]
+# Test helpers imported by bare name (`import attest_fixtures`): pytest puts the
+# tests directory on sys.path, and a few scripts do it by hand.
+extraPaths = ["packages/shared-domain/tests", "apps/api/tests"]
+# A bare `# type: ignore` silences nothing: only `# pyright: ignore[rule]`.
+enableTypeIgnoreComments = false
+reportUnnecessaryTypeIgnoreComment = "error"
+
+[tool.ty.environment]
+python-version = "3.15"
+python-platform = "linux"
+extra-paths = ["packages/shared-domain/tests", "apps/api/tests"]
+
+[tool.ty.src]
+include = ["apps", "packages", "scripts", "ee", "conftest.py"]
+exclude = [
+    "**/node_modules",
+    "**/.venv",
+    "apps/web",
+    "apps/mobile",
+    "apps/extension",
+    "scripts/graphify_rebuild.py",
+    "scripts/brand_assets.py",
+    "scripts/brand_rasters.py",
+    "apps/api/alembic/versions",
+]
+
+[tool.ty.analysis]
+respect-type-ignore-comments = false
+
+[tool.ty.rules]
+unused-ignore-comment = "error"

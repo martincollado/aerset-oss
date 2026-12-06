@@ -1,0 +1,91 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import BuildingsIsland from '@/components/buildings/BuildingsIsland.astro';
+import Kicker from '@/components/Kicker.astro';
+import PendingSection from '@/components/loading/PendingSection.astro';
+import Skeleton from '@/components/loading/Skeleton.astro';
+/**
+ * `/studio/rodajes/[id]/edificios` — the buildings around the shoot's point and
+ * what RD 517/2024 article 40 says about them (issue #280).
+ *
+ * ## Why a screen of its own and not a section of `operaciones`
+ *
+ * Two reasons, and the first one is measured. The Catastro takes 5-8 s to answer
+ * a 100 m box over a town centre (`aerset_domain.buildings.SEARCH_RADIUS_M`),
+ * so asking in the render of `operaciones` would add that to the most-used
+ * screen of a shoot and, through Astro's hover prefetch, to every hover over its
+ * link. The second is the numeral rule (DESIGN.md, #114): `operaciones` runs
+ * 01→12, and a section in the middle would renumber seven cards people already
+ * name by number.
+ *
+ * ## The slow half is a SERVER ISLAND (issue #297)
+ *
+ * The header is written here; the Catastro is asked by `BuildingsIsland.astro`,
+ * which the browser fetches once this shell has arrived, while a placeholder
+ * says what is being asked and for how long. It used to be streamed, which
+ * painted the header and then nothing at all for the length of the lookup, and
+ * forced the link that leads here to carry `data-astro-reload` — the client
+ * router waits for the WHOLE document before swapping. The document is now the
+ * shell, so that link goes through the router like any other.
+ *
+ * ## Since #286 it also answers A3's 150 m and the infrastructure zones
+ *
+ * Sections 06 and 07 of `BuildingsReport.astro`, inside the same island. The
+ * A3 box is asked only when the 100 m answer did not settle it, so a town centre
+ * costs no extra call; ENAIRE's infrastructure layer is 0,13-0,19 s. The shoot's
+ * viability panel links here for both rows, because this is the page that ASKS.
+ */
+import ShootHeader from '@/components/shoot/ShootHeader.astro';
+import Studio from '@/layouts/Studio.astro';
+import { api, type Shoot } from '@/lib/api';
+import { copyFor, loadingFor } from '@/lib/i18n/messages';
+import { shootName } from '@/lib/shoots';
+
+const token = Astro.locals.session.token;
+const locale = Astro.locals.session.locale;
+const copy = copyFor(locale, 'studioBuildings');
+const loadingCopy = loadingFor(locale);
+const { id } = Astro.params;
+
+const shoot = await api.get<Shoot>(`/v1/shoots/${id}`, token);
+const name = shootName(shoot);
+---
+
+<Studio title={`${name} · ${copy.title}`} section="rodajes" shoot={{ id: shoot.id, name, screen: 'sitio' }}>
+  <ShootHeader shoot={shoot} screen="sitio" step={copy.title} />
+
+  {/* // 01 · What this step of «Sitio y espacio aéreo» answers (#338). The
+      report below numbers from 02, as it always has. */}
+  <div class="mt-8">
+    <Kicker n="01" label={copy.kicker} />
+    <h2 class="font-display mt-2 text-2xl tracking-tight">{copy.title}</h2>
+  </div>
+
+  <BuildingsIsland server:defer id={id ?? ''}>
+    {/* The room the report will take: the lead, the aircraft tile and the map
+        tile at their real proportions, so nothing jumps when it lands. */}
+    <PendingSection
+      slot="fallback"
+      class="mt-6"
+      label={copy.loading}
+      hint={copy.loadingHint}
+      slow={loadingCopy.slow}
+      reload={loadingCopy.reload}
+      noScript={loadingCopy.noScript}
+      slowAfterS={45}
+    >
+      <div class="mt-8 grid gap-4 lg:grid-cols-5">
+        <div class="border border-border bg-card p-4 sm:p-5 lg:col-span-2">
+          <Skeleton class="h-3 w-40" />
+          <Skeleton class="mt-5 h-4 w-full" />
+          <Skeleton class="mt-2 h-4 w-4/5" />
+          <Skeleton class="mt-6 h-20 w-full" />
+        </div>
+        <div class="border border-border bg-card p-4 sm:p-5 lg:col-span-3">
+          <Skeleton class="h-3 w-48" />
+          <Skeleton class="mt-5 h-[420px] w-full rounded-lg" />
+        </div>
+      </div>
+    </PendingSection>
+  </BuildingsIsland>
+</Studio>

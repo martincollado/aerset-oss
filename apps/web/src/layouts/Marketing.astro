@@ -1,0 +1,327 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { Font } from 'astro:assets';
+import '@/styles/global.css';
+// Cross-document view transitions — ONLY here, never in global.css (#300).
+import '@/styles/view-transitions.css';
+import Analytics from '@/components/Analytics.astro';
+import ConsentBanner from '@/components/ConsentBanner.astro';
+import Banner from '@/components/layout/banner';
+import Footer from '@/components/layout/footer';
+import LocaleOffer from '@/components/layout/LocaleOffer.astro';
+import Navbar from '@/components/layout/navbar';
+import SentryMeta from '@/components/SentryMeta.astro';
+import SocialMeta from '@/components/SocialMeta.astro';
+import {
+  chosenLocale,
+  chromeLocaleFor,
+  LOCALE_COOKIE,
+  localeFromPath,
+  localeOfferFor,
+  pathIn,
+} from '@/lib/i18n';
+import { chromeFor } from '@/lib/i18n/messages';
+import { graph, serialize } from '@/lib/jsonld';
+import { oneTapConfigured } from '@/lib/one-tap';
+
+interface Props {
+  title: string;
+  /**
+   * Render the cookie banner even without an analytics id when the Google
+   * one-tap prompt is configured. Only `/legal/cookies` passes it: that page
+   * promises the decision can be changed from there (`data-abrir-cookies`), and
+   * an answer given on `/login` must be withdrawable where the policy says.
+   */
+  cookieChoice?: boolean;
+  description?: string;
+  /**
+   * The marketing footer — the giant wordmark, the navigation and the calls to
+   * the beta. `false` on the screens that are a tool and not a sales page: the
+   * spots map takes up the whole screen, and topping it off with the end of the
+   * home page turned it into a section of the front page instead of a place of
+   * its own.
+   */
+  footer?: boolean;
+  /**
+   * The language THIS document is written in (issue #226).
+   *
+   * It was hardcoded `es` on the `<html>` element of all three layouts, which
+   * is correct while there is one language and becomes a lie the moment there
+   * are two: a screen reader picks its voice from here and a crawler picks the
+   * language of the page from here, so an English page announcing `es` is
+   * mis-served to the two audiences that cannot correct for it.
+   *
+   * Defaulted from the ADDRESS since the chrome moved to the catalogue: a
+   * marketing page's language comes from its URL (that is what makes it
+   * indexable and linkable), so the 20-odd Spanish pages that pass nothing get
+   * `es` exactly as before, and a page under `/en/` no longer has to remember
+   * to say so.
+   */
+  lang?: string;
+  /**
+   * The same page in the other locales, for `<link rel="alternate" hreflang>`.
+   *
+   * This is the half that makes route-based localisation worth its cost: it is
+   * what tells a search engine that two URLs are the same document in two
+   * languages instead of duplicate content. It has to live in `<head>`, which
+   * only a layout owns — a page cannot inject into it — which is why the prop
+   * exists here rather than in the page.
+   *
+   * `x-default` is emitted for the default locale on top of its own tag: it is
+   * what a crawler uses for a visitor whose language matches none of ours.
+   */
+  alternates?: readonly { locale: string; href: string; isDefault?: boolean }[];
+  /**
+   * This page is public and is NOT indexed. See `SocialMeta`.
+   *
+   * It lives in the layout because the tag goes in the `<head>`, and a page
+   * cannot inject there — the same reason `alternates` is here.
+   */
+  noindex?: boolean;
+  /**
+   * STRUCTURED DATA for this page (wave 83), already composed by the page.
+   *
+   * It lives here for the same mechanical reason as `alternates`: it belongs in
+   * the `<head>` and a page cannot inject there. What the layout does NOT do is
+   * compose it — the nodes come from `lib/jsonld.ts`, built by the page from the
+   * data it already read, because only the page knows what it IS. A layout that
+   * guessed would be publishing a claim about a document it has not seen.
+   *
+   * ONE `<script>` per page carrying an `@graph`, never one per node: nodes in a
+   * single graph reference each other by `@id` and resolve without the consumer
+   * joining separate scripts. See `jsonld.ts::graph`.
+   *
+   * **It needs no `nonce`, and that is measured rather than assumed.** The
+   * public site's CSP is deliberately PARTIAL (`lib/security.ts`): it sends
+   * `frame-ancestors`, `object-src` and `base-uri` and NO `script-src`, for the
+   * five reasons enumerated there. So nothing blocks this tag today — and the
+   * day `script-src` becomes writable, `type="application/ld+json"` is a data
+   * block rather than a script: the CSP spec exempts it, because the browser
+   * never executes it. Verified in a browser against the production build.
+   */
+  jsonLd?: readonly Record<string, unknown>[];
+}
+
+/**
+ * The locale of THIS page, read from the first path segment.
+ *
+ * It is what the chrome is painted in — the banner, the navbar and the footer,
+ * which are 34% of the visible text of a translated page (dossier §5.2d) and
+ * were the reason a translated page still read as a Spanish one — except on a
+ * page that exists only in Spanish, where the reader's choice decides (below).
+ *
+ * From the ADDRESS and never from the person: a marketing page has to be
+ * indexable and shareable, so its language is in its URL. The account
+ * preference (`user."preferredLanguage"`, migration 0096) is the other half of
+ * the product and governs `/studio` and the mails, which have no URL to carry a
+ * language and no crawler to tell.
+ */
+const pageLocale = localeFromPath(Astro.url.pathname);
+
+/**
+ * The choice this request carries: the `ae_lang` cookie and NEVER the
+ * `Accept-Language` header. A header says how a browser was configured years
+ * ago and may only OFFER a language (rule A6); a cookie exists because somebody
+ * pressed a button, so it is allowed to decide what is painted.
+ */
+const chosen = chosenLocale(Astro.cookies.get(LOCALE_COOKIE)?.value);
+
+/**
+ * ## The chrome follows the CHOICE on a page that exists only in Spanish
+ *
+ * Owner decision of 2026-10-31. The blog, the regulation pages, the legal pages
+ * and the extension's privacy page have no English twin, so for a reader who
+ * chose English the navbar, the beta banner and the footer used to be the only
+ * part of the screen that could have been theirs and were Spanish too.
+ *
+ * What the body does NOT do is change, and the page says so with one line
+ * (`spanishOnlyNotice`) instead of leaving a reader to find out. `<html lang>`
+ * stays the page's: the document IS Spanish, and the chrome and the line carry
+ * their own `lang`. Which pages count is derived from `TRANSLATED_PATHS` in
+ * `chromeLocaleFor`, not listed here.
+ *
+ * **Caching, measured rather than assumed.** The body now depends on a cookie.
+ * The edge does not cache these pages (the response carries no `Cache-Control`
+ * and the CDN runs `USE_ORIGIN_HEADERS`), so no shared copy can hand one reader
+ * the other's chrome. If a page here is ever given a public `Cache-Control`, it
+ * has to vary on the cookie first, or this becomes the silent bug it looks like.
+ */
+const { locale, spanishOnly } = chromeLocaleFor(Astro.url.pathname, chosen);
+const chrome = chromeFor(locale);
+
+/**
+ * THE OFFER, and the two questions that have to be asked in this order (wave 81).
+ *
+ * 1. **Has this person already chosen?** If the `ae_lang` cookie is set, they have
+ *    — the middleware has already sent them wherever that choice points, so there
+ *    is nothing to offer and asking again would be a band that never goes away.
+ * 2. **Does the browser ask for a language we serve that this page is NOT in, and
+ *    does this page EXIST in it?** All three, or nothing is painted:
+ *    `localeOfferFor` answers `null` otherwise, which is what keeps the band off
+ *    the nineteen pages that have no translation. Its `href` is not handed on: it
+ *    is what PROVES a translation exists, and the band deliberately links to
+ *    `/idioma/<locale>` instead, so that accepting the offer also REMEMBERS it.
+ *
+ * **It is an offer and never a redirect.** Rule A6: by `Accept-Language` a
+ * language is offered and never redirected to, because that header says how
+ * somebody configured a browser years ago and acting on it stops a German speaker
+ * in Spain from reading the Spanish page even when they want to (dossier §2.5).
+ * This file therefore READS that header and redirects nowhere; the file that
+ * redirects — `middleware.ts` — reads the cookie and never the header. The two are
+ * kept apart on purpose, and `test_account_language_web.py` sweeps for a file that
+ * does both.
+ */
+const offer = chosen
+  ? null
+  : localeOfferFor(Astro.request.headers.get('accept-language'), Astro.url.pathname);
+
+const {
+  title,
+  // The page's own language, not the chrome's: a Spanish page under an English
+  // chrome still describes itself in Spanish.
+  description = chromeFor(pageLocale).siteDescription,
+  footer = true,
+  lang = pageLocale,
+  alternates = [],
+  noindex = false,
+  jsonLd = [],
+  cookieChoice = false,
+} = Astro.props;
+
+/**
+ * The marketing chrome of the new brand (2026-08-03 redesign): beta banner,
+ * floating pill navbar and editorial footer, all of them ported from
+ * Meridian.
+ *
+ * ## No <ClientRouter />, and it is on purpose
+ *
+ * `Base.astro` mounts it so the studio feels continuous. Here NOT: these pages
+ * are full of React islands with state and scroll animation (a navbar that
+ * hides, a footer with scattered letters), and a view transition REPLACES the
+ * hydrated DOM — every navigation would unmount and mount again every island,
+ * which is the most expensive and fragile of the two options. A normal
+ * navigation between marketing pages is cheaper than that remounting.
+ * `Analytics.astro` already fires page_view without a router too.
+ *
+ * What these pages DO get since issue #300 is the browser's own cross-document
+ * view transition — a real navigation that the browser cross-fades, with the
+ * chrome held still — from `styles/view-transitions.css`, imported above and by
+ * this layout only. Nothing is remounted that a normal navigation would not
+ * remount anyway. See that file for why it cannot live in `global.css`.
+ */
+const copyrightYear = new Date().getFullYear();
+
+// The chrome's own `lang`, only when it differs from the document's (see the
+// comment on `chromeLocaleFor` above). `Fragment` takes no attributes, so the
+// spread is empty in every other case.
+const Wrap = spanishOnly ? 'div' : Fragment;
+const wrapProps = spanishOnly ? { lang: locale, class: 'contents' } : {};
+---
+
+<!doctype html>
+<html lang={lang} class="font-text antialiased">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <SentryMeta />
+    <meta name="color-scheme" content="light dark" />
+    {/* Saved theme, before the first paint — the same contract as Base.astro. */}
+    <script is:inline>
+      if (localStorage.getItem('theme') === 'dark') {
+        document.documentElement.classList.add('dark');
+      }
+    </script>
+    <title>{title}</title>
+    <SocialMeta title={title} description={description} noindex={noindex} locale={lang} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    {
+      alternates.map((alt) => (
+        <>
+          <link rel="alternate" hreflang={alt.locale} href={alt.href} />
+          {alt.isDefault && <link rel="alternate" hreflang="x-default" href={alt.href} />}
+        </>
+      ))
+    }
+    {
+      /* One script, one `@graph` — `graph()` is what adds the `@context`, and
+         forgetting it is not a validation error you would notice: the block parses
+         as JSON and means NOTHING to a consumer, because without a context no
+         term resolves. Measured on 2026-09-13 by driving the build: five nodes,
+         zero `@context`. `set:html` and not an interpolation: Astro
+         escapes `{}` interpolations for HTML, which would turn every quote of
+         the JSON into `&quot;` and leave a payload no parser accepts. What makes
+         `set:html` safe here is `serialize`, which escapes `<`, `>` and `&` as
+         their `\uXXXX` form — `JSON.stringify` does NOT (measured), so a rule's
+         text or a blog headline carrying `</script>` would close this tag. */
+      jsonLd.length > 0 && (
+        <script type="application/ld+json" is:inline set:html={serialize([graph(jsonLd)])} />
+      )
+    }
+    <Font cssVariable="--font-display" preload />
+    <Font cssVariable="--font-sans" preload />
+    <Font cssVariable="--font-mono" />
+    <Analytics />
+  </head>
+  <body class="bg-background text-foreground min-h-screen">
+    {/* On a page that exists only in Spanish the chrome is in ANOTHER language
+        than the document, so it says so (`lang`), or a screen reader would read
+        the English navbar with a Spanish voice. The wrapper exists only in that
+        case: everywhere else the markup is exactly what it was, and
+        `display: contents` keeps the wrapper out of the layout. */}
+    <Wrap {...wrapProps}>
+      <Banner client:load copy={chrome.banner} url={pathIn(locale, '/lista-de-espera')} />
+      <Navbar
+        client:load
+        copy={chrome.nav}
+        language={chrome.language}
+        locale={locale}
+        pathname={Astro.url.pathname}
+      />
+    </Wrap>
+    <main class={spanishOnly ? 'relative' : undefined}>
+      {
+        /* ONE line, and it floats in the clearance every page already leaves
+            under the floating navbar instead of adding a row of its own: a row
+            would push the hero of the five kinds of page down by a line, and
+            what is being said is a footnote to the chrome, not a section. */
+        spanishOnly && (
+          <p
+            lang={locale}
+            data-spanish-only-notice
+            class="text-muted-foreground absolute inset-x-0 top-[5rem] z-10 container text-sm"
+          >
+            {chrome.spanishOnlyNotice}
+          </p>
+        )
+      }
+      <slot />
+    </main>
+    <Wrap {...wrapProps}>
+      {
+        footer && (
+          <Footer
+            copyrightYear={copyrightYear}
+            copy={chrome.footer}
+            language={chrome.language}
+            locale={locale}
+            pathname={Astro.url.pathname}
+            client:idle
+          />
+        )
+      }
+    </Wrap>
+    {
+      offer && (
+        /* The words come out of the OFFERED locale's catalogue and not out of
+           `chrome`: a band in Spanish telling somebody their language is
+           available is addressed to whoever does not need it. */
+        <LocaleOffer
+          current={locale}
+          offered={offer.locale}
+          copy={chromeFor(offer.locale).localeOffer}
+        />
+      )
+    }
+    <ConsentBanner locale={locale} oneTap={oneTapConfigured()} askForOneTap={cookieChoice} />
+  </body>
+</html>
