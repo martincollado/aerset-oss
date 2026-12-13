@@ -8,7 +8,7 @@
 # `test_oss_dockerfiles.py` (private tree) keeps its COPY lines in step with the original.
 
 # ------------------------------------------------------------------- deps ---
-FROM node:26-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS deps
+FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS deps
 
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 # Node 25+ ships no corepack: install it, pinned, and it still prepares the
@@ -25,7 +25,7 @@ COPY apps/web/package.json apps/web/pnpm-lock.yaml apps/web/pnpm-workspace.yaml 
 RUN pnpm install --frozen-lockfile
 
 # ---------------------------------------------------------------- builder ---
-FROM node:26-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS builder
+FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS builder
 
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 # Node 25+ ships no corepack: install it, pinned, and it still prepares the
@@ -93,7 +93,7 @@ ENV AERSET_SELF_HOSTED=1
 RUN pnpm run build
 
 # ---------------------------------------------------------------- runtime ---
-FROM node:26-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS runtime
+FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS runtime
 
 WORKDIR /app
 
