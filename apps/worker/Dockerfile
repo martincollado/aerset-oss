@@ -132,7 +132,7 @@ RUN set -eux; \
 # `node:26-bookworm-slim`'s node runs on trixie's glibc (2.36 ≤ 2.41) and needs
 # `libstdc++6`, which the runtime installs; `sharp` brings its own libvips as a
 # prebuilt optional dependency, so no apt package is needed for it.
-FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS gltf
+FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS gltf
 ARG GLTF_TRANSFORM_VERSION=4.5.1
 ARG SHARP_VERSION=0.35.5
 RUN set -eux; \
