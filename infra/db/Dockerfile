@@ -27,11 +27,11 @@
 # should not ship a known-fixed CRITICAL. The first stage compiles the SAME tagged source with a current
 # toolchain (pinned by digest, module sums checked by the Go checksum database); the final stage only
 # replaces /usr/local/bin/gosu. Drop this stage when the official image ships a gosu built on Go >= 1.24.13.
-FROM golang:1.26-trixie@sha256:9d04cecbc3a5e9781700b86e19d52cb120f13a4bd201f5efb35de29e4c25ba1d AS gosu
+FROM golang:1.27-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS gosu
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-trimpath
 RUN go install -ldflags '-s -w' github.com/tianon/gosu@1.20
 
-FROM postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+FROM postgres:19@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8
 
 COPY --from=gosu /go/bin/gosu /usr/local/bin/gosu
 RUN chmod 0755 /usr/local/bin/gosu && gosu --version && gosu nobody true
