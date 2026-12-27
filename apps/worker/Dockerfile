@@ -12,7 +12,7 @@
 # image stays small; a batch-ingestion image that runs bge-m3 in process would
 # add the extra explicitly.
 
-FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS builder
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -83,7 +83,7 @@ RUN uv sync --frozen --no-dev --package aerset-worker
 # Both were measured on 2026-09-08 by downloading the assets and hashing them;
 # a release asset can be replaced upstream, and `curl | tar` with no check is how
 # a supply chain becomes somebody else's.
-FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS djilog
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS djilog
 
 ARG DJI_LOG_VERSION=0.5.7
 ARG DJI_LOG_SHA256_AMD64=6ce9a1d63f28850a4c81a89c846de58c691f1bf40cb9a761ac8dae90b6992301
@@ -132,7 +132,7 @@ RUN set -eux; \
 # `node:26-bookworm-slim`'s node runs on trixie's glibc (2.36 ≤ 2.41) and needs
 # `libstdc++6`, which the runtime installs; `sharp` brings its own libvips as a
 # prebuilt optional dependency, so no apt package is needed for it.
-FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS gltf
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS gltf
 ARG GLTF_TRANSFORM_VERSION=4.5.1
 ARG SHARP_VERSION=0.35.5
 RUN set -eux; \
@@ -156,7 +156,7 @@ RUN set -eux; \
     pnpm store prune; \
     rm -rf /root/.cache /root/.local/share/pnpm
 
-FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS runtime
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
